@@ -1,0 +1,15 @@
+# Backend
+backend/.env
+backend/bin/
+
+# Frontend
+frontend/.env
+frontend/.env.local
+frontend/node_modules/
+frontend/dist/
+
+# OS / editor
+Thumbs.db
+.DS_Store
+.vscode/
+.idea/
