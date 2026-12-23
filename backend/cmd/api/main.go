@@ -1,0 +1,108 @@
+// Command api menjalankan HTTP server REST API PRIMA.
+package main
+
+import (
+	"context"
+	"errors"
+	"log/slog"
+	"net/http"
+	"os"
+	"os/signal"
+	"syscall"
+	"time"
+
+	"github.com/RaflinMadani/PRIMA_KabBekasi/backend/internal/config"
+	"github.com/RaflinMadani/PRIMA_KabBekasi/backend/internal/database"
+	"github.com/RaflinMadani/PRIMA_KabBekasi/backend/internal/handler"
+	"github.com/RaflinMadani/PRIMA_KabBekasi/backend/internal/repository"
+	"github.com/RaflinMadani/PRIMA_KabBekasi/backend/internal/router"
+	"github.com/RaflinMadani/PRIMA_KabBekasi/backend/internal/service"
+)
+
+// appVersion adalah versi API. Dapat ditimpa saat build: -ldflags "-X main.appVersion=1.2.3".
+var appVersion = "0.1.0"
+
+func main() {
+	if err := run(); err != nil {
+		slog.Error("server berhenti dengan error", "error", err)
+		os.Exit(1)
+	}
+}
+
+func run() error {
+	cfg, err := config.Load()
+	if err != nil {
+		return err
+	}
+
+	logger := newLogger(cfg)
+	slog.SetDefault(logger)
+
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+
+	pool, err := database.NewPool(ctx, cfg.DatabaseURL)
+	if err != nil {
+		return err
+	}
+	defer pool.Close()
+
+	// Server tetap jalan walau DB belum siap, agar /health bisa melaporkan kondisinya (503).
+	pingCtx, cancelPing := context.WithTimeout(ctx, 5*time.Second)
+	if err := pool.Ping(pingCtx); err != nil {
+		logger.Warn("PostgreSQL belum dapat dihubungi saat startup", "error", err)
+	} else {
+		logger.Info("terhubung ke PostgreSQL")
+	}
+	cancelPing()
+
+	healthRepo := repository.NewHealthRepository(pool)
+	healthSvc := service.NewHealthService(healthRepo, appVersion)
+
+	handlers := router.Handlers{
+		Health: handler.NewHealthHandler(healthSvc, logger),
+	}
+
+	srv := &http.Server{
+		Addr:              cfg.HTTPAddr,
+		Handler:           router.New(logger, cfg.CORSAllowedOrigins, handlers),
+		ReadHeaderTimeout: 5 * time.Second,
+		ReadTimeout:       15 * time.Second,
+		WriteTimeout:      30 * time.Second,
+		IdleTimeout:       60 * time.Second,
+		MaxHeaderBytes:    1 << 20,
+	}
+
+	serverErr := make(chan error, 1)
+	go func() {
+		logger.Info("HTTP server berjalan", "addr", cfg.HTTPAddr, "env", cfg.AppEnv, "version", appVersion)
+		if err := srv.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
+			serverErr <- err
+		}
+		close(serverErr)
+	}()
+
+	select {
+	case err := <-serverErr:
+		return err
+	case <-ctx.Done():
+		logger.Info("sinyal berhenti diterima, mematikan server...")
+	}
+
+	shutdownCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	if err := srv.Shutdown(shutdownCtx); err != nil {
+		return err
+	}
+	logger.Info("server berhenti dengan bersih")
+	return nil
+}
+
+func newLogger(cfg config.Config) *slog.Logger {
+	opts := &slog.HandlerOptions{Level: slog.LevelInfo}
+	if cfg.IsProduction() {
+		return slog.New(slog.NewJSONHandler(os.Stdout, opts))
+	}
+	opts.Level = slog.LevelDebug
+	return slog.New(slog.NewTextHandler(os.Stdout, opts))
+}

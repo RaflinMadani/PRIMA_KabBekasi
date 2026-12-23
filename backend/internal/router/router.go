@@ -1,0 +1,44 @@
+// Package router merakit middleware global dan mendaftarkan seluruh route API.
+package router
+
+import (
+	"log/slog"
+	"net/http"
+
+	"github.com/go-chi/chi/v5"
+	chimw "github.com/go-chi/chi/v5/middleware"
+
+	"github.com/RaflinMadani/PRIMA_KabBekasi/backend/internal/handler"
+	"github.com/RaflinMadani/PRIMA_KabBekasi/backend/internal/httpx"
+	"github.com/RaflinMadani/PRIMA_KabBekasi/backend/internal/middleware"
+)
+
+// Handlers mengelompokkan semua handler yang didaftarkan ke router.
+type Handlers struct {
+	Health *handler.HealthHandler
+}
+
+// New membuat http.Handler utama aplikasi.
+func New(logger *slog.Logger, allowedOrigins []string, h Handlers) http.Handler {
+	r := chi.NewRouter()
+
+	// Urutan penting: RequestID → Logging → Recoverer → SecurityHeaders → CORS.
+	r.Use(chimw.RequestID)
+	r.Use(middleware.Logging(logger))
+	r.Use(middleware.Recoverer(logger))
+	r.Use(middleware.SecurityHeaders)
+	r.Use(middleware.CORS(allowedOrigins))
+
+	r.NotFound(func(w http.ResponseWriter, _ *http.Request) {
+		httpx.Error(w, http.StatusNotFound, httpx.CodeNotFound, "Endpoint tidak ditemukan")
+	})
+	r.MethodNotAllowed(func(w http.ResponseWriter, _ *http.Request) {
+		httpx.Error(w, http.StatusMethodNotAllowed, httpx.CodeMethodNotAllowed, "Method HTTP tidak diizinkan")
+	})
+
+	r.Route("/api/v1", func(r chi.Router) {
+		r.Get("/health", h.Health.Get)
+	})
+
+	return r
+}

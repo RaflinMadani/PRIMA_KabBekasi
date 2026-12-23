@@ -1,0 +1,69 @@
+# Environment & secrets
+.env
+.env.*
+!.env.example
+!backend/.env.example
+!frontend/.env.example
+*.pem
+*.key
+*.p12
+*.pfx
+*.crt
+*.jks
+*.secret
+*credentials*.json
+*.dump
+*.sqlite
+*.db
+
+# Backend build & coverage artifacts
+backend/bin/
+bin/
+*.exe
+*.out
+coverage.txt
+coverage.html
+
+# Frontend dependencies & build outputs
+node_modules/
+frontend/node_modules/
+dist/
+frontend/dist/
+*.tsbuildinfo
+*.log
+npm-debug.log*
+
+# Local tooling & workspace configs
+.agents/
+.agent/
+.claude/
+.cursor/
+.gemini/
+.windsurf/
+.antislop-pixel/
+AGENTS.md
+CLAUDE.md
+GEMINI.md
+.cursorrules
+.windsurfrules
+.github/copilot-instructions.md
+
+# Local reports & presentation generators
+docs/laporan akhir/
+scripts/
+*.pptx
+~$*
+
+# Python cache
+__pycache__/
+*.py[cod]
+
+# OS, editor, & temporary files
+Thumbs.db
+desktop.ini
+.DS_Store
+.vscode/
+.idea/
+*.tmp
+*.bak
+*.swp
