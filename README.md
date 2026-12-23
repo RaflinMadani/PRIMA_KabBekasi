@@ -1,110 +1,150 @@
-# AppPulse — Bekasi Digital Service Governance & Health Monitor
+# PRIMA — Arsitektur Sistem
 
-**Application Inventory, Data Governance & Health Pulse (Prototype Standalone XAMPP)**
-Proyek Kerja Praktik — **Dinas Komunikasi, Informatika, Persandian dan Statistik (Diskominfosantik) Kabupaten Bekasi**
+**PRIMA** (Pemantauan, Rasionalisasi, Inventaris, & Monitoring Aplikasi) adalah sistem tata kelola
+dan pemantauan kesehatan layanan digital Pemerintah Kabupaten Bekasi (katalog ±102 layanan Pemdigi),
+dikembangkan untuk Diskominfosantik Kabupaten Bekasi.
 
----
+> Catatan: `database.sql` di root adalah dump MySQL prototipe lama (AppPulse) dan **bukan** bagian
+> arsitektur PRIMA. File ini disimpan hanya sebagai data referensi (katalog 102 layanan Pemdigi dan
+> daftar OPD) untuk keperluan seeding nanti. Kode PHP lama sudah dihapus dan masih bisa dilihat di commit `9ff2463`.
 
-## 1. Tujuan & Posisi Bisnis dalam Ekosistem SPBE Kabupaten Bekasi
+## 1. Empat Pilar
 
-**AppPulse** adalah prototype sistem operasional *back-office* yang dirancang untuk melengkapi ekosistem digital Pemerintah Kabupaten Bekasi tanpa tumpang tindih dengan sistem yang sudah ada:
+| # | Pilar | Ringkasan | Status |
+|---|-------|-----------|--------|
+| 1 | External Health Check | Worker pool Go: status HTTP, latensi, sisa masa aktif SSL, deteksi anomali judul/kata terlarang, proteksi Anti-SSRF | Tahap berikutnya |
+| 2 | Data Hygiene Audit | Entri duplikat, URL mati/kosong, PIC kosong, metadata tidak sesuai | Tahap berikutnya |
+| 3 | Penyaring Kemiripan Fungsi | TF-IDF + Cosine & Jaccard murni Go, stopword pemerintahan, review manusia | Tahap berikutnya |
+| 4 | Tiket & Eskalasi PIC OPD | Open → In Progress → Resolved → Closed, eskalasi BEKASIKAB-CSIRT, audit trail | Tahap berikutnya |
 
-1. **Pendamping Pemdigi (`pemdigi.bekasikab.go.id`):** Pemdigi berperan sebagai etalase publik layanan digital. AppPulse menjadi ruang kendali internal untuk menjaga kebersihan katalog (mendeteksi duplikasi entri, melengkapi PIC, memperbaiki deskripsi salah *copy-paste*) dan memantau apakah layanan yang ditampilkan benar-benar hidup.
-2. **Selaras dengan BABA (`baba.bekasikab.go.id`):** BABA menangani pengajuan subdomain, hosting, dan aplikasi baru. AppPulse mengelola siklus hidup aplikasi pasca-registrasi (*Aktif*, *Perlu Evaluasi*, *Kaji Konsolidasi*, *Diarsipkan*) serta menyediakan analisis rasionalisasi SPBE.
-3. **Jembatan Proaktif ke SIMONAS / BEKASIKAB-CSIRT:** AppPulse melakukan pemantauan dini (*early warning*) terhadap *downtime*, *broken link*, sertifikat SSL kritis, dan indikasi anomali keamanan (*cloaking* / *defacement*), lalu meneruskannya melalui modul **Tiket Insiden & Eskalasi** ke PIC OPD, Admin Pemdigi, maupun Tim **BEKASIKAB-CSIRT**.
+Pengerjaan dilakukan per **vertical slice**, yaitu satu fitur utuh dari migrasi, repository, service,
+handler, sampai UI sebelum lanjut ke fitur berikutnya.
 
----
+## 2. Tech Stack
 
-## 2. Modul & Fitur Utama (7 Menu Navigasi)
+| Lapisan | Pilihan | Alasan |
+|---------|---------|--------|
+| Runtime | Native Windows (PowerShell), tanpa Docker | Batasan lingkungan |
+| Backend | Go + **chi v5** | Router kompatibel penuh `net/http`, tanpa magic, mudah dijelaskan |
+| DB driver | **pgx/v5** (`pgxpool`) | Driver native PostgreSQL, parameterized query bawaan, connection pool |
+| Database | PostgreSQL lokal | Migrasi SQL manual di `migrations/` |
+| Frontend | React + Vite + TypeScript + Tailwind CSS v4 | SPA terpisah, komunikasi REST JSON |
 
-1. **Executive Dashboard:** 5 kartu KPI utama (Total Aset dengan pecahan Lokal vs Pusat/Non-Web, Web Lokal Sehat, Gangguan & SSL Kritis, Indikasi Anomali, serta **Skor Kualitas Data Katalog %**), grafik batang bertumpuk per OPD, grafik donat komposisi kepemilikan, dan panel **Prioritas Aksi (*Early Warning*)** dengan tombol langsung *Detail* dan *Buat Tiket Eskalasi*.
-2. **Katalog Inventaris SPBE:** Pencarian *real-time* & filter multi-kriteria (OPD, Kategori SPBE, Kepemilikan, Kesehatan, Siklus Hidup), CRUD sesuai RBAC, tombol *Cek* satuan (otomatis nonaktif dengan tooltip pada Aplikasi Pusat/Non-Web/Intranet), tombol **Scan Semua Web Lokal** dengan *progress bar*, serta **Modal Detail Teknis** (DNS, bar sisa masa aktif SSL, perbandingan Chrome vs Googlebot, dan riwayat log).
-3. **Audit Kualitas Data & Rasionalisasi SPBE (Dinamis dari Database):**
-   * **Tab A — Deteksi Duplikasi Katalog:** Menangkap entri ganda berdasarkan nama, URL, maupun akronim (`Banpin`, `SIASN`, `EKIN`, dan entri baru lainnya).
-   * **Tab B — Kelengkapan & Kebersihan Metadata:** Menangkap PIC kosong (~10 layanan lokal), URL kosong pada layanan web, dan ketidaksesuaian deskripsi terhadap OPD pemilik (kasus nyata `Sitangguh` BPBD, `Dapobud` Disbudpora, dan `Aplikasi Elegan` BPBD yang terisi deskripsi perpustakaan).
-   * **Tab C — Analisis Tumpang Tindih & Rasionalisasi SPBE:** Algoritma perbandingan teks PHP (**Cosine + Jaccard Similarity** dengan pembersihan stopword Bahasa Indonesia) langsung dari tabel `aplikasi` untuk mendeteksi pasangan aplikasi mirip (`ATISISBADA vs SIMBAPE`, `Geoportal vs Satu Peta`, `SLiMS vs Inlislite`, `SIM ANTUN vs SIMTUN GTK`, `SIKAWAN vs EKIN`, `GPP vs KIOSK GPP`, maupun aplikasi baru yang ditambahkan pengguna).
-4. **Tiket Insiden & Eskalasi (`Insiden & CSIRT`):** Pembuatan tiket otomatis/manual dengan kode unik (`INC-2026-xxx`), filter tujuan eskalasi (`BEKASIKAB-CSIRT`, `PIC OPD`, `Admin Pemdigi`), dan modal pembaruan progres serta catatan penyelesaian.
-5. **Log Pemantauan:** Riwayat lengkap hasil pemindaian multi-lapis (HTTP, latensi, DNS, sisa SSL, indikasi *User-Agent diff*, dan pemicu scan).
-6. **Audit Trail:** Jejak aktivitas otomatis seluruh pengguna (login, CRUD katalog, perubahan siklus, scan, pembuatan/update tiket, hingga ekspor laporan).
-7. **Laporan Eksekutif:** Ekspor **CSV/Excel** (UTF-8 BOM, 24 kolom lengkap) dan halaman **Laporan Eksekutif Resmi** (`cetak_laporan.php`) berkop Diskominfosantik Kabupaten Bekasi siap cetak / *Save as PDF*.
-
----
-
-## 3. Stack Teknologi (Zero-Friction XAMPP)
-
-* **Backend:** PHP 8.x Native (`config/`, `includes/`, `api/`) + **PDO MySQL** (*Prepared Statements*), tanpa Composer/framework.
-* **Database:** MySQL / MariaDB (`apppulse_bekasi` — 6 tabel berelasi: `opd`, `users`, `aplikasi`, `log_pemantauan`, `tiket_insiden`, `audit_logs`).
-* **Frontend:** Tailwind CSS (CDN), Lucide Icons (CDN), Chart.js (CDN), Google Fonts (*Plus Jakarta Sans*), dan Vanilla JavaScript ES6+ (`fetch()` API).
-
----
-
-## 4. Struktur Direktori
+## 3. Peta Folder
 
 ```text
-/
-├── config/
-│   └── database.php              # Koneksi PDO, session auth, helper RBAC, & pencatat audit_logs
-├── includes/
-│   └── governance.php            # Mesin deteksi duplikat, metadata hygiene, & Cosine/Jaccard Similarity
-├── api/
-│   ├── get_dashboard.php         # KPI, skor kualitas data, grafik Chart.js, & early warning
-│   ├── get_aplikasi.php          # Daftar aplikasi + filter multi-kriteria (RBAC)
-│   ├── save_aplikasi.php         # Tambah/edit aplikasi & ubah status siklus hidup + audit log
-│   ├── delete_aplikasi.php       # Hapus aplikasi + audit log
-│   ├── check_status.php          # Mesin simulasi scan multi-lapis (HTTP, DNS, SSL, Cloaking)
-│   ├── get_audit_konsolidasi.php # Endpoint dinamis audit duplikasi, metadata, & kemiripan teks
-│   ├── insiden.php               # GET/POST/PUT tiket insiden & eskalasi CSIRT/OPD/Pemdigi
-│   ├── get_logs.php              # GET log pemantauan (global / per aplikasi)
-│   └── get_audit_trail.php       # GET jejak aktivitas pengguna
-├── assets/
-│   └── app.js                    # Controller SPA-like, Chart.js, modal, scan queue, & filter
-├── database.sql                  # Skrip SQL siap impor (6 tabel + 102 layanan lengkap Pemdigi lintas 21 OPD)
-├── login.php                     # Halaman login dengan tombol Isi Cepat 3 role RBAC
-├── logout.php                    # Proses keluar sesi + catat audit log
-├── index.php                     # Shell utama AppPulse (7 menu navigasi)
-├── export_csv.php                # Ekspor katalog SPBE ke CSV/Excel
-├── cetak_laporan.php             # Laporan eksekutif resmi siap cetak / PDF
-└── README.md                     # Dokumentasi lengkap proyek
+PRIMA_KabBekasi/
+├── ARCHITECTURE.md                 # Dokumen ini
+├── migrations/
+│   └── 001_init_schema.sql         # Skema awal 6 tabel inti (dijalankan manual via psql)
+├── backend/
+│   ├── .env.example                # Template konfigurasi (salin ke .env)
+│   ├── go.mod
+│   ├── cmd/api/main.go             # Entry point: load config → pool DB → router → HTTP server (graceful shutdown)
+│   └── internal/
+│       ├── config/config.go        # Load & validasi .env / environment variable
+│       ├── database/postgres.go    # Pembuatan pgxpool + batas pool & timeout
+│       ├── httpx/response.go       # Helper response JSON standar (sukses / gagal) + kode error
+│       ├── middleware/
+│       │   ├── cors.go             # CORS dengan allowlist origin eksplisit
+│       │   ├── logging.go          # Access log terstruktur (slog)
+│       │   ├── recoverer.go        # Tangkap panic → response JSON 500
+│       │   └── security_headers.go # Header keamanan dasar
+│       ├── router/router.go        # Rakit middleware + daftarkan route /api/v1
+│       ├── handler/health_handler.go       # HTTP layer: parsing & response
+│       ├── service/health_service.go       # Logika bisnis: interpretasi hasil cek
+│       └── repository/health_repository.go # Akses data: Ping & query katalog PostgreSQL
+└── frontend/
+    ├── .env.example                # VITE_API_BASE_URL
+    ├── index.html
+    ├── vite.config.ts
+    └── src/
+        ├── main.tsx / App.tsx      # Bootstrap & definisi route
+        ├── config/env.ts           # Baca & validasi env frontend
+        ├── config/navigation.ts    # Definisi menu sidebar (Dashboard + 4 pilar)
+        ├── lib/api-client.ts       # API client terpusat (fetch + parsing envelope + ApiError)
+        ├── types/api.ts            # Tipe envelope response standar
+        ├── features/health/        # Slice "health": tipe, pemanggil API, hook
+        ├── components/layout/      # AppLayout, Sidebar, Header
+        └── pages/                  # LoginPage, DashboardPage, ModulePlaceholderPage, NotFoundPage
 ```
 
----
+Aturan lapisan backend: `handler` → `service` → `repository`. Handler tidak menyentuh database,
+repository tidak tahu soal HTTP. Service bergantung pada **interface**, bukan pada struct repository
+konkret, sehingga mudah diuji.
 
-## 5. Panduan Instalasi di XAMPP
+## 4. Standar Response API
 
-1. **Salin Folder Proyek:** Salin seluruh isi folder ini ke `C:\xampp\htdocs\apppulse\`.
-2. **Aktifkan XAMPP:** Jalankan modul **Apache** dan **MySQL** di XAMPP Control Panel.
-3. **Impor Database:**
-   * Buka `http://localhost/phpmyadmin`.
-   * Pilih tab **Import** &rarr; pilih file `database.sql` &rarr; klik **Import / Go**.
-   * Database `apppulse_bekasi` beserta 6 tabel dan seluruh *seed data* (21 OPD, 102 layanan lengkap Pemdigi — 47 Layanan Publik + 55 Administrasi Pemerintahan, 24 log pemantauan, 7 tiket insiden, dan 6 audit trail) otomatis terbuat.
-4. **Cek Konfigurasi:** Pastikan kredensial pada `config/database.php` sesuai XAMPP Anda (`host: localhost`, `db: apppulse_bekasi`, `user: root`, `pass: ""`).
-5. **Buka Aplikasi:** Kunjungi `http://localhost/apppulse/` di browser.
+Semua endpoint di bawah `/api/v1` wajib memakai envelope berikut (lihat `internal/httpx/response.go`).
 
----
+**Sukses**
+```json
+{ "success": true, "message": "Layanan berjalan normal", "data": { }, "meta": null }
+```
+`meta` dipakai untuk info pagination, misalnya `{ "page": 1, "per_page": 20, "total": 102 }`, dan bernilai `null` bila tidak relevan.
 
-## 6. Akun Demo & Hak Akses RBAC
+**Gagal**
+```json
+{ "success": false, "error": { "code": "DATABASE_UNAVAILABLE", "message": "Database tidak dapat dihubungi" } }
+```
 
-Halaman `login.php` menyediakan tombol **Isi Cepat** untuk 3 peran berikut:
+| Kode error | HTTP | Arti |
+|------------|------|------|
+| `BAD_REQUEST` | 400 | Payload / parameter tidak valid |
+| `VALIDATION_ERROR` | 422 | Validasi field gagal |
+| `UNAUTHORIZED` | 401 | Belum login / token tidak valid |
+| `FORBIDDEN` | 403 | Role tidak berhak |
+| `NOT_FOUND` | 404 | Resource / route tidak ada |
+| `METHOD_NOT_ALLOWED` | 405 | Method HTTP salah |
+| `DATABASE_UNAVAILABLE` | 503 | PostgreSQL tidak dapat dihubungi |
+| `INTERNAL_ERROR` | 500 | Kesalahan tak terduga (detail hanya di log server) |
 
-| Peran (Role) | Username | Password | Cakupan Hak Akses |
-| :--- | :--- | :--- | :--- |
-| **Super Admin Diskominfosantik** (`admin_kominfo`) | `admin` | `admin123` | Akses penuh seluruh 21 OPD (102 layanan), CRUD katalog, scan, audit & konsolidasi, tiket insiden, audit trail, dan laporan. |
-| **Tim BEKASIKAB-CSIRT** (`tim_csirt`) | `csirt` | `csirt123` | Pantau seluruh OPD, jalankan pemindaian keamanan, inspeksi anomali cloaking/defacement, dan tangani tiket eskalasi CSIRT (katalog master *read-only*). |
-| **Operator DPMPTSP** (`operator_opd`) | `opd_dpmptsp` | `opd123` | Terbatas hanya pada 9 layanan milik **DPMPTSP** (`KIOSK GPP`, `GPP`, `IKM MPP`, `MPP`, `SIRAME`, `BOSS`, `PMD DPMPTSP`, `OSS`, `MAIL BOSS`) beserta log, audit, laporan, dan tiketnya. |
+Pesan error internal (stack trace, pesan driver DB) **tidak pernah** dikirim ke klien, hanya ditulis ke log.
 
----
+## 5. Enam Tabel Inti Database
 
-## 7. Skenario Demonstrasi Presentasi
+| Tabel | Fungsi | Relasi utama |
+|-------|--------|--------------|
+| `users` | Akun & role (`admin_kominfo`, `tim_csirt`, `operator_opd`), password bcrypt | — |
+| `services` | Katalog layanan digital (Pemdigi + inventaris internal) | `created_by` → `users` |
+| `health_checks` | Riwayat hasil health check eksternal per layanan | `service_id` → `services` |
+| `similarity_pairs` | Pasangan layanan mirip (cosine, jaccard) + status review manusia | `service_a_id`, `service_b_id` → `services`; `reviewed_by` → `users` |
+| `tickets` | Tiket insiden / temuan + eskalasi | `service_id` → `services`; `health_check_id` → `health_checks`; `reporter_id`, `assignee_id` → `users` |
+| `ticket_logs` | Audit trail append-only per tiket | `ticket_id` → `tickets`; `actor_id` → `users` |
 
-1. **Dashboard Eksekutif & Early Warning:** Login sebagai `admin`. Tunjukkan 5 KPI, skor kualitas data katalog, grafik per OPD, komposisi kepemilikan (Lokal vs Pusat/Non-Web), dan panel Early Warning (`SIP ENAK`, `Portal AMI`, `SIMONAS`, `WMTV`, `Sidamentel`, `Simpum`).
-2. **Pemindaian Multi-Lapis & Pengecualian:** Buka **Katalog Aplikasi**, tunjukkan bahwa `Dapodik`, `Srikandi ANRI`, dan `SIMRS KHANZA` otomatis berstatus `Dikecualikan` (tombol Cek nonaktif). Klik **Cek** pada `SIP ENAK` lalu buka **Detail** untuk melihat perbedaan *Chrome vs Googlebot* dan bar SSL, lalu klik **Eskalasi Tiket**.
-3. **Demo Unggulan — Audit & Rasionalisasi SPBE Dinamis:**
-   * Buka **Audit & Konsolidasi** &rarr; tunjukkan Tab A (`Banpin` & `EKIN` ganda), Tab B (`Sitangguh` BPBD dengan deskripsi `iBekasiKab` & PIC kosong), dan Tab C (`ATISISBADA vs SIMBAPE`, `Geoportal vs Satu Peta`, `SLiMS vs Inlislite`).
-   * Uji keaslian algoritma: tambahkan 1 aplikasi baru lewat **Katalog Aplikasi** dengan deskripsi mirip pencatatan barang persediaan/perpustakaan, lalu kembali ke Tab C — aplikasi baru tersebut langsung terdeteksi otomatis!
-4. **Demo RBAC Multi-Role:** Logout lalu masuk sebagai `csirt` untuk menindaklanjuti tiket `INC-2026-002` menjadi `Ditindaklanjuti`/`Selesai`, kemudian masuk sebagai `opd_dpmptsp` untuk memperlihatkan isolasi data khusus DPMPTSP.
-5. **Laporan Eksekutif:** Buka menu **Laporan Eksekutif**, unduh CSV, dan buka pratinjau **Laporan Siap Cetak / PDF** berkop Diskominfosantik Kabupaten Bekasi.
+Keputusan desain penting:
+- **Kolom `url` & `name` di `services` sengaja TIDAK unik.** Mendeteksi duplikat adalah tugas Pilar 2,
+  sehingga data kotor harus bisa masuk dulu supaya bisa diaudit. Index fungsional `lower(...)` disediakan untuk audit.
+- Nilai enum memakai `CHECK` constraint (bukan `CREATE TYPE ... ENUM`) agar mudah diubah lewat migrasi.
+- `similarity_pairs` memaksa `service_a_id < service_b_id` sehingga satu pasangan hanya tersimpan sekali.
+- `ticket_logs` dilindungi trigger agar tidak bisa di-`UPDATE`/`DELETE`, sedangkan tiket yang sudah punya log tidak bisa dihapus (`ON DELETE RESTRICT`).
+- OPD sementara disimpan sebagai atribut teks (`opd_name`). Normalisasi ke tabel `opds` bisa ditambahkan lewat migrasi lanjutan bila diperlukan.
 
----
+## 6. Keamanan Dasar
 
-## 8. Batasan Mode Simulasi
-Seluruh proses pemindaian pada `api/check_status.php` berjalan secara lokal menggunakan **Mode Simulasi Aman** berbasis skenario `mode_simulasi` di database sehingga tidak mengirim permintaan HTTP langsung ke server *production* `bekasikab.go.id`.
+- SQL selalu parameterized (`$1, $2, ...` via pgx), tanpa penggabungan string query.
+- Password di-hash dengan bcrypt (slice autentikasi).
+- Auth memakai JWT di **HttpOnly cookie** (slice autentikasi). Frontend sudah mengirim `credentials: "include"`.
+- CORS memakai allowlist origin eksplisit dari `CORS_ALLOWED_ORIGINS`. Wildcard `*` ditolak saat startup.
+- Worker HTTP (Pilar 1) wajib memblokir IP privat, loopback, link-local, dan metadata sebelum dial (Anti-SSRF).
+- HTTP server memakai timeout (`ReadHeaderTimeout`, `ReadTimeout`, `WriteTimeout`, `IdleTimeout`).
+
+## 7. Menjalankan Secara Lokal (Windows / PowerShell)
+
+```powershell
+# 1. Database (sekali saja) — jalankan sebagai superuser postgres
+psql -U postgres -c "CREATE ROLE prima LOGIN PASSWORD 'ganti_password_ini';"
+psql -U postgres -c "CREATE DATABASE prima_db OWNER prima;"
+psql -U prima -d prima_db -f migrations/001_init_schema.sql
+
+# 2. Backend
+cd backend
+Copy-Item .env.example .env   # sesuaikan DATABASE_URL
+go run ./cmd/api              # http://localhost:8080/api/v1/health
+
+# 3. Frontend (terminal lain)
+cd frontend
+Copy-Item .env.example .env
+npm install
+npm run dev                   # http://localhost:5173
+```
