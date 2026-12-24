@@ -3,6 +3,14 @@ import type { ApiResponse, ApiSuccess } from '../types/api';
 
 const DEFAULT_TIMEOUT_MS = 10_000;
 
+type UnauthorizedHandler = () => void;
+let onUnauthorizedHandler: UnauthorizedHandler | null = null;
+
+/** Mendaftarkan callback global saat server mengembalikan HTTP 401. */
+export function setOnUnauthorized(handler: UnauthorizedHandler | null) {
+  onUnauthorizedHandler = handler;
+}
+
 /** Kode error sisi klien (melengkapi kode error dari backend). */
 export const ClientErrorCode = {
   Network: 'NETWORK_ERROR',
@@ -45,16 +53,17 @@ async function request<T, M = unknown>(
   const timeoutSignal = AbortSignal.timeout(timeoutMs);
   const combinedSignal = signal ? AbortSignal.any([signal, timeoutSignal]) : timeoutSignal;
 
+  const isFormData = typeof FormData !== 'undefined' && body instanceof FormData;
   const headers: Record<string, string> = { Accept: 'application/json' };
-  if (body !== undefined) headers['Content-Type'] = 'application/json';
+  if (body !== undefined && !isFormData) headers['Content-Type'] = 'application/json';
 
   let response: Response;
   try {
     response = await fetch(`${env.apiBaseUrl}${path}`, {
       method,
       headers,
-      body: body === undefined ? undefined : JSON.stringify(body),
-      credentials: 'include', // siap untuk HttpOnly cookie auth
+      body: body === undefined ? undefined : isFormData ? body : JSON.stringify(body),
+      credentials: 'include', // kirim HttpOnly cookie auth
       signal: combinedSignal,
     });
   } catch (err) {
@@ -67,7 +76,9 @@ async function request<T, M = unknown>(
   }
 
   const payload: unknown = await response.json().catch(() => null);
+  const isAuthEndpoint = path === '/auth/login' || path === '/auth/me';
   if (!isApiResponse(payload)) {
+    if (response.status === 401 && !isAuthEndpoint && onUnauthorizedHandler) onUnauthorizedHandler();
     throw new ApiError(
       ClientErrorCode.InvalidResponse,
       `Format respons server tidak dikenali (HTTP ${response.status})`,
@@ -75,6 +86,9 @@ async function request<T, M = unknown>(
     );
   }
   if (!payload.success) {
+    if (response.status === 401 && !isAuthEndpoint && onUnauthorizedHandler) {
+      onUnauthorizedHandler();
+    }
     throw new ApiError(payload.error.code, payload.error.message, response.status);
   }
   return payload as ApiSuccess<T, M>;

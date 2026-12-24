@@ -8,6 +8,7 @@ import (
 	"github.com/go-chi/chi/v5"
 	chimw "github.com/go-chi/chi/v5/middleware"
 
+	"github.com/RaflinMadani/PRIMA_KabBekasi/backend/internal/auth"
 	"github.com/RaflinMadani/PRIMA_KabBekasi/backend/internal/handler"
 	"github.com/RaflinMadani/PRIMA_KabBekasi/backend/internal/httpx"
 	"github.com/RaflinMadani/PRIMA_KabBekasi/backend/internal/middleware"
@@ -15,7 +16,10 @@ import (
 
 // Handlers mengelompokkan semua handler yang didaftarkan ke router.
 type Handlers struct {
-	Health *handler.HealthHandler
+	Health   *handler.HealthHandler
+	Auth     *handler.AuthHandler
+	Services *handler.ServiceHandler
+	Tokens   *auth.TokenManager
 }
 
 // New membuat http.Handler utama aplikasi.
@@ -38,6 +42,37 @@ func New(logger *slog.Logger, allowedOrigins []string, h Handlers) http.Handler 
 
 	r.Route("/api/v1", func(r chi.Router) {
 		r.Get("/health", h.Health.Get)
+
+		// Autentikasi
+		r.Route("/auth", func(r chi.Router) {
+			r.Post("/login", h.Auth.Login)
+			r.Post("/logout", h.Auth.Logout)
+			r.With(middleware.RequireAuth(h.Tokens)).Get("/me", h.Auth.Me)
+		})
+
+		// Route terproteksi autentikasi
+		r.Group(func(r chi.Router) {
+			r.Use(middleware.RequireAuth(h.Tokens))
+
+			r.Route("/services", func(r chi.Router) {
+				// Semua role terautentikasi dapat melihat katalog.
+				r.Get("/", h.Services.List)
+				r.Get("/opds", h.Services.ListOPDs)
+				r.Get("/{id}", h.Services.Get)
+
+				// Impor massal CSV khusus admin_kominfo.
+				r.With(middleware.RequireRole(auth.RoleAdminKominfo)).
+					Post("/import-csv", h.Services.ImportCSV)
+
+				// Tambah, ubah, dan arsip layanan diizinkan untuk admin_kominfo & operator_opd
+				// (pembatasan OPD milik sendiri dijaga di service layer).
+				r.With(middleware.RequireRole(auth.RoleAdminKominfo, auth.RoleOperatorOPD)).Group(func(r chi.Router) {
+					r.Post("/", h.Services.Create)
+					r.Put("/{id}", h.Services.Update)
+					r.Delete("/{id}", h.Services.Delete)
+				})
+			})
+		})
 	})
 
 	return r

@@ -11,6 +11,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/RaflinMadani/PRIMA_KabBekasi/backend/internal/auth"
 	"github.com/RaflinMadani/PRIMA_KabBekasi/backend/internal/config"
 	"github.com/RaflinMadani/PRIMA_KabBekasi/backend/internal/database"
 	"github.com/RaflinMadani/PRIMA_KabBekasi/backend/internal/handler"
@@ -20,7 +21,7 @@ import (
 )
 
 // appVersion adalah versi API. Dapat ditimpa saat build: -ldflags "-X main.appVersion=1.2.3".
-var appVersion = "0.1.0"
+var appVersion = "0.2.0"
 
 func main() {
 	if err := run(); err != nil {
@@ -56,11 +57,22 @@ func run() error {
 	}
 	cancelPing()
 
+	tokenManager := auth.NewTokenManager(cfg.JWTSecret, cfg.JWTTTL)
+
 	healthRepo := repository.NewHealthRepository(pool)
 	healthSvc := service.NewHealthService(healthRepo, appVersion)
 
+	userRepo := repository.NewUserRepository(pool)
+	authSvc := service.NewAuthService(userRepo, tokenManager)
+
+	serviceRepo := repository.NewServiceRepository(pool)
+	serviceSvc := service.NewServiceCatalogService(serviceRepo)
+
 	handlers := router.Handlers{
-		Health: handler.NewHealthHandler(healthSvc, logger),
+		Health:   handler.NewHealthHandler(healthSvc, logger),
+		Auth:     handler.NewAuthHandler(authSvc, logger, cfg.IsProduction()),
+		Services: handler.NewServiceHandler(serviceSvc, logger),
+		Tokens:   tokenManager,
 	}
 
 	srv := &http.Server{

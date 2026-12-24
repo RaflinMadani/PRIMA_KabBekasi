@@ -1,6 +1,6 @@
 import { ShieldCheck, X } from 'lucide-react';
 import { NavLink } from 'react-router';
-import { dashboardNavItem, pillarNavItems, type NavItem } from '../../config/navigation';
+import { catalogNavItem, dashboardNavItem, pillarNavItems, type NavItem } from '../../config/navigation';
 
 interface SidebarProps {
   open: boolean;
@@ -64,6 +64,7 @@ export default function Sidebar({ open, onClose }: SidebarProps) {
         <nav className="flex-1 space-y-6 overflow-y-auto px-3 py-5">
           <div className="space-y-1">
             <NavEntry item={dashboardNavItem} onNavigate={onClose} />
+            <NavEntry item={catalogNavItem} onNavigate={onClose} />
           </div>
           <div>
             <p className="px-3 pb-2 text-[11px] font-semibold uppercase tracking-wider text-slate-500">4 Pilar</p>

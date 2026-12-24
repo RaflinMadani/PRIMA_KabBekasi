@@ -1,0 +1,241 @@
+package handler
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"io"
+	"log/slog"
+	"net/http"
+	"strconv"
+	"strings"
+
+	"github.com/go-chi/chi/v5"
+	chimw "github.com/go-chi/chi/v5/middleware"
+
+	"github.com/RaflinMadani/PRIMA_KabBekasi/backend/internal/auth"
+	"github.com/RaflinMadani/PRIMA_KabBekasi/backend/internal/httpx"
+	"github.com/RaflinMadani/PRIMA_KabBekasi/backend/internal/repository"
+	"github.com/RaflinMadani/PRIMA_KabBekasi/backend/internal/service"
+)
+
+const maxCSVUploadBytes = 5 << 20 // 5 MB
+
+// ServiceManager adalah kontrak service yang dibutuhkan ServiceHandler.
+type ServiceManager interface {
+	List(ctx context.Context, filter repository.ServiceFilter) (service.ServiceListResult, error)
+	ListOPDs(ctx context.Context) ([]string, error)
+	GetByID(ctx context.Context, id int64) (repository.ServiceRecord, error)
+	Create(ctx context.Context, actor auth.Identity, payload service.ServicePayload) (repository.ServiceRecord, error)
+	Update(ctx context.Context, actor auth.Identity, id int64, payload service.ServicePayload) (repository.ServiceRecord, error)
+	Archive(ctx context.Context, actor auth.Identity, id int64) (repository.ServiceRecord, error)
+	ImportCSV(ctx context.Context, actor auth.Identity, reader io.Reader) (service.CSVImportResult, error)
+}
+
+// ServiceHandler melayani endpoint CRUD katalog layanan & impor CSV.
+type ServiceHandler struct {
+	svc    ServiceManager
+	logger *slog.Logger
+}
+
+// NewServiceHandler membuat ServiceHandler.
+func NewServiceHandler(svc ServiceManager, logger *slog.Logger) *ServiceHandler {
+	return &ServiceHandler{svc: svc, logger: logger}
+}
+
+// List menangani GET /api/v1/services.
+func (h *ServiceHandler) List(w http.ResponseWriter, r *http.Request) {
+	q := r.URL.Query()
+	page := parsePositiveInt(q.Get("page"), 1)
+	perPage := parsePositiveInt(q.Get("per_page"), 20)
+	includeArchived := strings.EqualFold(q.Get("include_archived"), "true") || q.Get("include_archived") == "1"
+
+	filter := repository.ServiceFilter{
+		Search:          q.Get("search"),
+		Category:        strings.TrimSpace(q.Get("category")),
+		OPDName:         strings.TrimSpace(q.Get("opd")),
+		LifecycleStatus: strings.TrimSpace(q.Get("lifecycle_status")),
+		IncludeArchived: includeArchived,
+		Page:            page,
+		PerPage:         perPage,
+	}
+
+	result, err := h.svc.List(r.Context(), filter)
+	if err != nil {
+		h.writeError(w, r, "gagal mengambil daftar layanan", err)
+		return
+	}
+
+	httpx.OK(w, http.StatusOK, "Daftar layanan berhasil dimuat", result.Items, result.Meta)
+}
+
+// ListOPDs menangani GET /api/v1/services/opds.
+func (h *ServiceHandler) ListOPDs(w http.ResponseWriter, r *http.Request) {
+	opds, err := h.svc.ListOPDs(r.Context())
+	if err != nil {
+		h.writeError(w, r, "gagal mengambil daftar OPD", err)
+		return
+	}
+	httpx.OK(w, http.StatusOK, "Daftar OPD berhasil dimuat", opds, nil)
+}
+
+// Get menangani GET /api/v1/services/{id}.
+func (h *ServiceHandler) Get(w http.ResponseWriter, r *http.Request) {
+	id, ok := parseIDParam(w, r)
+	if !ok {
+		return
+	}
+
+	item, err := h.svc.GetByID(r.Context(), id)
+	if err != nil {
+		h.writeError(w, r, "gagal mengambil detail layanan", err)
+		return
+	}
+	httpx.OK(w, http.StatusOK, "Detail layanan berhasil dimuat", item, nil)
+}
+
+// Create menangani POST /api/v1/services.
+func (h *ServiceHandler) Create(w http.ResponseWriter, r *http.Request) {
+	actor, ok := auth.FromContext(r.Context())
+	if !ok {
+		httpx.Error(w, http.StatusUnauthorized, httpx.CodeUnauthorized, "Silakan login terlebih dahulu")
+		return
+	}
+
+	var payload service.ServicePayload
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<20)).Decode(&payload); err != nil {
+		httpx.Error(w, http.StatusBadRequest, httpx.CodeBadRequest, "Format JSON tidak valid")
+		return
+	}
+
+	created, err := h.svc.Create(r.Context(), actor, payload)
+	if err != nil {
+		h.writeError(w, r, "gagal menambah layanan", err)
+		return
+	}
+	httpx.OK(w, http.StatusCreated, "Layanan berhasil ditambahkan", created, nil)
+}
+
+// Update menangani PUT /api/v1/services/{id}.
+func (h *ServiceHandler) Update(w http.ResponseWriter, r *http.Request) {
+	actor, ok := auth.FromContext(r.Context())
+	if !ok {
+		httpx.Error(w, http.StatusUnauthorized, httpx.CodeUnauthorized, "Silakan login terlebih dahulu")
+		return
+	}
+
+	id, ok := parseIDParam(w, r)
+	if !ok {
+		return
+	}
+
+	var payload service.ServicePayload
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<20)).Decode(&payload); err != nil {
+		httpx.Error(w, http.StatusBadRequest, httpx.CodeBadRequest, "Format JSON tidak valid")
+		return
+	}
+
+	updated, err := h.svc.Update(r.Context(), actor, id, payload)
+	if err != nil {
+		h.writeError(w, r, "gagal memperbarui layanan", err)
+		return
+	}
+	httpx.OK(w, http.StatusOK, "Layanan berhasil diperbarui", updated, nil)
+}
+
+// Delete menangani DELETE /api/v1/services/{id} (soft delete ke status 'diarsipkan').
+func (h *ServiceHandler) Delete(w http.ResponseWriter, r *http.Request) {
+	actor, ok := auth.FromContext(r.Context())
+	if !ok {
+		httpx.Error(w, http.StatusUnauthorized, httpx.CodeUnauthorized, "Silakan login terlebih dahulu")
+		return
+	}
+
+	id, ok := parseIDParam(w, r)
+	if !ok {
+		return
+	}
+
+	archived, err := h.svc.Archive(r.Context(), actor, id)
+	if err != nil {
+		h.writeError(w, r, "gagal mengarsipkan layanan", err)
+		return
+	}
+	httpx.OK(w, http.StatusOK, "Layanan berhasil diarsipkan", archived, nil)
+}
+
+// ImportCSV menangani POST /api/v1/services/import-csv (khusus admin_kominfo).
+func (h *ServiceHandler) ImportCSV(w http.ResponseWriter, r *http.Request) {
+	actor, ok := auth.FromContext(r.Context())
+	if !ok {
+		httpx.Error(w, http.StatusUnauthorized, httpx.CodeUnauthorized, "Silakan login terlebih dahulu")
+		return
+	}
+
+	r.Body = http.MaxBytesReader(w, r.Body, maxCSVUploadBytes)
+	if err := r.ParseMultipartForm(maxCSVUploadBytes); err != nil {
+		httpx.Error(w, http.StatusBadRequest, httpx.CodeBadRequest, "Unggahan multipart tidak valid atau ukuran file melebihi 5 MB")
+		return
+	}
+
+	file, header, err := r.FormFile("file")
+	if err != nil {
+		httpx.Error(w, http.StatusBadRequest, httpx.CodeBadRequest, "File CSV wajib dikirim pada field 'file'")
+		return
+	}
+	defer file.Close()
+
+	if !strings.HasSuffix(strings.ToLower(header.Filename), ".csv") {
+		httpx.Error(w, http.StatusUnprocessableEntity, httpx.CodeValidation, "Format file harus .csv")
+		return
+	}
+
+	result, err := h.svc.ImportCSV(r.Context(), actor, file)
+	if err != nil {
+		h.writeError(w, r, "gagal mengimpor CSV layanan", err)
+		return
+	}
+
+	message := "Impor CSV selesai"
+	if result.FailedCount > 0 {
+		message = "Impor CSV selesai dengan beberapa baris gagal"
+	}
+	httpx.OK(w, http.StatusOK, message, result, nil)
+}
+
+func (h *ServiceHandler) writeError(w http.ResponseWriter, r *http.Request, logMsg string, err error) {
+	switch {
+	case errors.Is(err, service.ErrValidation):
+		msg := strings.TrimPrefix(err.Error(), service.ErrValidation.Error()+": ")
+		httpx.Error(w, http.StatusUnprocessableEntity, httpx.CodeValidation, msg)
+	case errors.Is(err, service.ErrNotFound):
+		httpx.Error(w, http.StatusNotFound, httpx.CodeNotFound, "Layanan tidak ditemukan")
+	case errors.Is(err, service.ErrForbidden):
+		msg := strings.TrimPrefix(err.Error(), service.ErrForbidden.Error()+": ")
+		httpx.Error(w, http.StatusForbidden, httpx.CodeForbidden, msg)
+	default:
+		h.logger.Error(logMsg, "request_id", chimw.GetReqID(r.Context()), "error", err)
+		httpx.Error(w, http.StatusInternalServerError, httpx.CodeInternal, "Terjadi kesalahan pada server")
+	}
+}
+
+func parseIDParam(w http.ResponseWriter, r *http.Request) (int64, bool) {
+	raw := chi.URLParam(r, "id")
+	id, err := strconv.ParseInt(raw, 10, 64)
+	if err != nil || id <= 0 {
+		httpx.Error(w, http.StatusBadRequest, httpx.CodeBadRequest, "ID layanan tidak valid")
+		return 0, false
+	}
+	return id, true
+}
+
+func parsePositiveInt(raw string, fallback int) int {
+	if raw == "" {
+		return fallback
+	}
+	v, err := strconv.Atoi(raw)
+	if err != nil || v <= 0 {
+		return fallback
+	}
+	return v
+}
