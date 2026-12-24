@@ -1,6 +1,8 @@
-import { Info, Lock, ShieldCheck, User } from 'lucide-react';
+import { AlertCircle, Loader2, Lock, ShieldCheck, User } from 'lucide-react';
 import { useState, type FormEvent } from 'react';
-import { Link } from 'react-router';
+import { Navigate, useLocation, useNavigate } from 'react-router';
+import { useAuth } from '../features/auth/AuthContext';
+import { ApiError } from '../lib/api-client';
 
 const USERNAME_PATTERN = /^[a-z0-9_.]{3,50}$/;
 
@@ -14,31 +16,48 @@ function validate(username: string, password: string): FieldErrors {
   if (!USERNAME_PATTERN.test(username)) {
     errors.username = 'Username 3–50 karakter: huruf kecil, angka, titik, atau garis bawah.';
   }
-  if (password.length < 8) {
-    errors.password = 'Password minimal 8 karakter.';
+  if (password.length < 1) {
+    errors.password = 'Password wajib diisi.';
   }
   return errors;
 }
 
-/**
- * Halaman login Tahap 1. Validasi form sudah berjalan, namun belum ada endpoint
- * autentikasi; form TIDAK berpura-pura berhasil login.
- */
 export default function LoginPage() {
+  const { user, isLoading, login } = useAuth();
+  const navigate = useNavigate();
+  const location = useLocation();
+  const from = (location.state as { from?: string } | null)?.from || '/';
+
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
   const [errors, setErrors] = useState<FieldErrors>({});
-  const [notice, setNotice] = useState<string | null>(null);
+  const [serverError, setServerError] = useState<string | null>(null);
+  const [submitting, setSubmitting] = useState(false);
 
-  function handleSubmit(e: FormEvent<HTMLFormElement>) {
+  if (!isLoading && user) {
+    return <Navigate to={from} replace />;
+  }
+
+  async function handleSubmit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
-    const found = validate(username.trim(), password);
+    setServerError(null);
+
+    const normalizedUsername = username.trim().toLowerCase();
+    const found = validate(normalizedUsername, password);
     setErrors(found);
     if (Object.keys(found).length > 0) {
-      setNotice(null);
       return;
     }
-    setNotice('Endpoint autentikasi (POST /api/v1/auth/login) belum tersedia. Fitur login dibangun pada tahap berikutnya.');
+
+    setSubmitting(true);
+    try {
+      await login({ username: normalizedUsername, password });
+      navigate(from, { replace: true });
+    } catch (err) {
+      setServerError(err instanceof ApiError ? err.message : 'Gagal menghubungi server autentikasi.');
+    } finally {
+      setSubmitting(false);
+    }
   }
 
   return (
@@ -106,25 +125,24 @@ export default function LoginPage() {
             )}
           </div>
 
-          {notice && (
-            <div role="status" className="flex gap-2 rounded-lg bg-amber-50 p-3 text-xs text-amber-800 ring-1 ring-amber-200">
-              <Info className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
-              <span>{notice}</span>
+          {serverError && (
+            <div
+              role="alert"
+              className="flex gap-2 rounded-lg bg-red-50 p-3 text-xs text-red-700 ring-1 ring-red-200"
+            >
+              <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
+              <span>{serverError}</span>
             </div>
           )}
 
           <button
             type="submit"
-            className="w-full rounded-lg bg-sky-600 py-2.5 text-sm font-semibold text-white shadow-sm hover:bg-sky-700 focus:outline-none focus:ring-2 focus:ring-sky-300"
+            disabled={submitting}
+            className="inline-flex w-full items-center justify-center gap-2 rounded-lg bg-sky-600 py-2.5 text-sm font-semibold text-white shadow-sm hover:bg-sky-700 focus:outline-none focus:ring-2 focus:ring-sky-300 disabled:opacity-60"
           >
+            {submitting && <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />}
             Masuk
           </button>
-
-          <p className="text-center text-xs text-slate-500">
-            <Link to="/" className="font-medium text-sky-700 hover:underline">
-              Kembali ke Dashboard
-            </Link>
-          </p>
         </form>
       </div>
     </div>

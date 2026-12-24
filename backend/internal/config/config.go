@@ -6,7 +6,9 @@ import (
 	"fmt"
 	"net/url"
 	"os"
+	"strconv"
 	"strings"
+	"time"
 
 	"github.com/joho/godotenv"
 )
@@ -17,6 +19,8 @@ type Config struct {
 	HTTPAddr           string
 	DatabaseURL        string
 	CORSAllowedOrigins []string
+	JWTSecret          string
+	JWTTTL             time.Duration
 }
 
 // IsProduction mengembalikan true bila aplikasi berjalan di mode production.
@@ -29,10 +33,17 @@ func Load() (Config, error) {
 		return Config{}, fmt.Errorf("membaca file .env: %w", err)
 	}
 
+	ttlHours, err := strconv.Atoi(getEnv("JWT_TTL_HOURS", "24"))
+	if err != nil || ttlHours <= 0 || ttlHours > 168 {
+		return Config{}, errors.New("JWT_TTL_HOURS harus berupa angka bulat antara 1 sampai 168")
+	}
+
 	cfg := Config{
 		AppEnv:      getEnv("APP_ENV", "development"),
 		HTTPAddr:    getEnv("HTTP_ADDR", ":8080"),
 		DatabaseURL: strings.TrimSpace(os.Getenv("DATABASE_URL")),
+		JWTSecret:   strings.TrimSpace(os.Getenv("JWT_SECRET")),
+		JWTTTL:      time.Duration(ttlHours) * time.Hour,
 	}
 
 	origins, err := parseOrigins(os.Getenv("CORS_ALLOWED_ORIGINS"))
@@ -56,6 +67,9 @@ func (c Config) validate() error {
 	}
 	if len(c.CORSAllowedOrigins) == 0 {
 		return errors.New("CORS_ALLOWED_ORIGINS wajib berisi minimal satu origin")
+	}
+	if len(c.JWTSecret) < 32 {
+		return errors.New("JWT_SECRET wajib diisi minimal 32 karakter")
 	}
 	return nil
 }

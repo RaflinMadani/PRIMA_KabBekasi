@@ -1,4 +1,12 @@
-import { Activity, ClipboardCheck, GitCompareArrows, LayoutDashboard, Ticket, type LucideIcon } from 'lucide-react';
+import {
+  Activity,
+  ClipboardCheck,
+  Database,
+  GitCompareArrows,
+  LayoutDashboard,
+  Ticket,
+  type LucideIcon,
+} from 'lucide-react';
 
 export interface NavItem {
   path: string;
@@ -12,6 +20,13 @@ export const dashboardNavItem: NavItem = {
   label: 'Dashboard',
   description: 'Ringkasan status sistem PRIMA',
   icon: LayoutDashboard,
+};
+
+export const catalogNavItem: NavItem = {
+  path: '/services',
+  label: 'Katalog Layanan',
+  description: 'Inventaris layanan digital Pemdigi & internal lintas OPD Kabupaten Bekasi.',
+  icon: Database,
 };
 
 /** Empat pilar PRIMA. Urutan di sini menentukan urutan menu sidebar. */
@@ -42,4 +57,4 @@ export const pillarNavItems: NavItem[] = [
   },
 ];
 
-export const allNavItems: NavItem[] = [dashboardNavItem, ...pillarNavItems];
+export const allNavItems: NavItem[] = [dashboardNavItem, catalogNavItem, ...pillarNavItems];
