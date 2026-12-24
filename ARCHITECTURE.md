@@ -694,11 +694,11 @@ Saat `POST /api/v1/similarity/run` dijalankan ulang:
 
 ```mermaid
 stateDiagram-v2
-    [*] --> open : POST /api/v1/tickets\n(log: created [+ escalated / assigned])
-    open --> in_progress : PATCH /{id}/status\n(Admin / CSIRT* / Operator OPD**)
-    in_progress --> resolved : PATCH /{id}/status\n(WAJIB note bukti perbaikan;\nset resolved_at & resolution_note)
-    resolved --> closed : PATCH /{id}/status\n(KHUSUS Admin Kominfo / Tim CSIRT*;\nset closed_at)
-    closed --> [*] : Terminal (immutable:\ntidak dapat diubah atau dikomentari)
+    [*] --> open : POST /api/v1/tickets<br/>(log created [+ escalated / assigned])
+    open --> in_progress : PATCH /{id}/status<br/>(Admin / CSIRT* / Operator OPD**)
+    in_progress --> resolved : PATCH /{id}/status<br/>(WAJIB note bukti perbaikan;<br/>set resolved_at & resolution_note)
+    resolved --> closed : PATCH /{id}/status<br/>(KHUSUS Admin Kominfo / Tim CSIRT*;<br/>set closed_at)
+    closed --> [*] : Terminal (immutable —<br/>tidak dapat diubah atau dikomentari)
 
     note right of open
         Eskalasi ke BEKASIKAB-CSIRT hanya diizinkan
