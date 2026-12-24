@@ -4,18 +4,20 @@
 dan pemantauan kesehatan layanan digital Pemerintah Kabupaten Bekasi (katalog ±102 layanan Pemdigi),
 dikembangkan untuk Diskominfosantik Kabupaten Bekasi.
 
-> Catatan: `database.sql` di root adalah dump MySQL prototipe lama (AppPulse) dan **bukan** bagian
-> arsitektur PRIMA. File ini disimpan hanya sebagai data referensi (katalog 102 layanan Pemdigi dan
-> daftar OPD) untuk keperluan seeding nanti. Kode PHP lama sudah dihapus dan masih bisa dilihat di commit `9ff2463`.
+> Catatan: `database.sql` di commit `9ff2463` adalah dump MySQL prototipe lama (AppPulse) dan **bukan**
+> bagian arsitektur PRIMA. Katalog 102 layanan Pemdigi dan daftar 21 OPD darinya telah diekstrak ke
+> `backend/seed/pemdigi_katalog.csv` (tanpa kolom simulasi) untuk keperluan seeding & uji impor CSV.
 
-## 1. Empat Pilar
+## 1. Progres Tahapan & Empat Pilar
 
-| # | Pilar | Ringkasan | Status |
-|---|-------|-----------|--------|
-| 1 | External Health Check | Worker pool Go: status HTTP, latensi, sisa masa aktif SSL, deteksi anomali judul/kata terlarang, proteksi Anti-SSRF | Tahap berikutnya |
-| 2 | Data Hygiene Audit | Entri duplikat, URL mati/kosong, PIC kosong, metadata tidak sesuai | Tahap berikutnya |
-| 3 | Penyaring Kemiripan Fungsi | TF-IDF + Cosine & Jaccard murni Go, stopword pemerintahan, review manusia | Tahap berikutnya |
-| 4 | Tiket & Eskalasi PIC OPD | Open → In Progress → Resolved → Closed, eskalasi BEKASIKAB-CSIRT, audit trail | Tahap berikutnya |
+| Tahap / Pilar | Ringkasan | Status |
+|---------------|-----------|--------|
+| Tahap 1 — Pondasi | Skema PostgreSQL (6 tabel inti), REST API `/health`, CORS, layout SPA & API client | Selesai |
+| Tahap 2 — Auth RBAC & Katalog Layanan | Login/Logout/Me JWT `HttpOnly` cookie (`bcrypt`), RBAC 3 role, seeder CLI, CRUD `/services`, Import CSV Pemdigi | Selesai |
+| Pilar 1 — External Health Check | Worker pool Go: status HTTP, latensi, sisa masa aktif SSL, deteksi anomali judul/kata terlarang, proteksi Anti-SSRF | Tahap berikutnya |
+| Pilar 2 — Data Hygiene Audit | Entri duplikat, URL mati/kosong, PIC kosong, metadata tidak sesuai | Tahap berikutnya |
+| Pilar 3 — Penyaring Kemiripan Fungsi | TF-IDF + Cosine & Jaccard murni Go, stopword pemerintahan, review manusia | Tahap berikutnya |
+| Pilar 4 — Tiket & Eskalasi PIC OPD | Open → In Progress → Resolved → Closed, eskalasi BEKASIKAB-CSIRT, audit trail | Tahap berikutnya |
 
 Pengerjaan dilakukan per **vertical slice**, yaitu satu fitur utuh dari migrasi, repository, service,
 handler, sampai UI sebelum lanjut ke fitur berikutnya.
@@ -26,6 +28,7 @@ handler, sampai UI sebelum lanjut ke fitur berikutnya.
 |---------|---------|--------|
 | Runtime | Native Windows (PowerShell), tanpa Docker | Batasan lingkungan |
 | Backend | Go + **chi v5** | Router kompatibel penuh `net/http`, tanpa magic, mudah dijelaskan |
+| Auth & Crypto | `golang-jwt/jwt/v5` + `golang.org/x/crypto/bcrypt` | JWT `HS256` di `HttpOnly` cookie & password hash bcrypt |
 | DB driver | **pgx/v5** (`pgxpool`) | Driver native PostgreSQL, parameterized query bawaan, connection pool |
 | Database | PostgreSQL lokal | Migrasi SQL manual di `migrations/` |
 | Frontend | React + Vite + TypeScript + Tailwind CSS v4 | SPA terpisah, komunikasi REST JSON |
@@ -34,46 +37,55 @@ handler, sampai UI sebelum lanjut ke fitur berikutnya.
 
 ```text
 PRIMA_KabBekasi/
-├── ARCHITECTURE.md                 # Dokumen ini
+├── README.md                       # Dokumen arsitektur & panduan lokal
 ├── migrations/
 │   └── 001_init_schema.sql         # Skema awal 6 tabel inti (dijalankan manual via psql)
 ├── backend/
 │   ├── .env.example                # Template konfigurasi (salin ke .env)
 │   ├── go.mod
-│   ├── cmd/api/main.go             # Entry point: load config → pool DB → router → HTTP server (graceful shutdown)
+│   ├── seed/
+│   │   └── pemdigi_katalog.csv     # 102 katalog layanan Pemdigi lintas 21 OPD (untuk seeder/impor)
+│   ├── cmd/
+│   │   ├── api/main.go             # Entry point server HTTP (graceful shutdown)
+│   │   └── seed/main.go            # CLI seeder akun admin_kominfo awal & impor CSV opsional
 │   └── internal/
+│       ├── auth/                   # Konstanta role, JWT HS256 manager, & context identity
 │       ├── config/config.go        # Load & validasi .env / environment variable
 │       ├── database/postgres.go    # Pembuatan pgxpool + batas pool & timeout
 │       ├── httpx/response.go       # Helper response JSON standar (sukses / gagal) + kode error
 │       ├── middleware/
-│       │   ├── cors.go             # CORS dengan allowlist origin eksplisit
+│       │   ├── auth.go             # RequireAuth (HttpOnly cookie JWT) & RequireRole
+│       │   ├── cors.go             # CORS allowlist origin eksplisit + AllowCredentials
 │       │   ├── logging.go          # Access log terstruktur (slog)
 │       │   ├── recoverer.go        # Tangkap panic → response JSON 500
 │       │   └── security_headers.go # Header keamanan dasar
 │       ├── router/router.go        # Rakit middleware + daftarkan route /api/v1
-│       ├── handler/health_handler.go       # HTTP layer: parsing & response
-│       ├── service/health_service.go       # Logika bisnis: interpretasi hasil cek
-│       └── repository/health_repository.go # Akses data: Ping & query katalog PostgreSQL
+│       ├── handler/                # HTTP layer: health, auth, services
+│       ├── service/                # Logika bisnis + validasi + parser Import CSV
+│       └── repository/             # Akses data PostgreSQL (health, users, services)
 └── frontend/
     ├── .env.example                # VITE_API_BASE_URL
     ├── index.html
     ├── vite.config.ts
     └── src/
-        ├── main.tsx / App.tsx      # Bootstrap & definisi route
+        ├── main.tsx / App.tsx      # Bootstrap, AuthProvider, ProtectedRoute & definisi route
         ├── config/env.ts           # Baca & validasi env frontend
-        ├── config/navigation.ts    # Definisi menu sidebar (Dashboard + 4 pilar)
-        ├── lib/api-client.ts       # API client terpusat (fetch + parsing envelope + ApiError)
+        ├── config/navigation.ts    # Definisi menu sidebar (Dashboard, Katalog Layanan, 4 pilar)
+        ├── lib/api-client.ts       # API client terpusat (JSON & FormData, cookie, ApiError, handler 401)
         ├── types/api.ts            # Tipe envelope response standar
-        ├── features/health/        # Slice "health": tipe, pemanggil API, hook
-        ├── components/layout/      # AppLayout, Sidebar, Header
-        └── pages/                  # LoginPage, DashboardPage, ModulePlaceholderPage, NotFoundPage
+        ├── features/
+        │   ├── auth/               # AuthContext, ProtectedRoute, login/logout/me API
+        │   ├── health/             # Slice "health": tipe, pemanggil API, hook
+        │   └── services/           # Slice "services": API, ServiceFormModal, ImportCsvModal
+        ├── components/layout/      # AppLayout, Sidebar, Header (info user & tombol Logout)
+        └── pages/                  # LoginPage, DashboardPage, ServicesPage, ModulePlaceholderPage, NotFoundPage
 ```
 
 Aturan lapisan backend: `handler` → `service` → `repository`. Handler tidak menyentuh database,
 repository tidak tahu soal HTTP. Service bergantung pada **interface**, bukan pada struct repository
 konkret, sehingga mudah diuji.
 
-## 4. Standar Response API
+## 4. Standar Response & Endpoint API
 
 Semua endpoint di bawah `/api/v1` wajib memakai envelope berikut (lihat `internal/httpx/response.go`).
 
@@ -81,7 +93,7 @@ Semua endpoint di bawah `/api/v1` wajib memakai envelope berikut (lihat `interna
 ```json
 { "success": true, "message": "Layanan berjalan normal", "data": { }, "meta": null }
 ```
-`meta` dipakai untuk info pagination, misalnya `{ "page": 1, "per_page": 20, "total": 102 }`, dan bernilai `null` bila tidak relevan.
+`meta` dipakai untuk info pagination, misalnya `{ "page": 1, "per_page": 20, "total": 102, "total_pages": 6 }`, dan bernilai `null` bila tidak relevan.
 
 **Gagal**
 ```json
@@ -100,6 +112,22 @@ Semua endpoint di bawah `/api/v1` wajib memakai envelope berikut (lihat `interna
 | `INTERNAL_ERROR` | 500 | Kesalahan tak terduga (detail hanya di log server) |
 
 Pesan error internal (stack trace, pesan driver DB) **tidak pernah** dikirim ke klien, hanya ditulis ke log.
+
+### Endpoint Aktif (Tahap 1–2)
+
+| Method & Path | Akses | Fungsi |
+|---------------|-------|--------|
+| `GET /api/v1/health` | Publik | Cek koneksi PostgreSQL & kesiapan 6 tabel inti |
+| `POST /api/v1/auth/login` | Publik | Verifikasi `bcrypt` & set cookie JWT `HttpOnly` (`prima_session`) |
+| `POST /api/v1/auth/logout` | Publik | Hapus cookie sesi |
+| `GET /api/v1/auth/me` | `RequireAuth` | Ambil profil user yang sedang login |
+| `GET /api/v1/services` | `RequireAuth` | Daftar layanan berpaginasi (`page`, `per_page`, `search`, `category`, `opd`, `lifecycle_status`, `include_archived`) |
+| `GET /api/v1/services/opds` | `RequireAuth` | Daftar unik OPD untuk filter katalog |
+| `GET /api/v1/services/{id}` | `RequireAuth` | Detail satu layanan |
+| `POST /api/v1/services` | `admin_kominfo`, `operator_opd` | Tambah layanan (`operator_opd` dibatasi OPD miliknya) |
+| `PUT /api/v1/services/{id}` | `admin_kominfo`, `operator_opd` | Perbarui layanan (`operator_opd` dibatasi OPD miliknya) |
+| `DELETE /api/v1/services/{id}` | `admin_kominfo`, `operator_opd` | Soft delete / arsip ke `lifecycle_status = 'diarsipkan'` |
+| `POST /api/v1/services/import-csv` | `admin_kominfo` | Impor massal CSV (`multipart/form-data`, field `file`), mengizinkan duplikat nama/URL untuk audit Pilar 2 |
 
 ## 5. Enam Tabel Inti Database
 
@@ -123,9 +151,10 @@ Keputusan desain penting:
 ## 6. Keamanan Dasar
 
 - SQL selalu parameterized (`$1, $2, ...` via pgx), tanpa penggabungan string query.
-- Password di-hash dengan bcrypt (slice autentikasi).
-- Auth memakai JWT di **HttpOnly cookie** (slice autentikasi). Frontend sudah mengirim `credentials: "include"`.
-- CORS memakai allowlist origin eksplisit dari `CORS_ALLOWED_ORIGINS`. Wildcard `*` ditolak saat startup.
+- Password di-hash dengan `bcrypt` (`bcrypt.DefaultCost`).
+- Auth memakai JWT `HS256` di **HttpOnly cookie** (`SameSite=Lax`, `Secure` otomatis aktif saat `APP_ENV=production`). Frontend mengirim `credentials: "include"`.
+- Otorisasi berbasis role via middleware `RequireAuth` & `RequireRole` (`admin_kominfo`, `tim_csirt`, `operator_opd`).
+- CORS memakai allowlist origin eksplisit dari `CORS_ALLOWED_ORIGINS` dengan `Access-Control-Allow-Credentials: true`. Wildcard `*` ditolak saat startup.
 - Worker HTTP (Pilar 1) wajib memblokir IP privat, loopback, link-local, dan metadata sebelum dial (Anti-SSRF).
 - HTTP server memakai timeout (`ReadHeaderTimeout`, `ReadTimeout`, `WriteTimeout`, `IdleTimeout`).
 
@@ -137,14 +166,20 @@ psql -U postgres -c "CREATE ROLE prima LOGIN PASSWORD 'ganti_password_ini';"
 psql -U postgres -c "CREATE DATABASE prima_db OWNER prima;"
 psql -U prima -d prima_db -f migrations/001_init_schema.sql
 
-# 2. Backend
+# 2. Backend — konfigurasi, test, seed awal, lalu jalankan API
 cd backend
-Copy-Item .env.example .env   # sesuaikan DATABASE_URL
-go run ./cmd/api              # http://localhost:8080/api/v1/health
+Copy-Item .env.example .env                     # sesuaikan DATABASE_URL & JWT_SECRET (>= 32 karakter)
+go test ./...                                   # jalankan unit test backend
+go run ./cmd/seed -csv seed/pemdigi_katalog.csv # buat akun admin_kominfo awal + impor 102 layanan Pemdigi
+go run ./cmd/api                                # http://localhost:8080/api/v1/health
 
 # 3. Frontend (terminal lain)
 cd frontend
 Copy-Item .env.example .env
 npm install
-npm run dev                   # http://localhost:5173
+npm run dev                                     # http://localhost:5173
 ```
+
+Akun awal hasil seeder (jika `SEED_ADMIN_USERNAME`/`SEED_ADMIN_PASSWORD` tidak diset di `.env`):
+- **Username**: `admin`
+- **Password**: `AdminPRIMA2026!` *(segera ubah untuk lingkungan produksi)*
