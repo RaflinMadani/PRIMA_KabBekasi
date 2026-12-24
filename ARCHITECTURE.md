@@ -1,0 +1,1048 @@
+# ARCHITECTURE.md — Spesifikasi Arsitektur & Desain Teknis PRIMA Kabupaten Bekasi
+
+**PRIMA** (*Pemantauan, Rasionalisasi, Inventaris, & Monitoring Aplikasi*) adalah platform tata kelola, audit kualitas katalog, penyaringan kemiripan fungsi (rasionalisasi SPBE), pemantauan ketersediaan eksternal, dan manajemen insiden layanan digital **Pemerintah Kabupaten Bekasi** yang dikembangkan untuk **Dinas Komunikasi, Informatika, Persandian dan Statistik (Diskominfosantik)**.
+
+Dokumen ini merupakan spesifikasi teknis utama (*single source of truth*) yang disusun berdasarkan audit langsung terhadap kode sumber, migrasi database, serta konfigurasi aktual pada repositori `PRIMA_KabBekasi` untuk keperluan *handover* teknis Diskominfosantik Kabupaten Bekasi dan acuan laporan akademik/Kerja Praktik.
+
+---
+
+## Daftar Isi
+
+1. [Ringkasan Eksekutif, Latar Belakang Masalah, & Tujuan Sistem](#1-ringkasan-eksekutif-latar-belakang-masalah--tujuan-sistem)
+2. [Arsitektur Sistem Tingkat Tinggi (High-Level Architecture)](#2-arsitektur-sistem-tingkat-tinggi-high-level-architecture)
+3. [Tech Stack & Rasional Keputusan Teknis (ADR)](#3-tech-stack--rasional-keputusan-teknis-adr)
+4. [Arsitektur Backend & Struktur Kode](#4-arsitektur-backend--struktur-kode)
+5. [Desain Database, Skema Relasional, & Migrasi](#5-desain-database-skema-relasional--migrasi)
+6. [Bedah Mendalam Cara Kerja Seluruh Fitur & Algoritma Inti](#6-bedah-mendalam-cara-kerja-seluruh-fitur--algoritma-inti)
+7. [Arsitektur Keamanan & Matriks Hak Akses (RBAC)](#7-arsitektur-keamanan--matriks-hak-akses-rbac)
+8. [Kontrak API & Katalog Lengkap Endpoint REST (`/api/v1`)](#8-kontrak-api--katalog-lengkap-endpoint-rest-apiv1)
+9. [Arsitektur Frontend (React + Vite + TypeScript + Tailwind CSS v4)](#9-arsitektur-frontend-react--vite--typescript--tailwind-css-v4)
+10. [Konfigurasi Lingkungan & Operasional](#10-konfigurasi-lingkungan--operasional)
+11. [Strategi Pengujian & Verifikasi Kualitas](#11-strategi-pengujian--verifikasi-kualitas)
+12. [Batasan Saat Ini & Peta Jalan Pengembangan Lanjutan (Roadmap)](#12-batasan-saat-ini--peta-jalan-pengembangan-lanjutan-roadmap)
+
+---
+
+## 1. Ringkasan Eksekutif, Latar Belakang Masalah, & Tujuan Sistem
+
+### 1.1 Konteks Operasional
+Pemerintah Kabupaten Bekasi mengelola portofolio layanan digital lintas perangkat daerah yang tercatat dalam katalog **Pemdigi** (`backend/seed/pemdigi_katalog.csv`) sebanyak **102 layanan digital lintas 21 Perangkat Daerah (OPD)**—mencakup layanan publik maupun administrasi pemerintahan, baik aplikasi lokal Pemkab Bekasi, aplikasi terpusat dari kementerian/lembaga, maupun aplikasi non-web. Pengawasan operasional, kebersihan data katalog, rasionalisasi aplikasi sesuai kebijakan **Sistem Pemerintahan Berbasis Elektronik (SPBE)**, serta koordinasi respons insiden keamanan siber berada di bawah koordinasi **Diskominfosantik Kabupaten Bekasi** bersama **BEKASIKAB-CSIRT** dan masing-masing **Operator OPD**.
+
+### 1.2 Akar Masalah yang Diselesaikan
+PRIMA dirancang untuk menjawab empat akar permasalahan nyata yang ditemukan pada pengelolaan katalog layanan digital daerah:
+
+1. **Gangguan Layanan, SSL Kedaluwarsa, & Anomali Konten Terlambat Diketahui:** Pemantauan ratusan domain/subdomain secara manual tidak berkelanjutan. Akibatnya, layanan yang mengalami *downtime*, penurunan respons (latensi tinggi), sertifikat SSL/TLS yang hampir atau telah kedaluwarsa, hingga indikasi *defacement* atau penyisipan konten judi online (*judol*) kerap baru terdeteksi setelah dilaporkan masyarakat.
+2. **Data Katalog Pemdigi Kotor & Tidak Seragam:** Inventaris lintas OPD mengandung URL yang kosong atau salah format, URL/nama aplikasi yang tercatat ganda antar-OPD (contoh nyata: *Banpin* tercatat pada Dinas Pendidikan dan Disbudpora; *SIASN* tercatat ganda), kolom kontak PIC kosong, deskripsi tidak memadai, hingga judul halaman web aktual yang tidak cocok dengan metadata katalog.
+3. **Beban Audit Manual untuk Rasionalisasi SPBE:** Membandingkan seluruh kombinasi pasangan dari 102 layanan secara manual menghasilkan $\binom{102}{2} = \frac{102 \times 101}{2} = 5.151$ pasangan aplikasi. Tanpa penyaring otomatis yang transparan, identifikasi entri duplikat, deskripsi salin-tempel (*copy-paste*), dan irisan fungsi antar-OPD memakan waktu sangat lama dan rentan subjektivitas.
+4. **Tindak Lanjut Insiden Tanpa Jejak Akuntabilitas:** Koordinasi perbaikan gangguan antar Admin Kominfo, Operator OPD, dan BEKASIKAB-CSIRT yang hanya melalui pesan singkat tidak memiliki nomor tiket terstruktur, status penyelesaian yang terukur, pencegahan pelaporan ganda, maupun *audit trail* permanen.
+
+### 1.3 Filosofi Desain Sistem: Deterministik, Transparan, & Dapat Diaudit
+Pada skala operasional **102 layanan aktif**, PRIMA secara sadar memilih pendekatan **algoritma deterministik berbasis aturan dan temu kembali informasi klasik (TF-IDF Cosine + Jaccard)** dibandingkan memaksakan model AI/ML atau LLM kotak hitam (*black-box*). Rasional utamanya:
+
+- **Reprodusibilitas 100%:** Masukan yang sama selalu menghasilkan skor kebersihan data, skor kemiripan, kategori temuan, dan daftar kata kunci beririsan yang persis sama.
+- **Transparansi Audit SPBE:** Setiap skor dapat dijelaskan secara matematis kepada pimpinan Diskominfosantik, inspektorat, maupun OPD terkait—misalnya penalti skor *hygiene* per aturan atau bukti kata kunci (`shared_keywords`) penyebab dua layanan dinilai beririsan.
+- **Efisiensi & Kemandirian Operasional:** Seluruh mesin analitik berjalan murni di memori proses Go pada server Windows lokal dalam hitungan milidetik (~10 ms untuk 5.151 pasangan), tanpa ketergantungan GPU, API berbayar pihak ketiga, atau pengiriman data internal pemerintah ke cloud eksternal.
+- **Human-in-the-Loop:** Algoritma hanya bertindak sebagai *decision-support screening*; keputusan akhir rasionalisasi (duplikat dikonfirmasi, rekomendasi integrasi, atau beda fungsi) tetap ditetapkan dan dicatat atas nama peninjau manusia.
+
+### 1.4 Ruang Lingkup Fungsional & Non-Fungsional
+
+| Dimensi | Cakupan yang Diimplementasikan |
+|---------|--------------------------------|
+| **Fungsional** | Autentikasi sesi berbasis cookie `HttpOnly` & RBAC 3 role; CRUD katalog layanan + impor CSV massal + *soft delete*; Pilar 1 (*External Health Check*, TLS/SSL, deteksi anomali konten, worker pool, scheduler opsional, riwayat & grafik latensi); Pilar 2 (Audit *Data Hygiene* 7 aturan & skor 0–100 + peringkat OPD); Pilar 3 (Analisis kemiripan TF-IDF Cosine + Jaccard + review manusia); Pilar 4 (Manajemen tiket lintas pilar, eskalasi BEKASIKAB-CSIRT, anti-duplikasi aktif, *audit trail append-only*); Ekspor CSV UTF-8 BOM & cetak laporan eksekutif. |
+| **Non-Fungsional** | Berjalan native pada Windows PowerShell tanpa Docker; keamanan lapis ganda (Anti-SSRF `net/netip`, CORS *allowlist*, `bcrypt`, JWT HS256, kueri terparameterisasi, sanitasi formula CSV, trigger DB *append-only*); batas waktu koneksi HTTP server & client; kode teruji otomatis (`go test ./...` & `tsc --noEmit && vite build`). |
+
+---
+
+## 2. Arsitektur Sistem Tingkat Tinggi (High-Level Architecture)
+
+PRIMA menerapkan arsitektur **client-server terpisah (*decoupled*)** antara Single Page Application (SPA) berbasis React di peramban dan REST API Server berbasis Go yang mengakses PostgreSQL lokal. Seluruh komunikasi API berlangsung melalui HTTP/REST JSON dengan autentikasi berbasis `HttpOnly` cookie (`prima_session`).
+
+```mermaid
+flowchart LR
+    subgraph Client["Peramban Pengguna (SPA)"]
+        UI["React 19 + TypeScript + Vite\n(http://localhost:5173)\nAuthContext · Feature Slices · api-client.ts"]
+    end
+
+    subgraph Backend["PRIMA API Server — Go 1.27.5 (http://localhost:8080)"]
+        direction TB
+        MW["Middleware Pipeline (chi v5)\nRequestID → Logging → Recoverer → SecurityHeaders → CORS"]
+        AuthMW["RBAC Middleware\nRequireAuth (Cookie JWT HS256) · RequireRole"]
+        Handlers["HTTP Handlers\nHealth · Auth · Services · Monitoring\nHygiene · Similarity · Tickets · Reports"]
+        Services["Service Layer (Interface-Driven)\nAuth · Catalog · Monitoring · Hygiene\nSimilarity · Ticket · Report CSV"]
+        Engines["Domain Engines (Pure Go)\nmonitor (Checker+Analyzer) · hygiene (Auditor)\nsimilarity (TF-IDF Cosine/Jaccard)"]
+        Pool["Worker Pool (N Workers)\n& Optional Periodic Scheduler"]
+        SSRF["Lapisan Anti-SSRF\nValidateURL · SafeDialContext (net/netip)\nRedirect Guard (Maks. 5 Hop)"]
+        Repos["Repository Layer\npgx/v5 (pgxpool, MaxConns=10)"]
+
+        MW --> AuthMW --> Handlers --> Services
+        Services --> Engines
+        Services --> Pool
+        Pool --> SSRF
+        Services --> Repos
+    end
+
+    subgraph Storage["Database Lokal"]
+        PG[("PostgreSQL 14+\nprima_db\n6 Tabel Inti + Trigger Append-Only\n+ Sequence & Partial Indexes")]
+    end
+
+    subgraph External["Target Eksternal (102 Layanan Pemdigi)"]
+        PUB["Domain Publik OPD\n*.bekasikab.go.id & Layanan Terkait\n(HTTP/HTTPS + TLS Cert)"]
+    end
+
+    UI <-->|"REST JSON / Multipart CSV / CSV BOM\ncredentials: include (HttpOnly Cookie)"| MW
+    Repos <-->|"Parameterized SQL\n& Transaksi Atomik"| PG
+    SSRF -->|"HTTP GET (Timeout, Max Body 256 KB)\nBlokir Loopback/Private/Metadata"| PUB
+```
+
+### Karakteristik Komunikasi & Batasan Lingkungan
+- **Native Windows (Tanpa Docker):** Server Go (`cmd/api`), CLI seeder (`cmd/seed`), PostgreSQL lokal, dan dev server Vite berjalan langsung di Windows PowerShell. Tidak ada ketergantungan kontainerisasi.
+- **Pemisahan Bersih SPA & REST API:** Frontend hanya berkomunikasi dengan backend melalui `VITE_API_BASE_URL` (`http://localhost:8080/api/v1`) dengan `credentials: "include"`. Backend hanya mengizinkan origin terdaftar di `CORS_ALLOWED_ORIGINS` (port frontend dikunci `strictPort: true` di `5173`).
+- **Jalur Outbound Terisolasi:** Satu-satunya lalu lintas jaringan keluar dari server backend adalah worker Pilar 1 menuju URL layanan publik yang seluruhnya dipaksa melewati `ValidateURL`, `SafeDialContext`, `Proxy: nil`, dan `CheckRedirect` anti-SSRF.
+
+---
+
+## 3. Tech Stack & Rasional Keputusan Teknis (ADR)
+
+### 3.1 Inventaris Dependensi Aktual
+
+#### Backend (`backend/go.mod`)
+| Komponen / Paket | Versi Aktual | Peran & Alasan Pemilihan |
+|------------------|--------------|--------------------------|
+| **Go** | `1.27.5` | Kompilasi statis cepat di Windows, primitif konkurensi bawaan (`goroutine`, `channel`, `sync`) ideal untuk worker pool monitoring, standard library kuat (`net/http`, `net/netip`, `crypto/tls`, `encoding/csv`, `log/slog`). |
+| `github.com/go-chi/chi/v5` | `v5.5.0` | Router HTTP ringan yang 100% kompatibel dengan standar `net/http`, mendukung komposisi middleware per grup route tanpa *magic* atau refleksi tersembunyi. |
+| `github.com/jackc/pgx/v5` | `v5.13.0` | Driver & *connection pool* (`pgxpool`) native PostgreSQL berkinerja tinggi dengan dukungan tipe array `TEXT[]`, transaksi eksplisit, dan `pgconn.PgError` (deteksi SQLSTATE `23505`). |
+| `github.com/golang-jwt/jwt/v5` | `v5.4.0` | Penandatanganan dan verifikasi token sesi JWT HS256 dengan validasi metode signing dan *issuer* eksplisit. |
+| `golang.org/x/crypto` | `v0.62.0` | Hashing kata sandi standar industri menggunakan `bcrypt` (`bcrypt.DefaultCost`). |
+| `github.com/joho/godotenv` | `v1.5.1` | Memuat file `.env` lokal secara opsional saat startup tanpa menimpa variabel environment OS. |
+| **PostgreSQL** | `14+` | RDBMS relasional dengan dukungan `LEFT JOIN LATERAL`, partial unique index, index fungsional `lower(...)`, `TEXT[]`, `SEQUENCE`, dan trigger PL/pgSQL. |
+
+#### Frontend (`frontend/package.json`)
+| Komponen / Paket | Versi Aktual | Peran & Alasan Pemilihan |
+|------------------|--------------|--------------------------|
+| **React** & `react-dom` | `^19.3.1` | Pustaka UI deklaratif berbasis komponen dengan dukungan hooks modern dan performa render stabil untuk dasbor padat data. |
+| **TypeScript** | `^7.1.2` | Pemeriksaan tipe statis ketat (`strict: true`, `noUncheckedIndexedAccess: true`, `verbatimModuleSyntax: true`) yang menyinkronkan kontrak API backend dan frontend. |
+| **Vite** & `@vitejs/plugin-react` | `^8.4.5` / `^6.4.0` | Dev server HMR instan dan bundler produksi ringan tanpa konfigurasi rumit. |
+| **React Router** | `^8.5.5` | Routing SPA deklaratif dengan dukungan nested layout (`AppLayout`, `ProtectedRoute`) dan navigasi terprogram. |
+| **Tailwind CSS** & `@tailwindcss/vite` | `^4.3.5` | Utilitas CSS modern (CSS-first `@import 'tailwindcss'`) termasuk dukungan media query `@media print` untuk cetak laporan eksekutif. |
+| **Lucide React** | `^1.96.0` | Set ikon SVG konsisten, ringan, dan *tree-shakeable* untuk seluruh navigasi, status badge, dan aksi tabel. |
+
+### 3.2 Architecture Decision Records (ADR)
+
+| ID | Keputusan Arsitektur | Rasional & Konsekuensi |
+|----|----------------------|------------------------|
+| **ADR-01** | Menggunakan `chi v5` + `pgxpool` SQL eksplisit tanpa ORM | Menghindari abstraksi SQL tersembunyi, memudahkan penggunaan fitur native PostgreSQL (`LEFT JOIN LATERAL`, `FILTER (WHERE ...)`, `ON CONFLICT DO UPDATE`, deteksi `SQLSTATE 23505`), dan menjamin performa serta keterbacaan kode saat *handover*. |
+| **ADR-02** | Kolom `name` dan `url` pada tabel `services` **sengaja tidak `UNIQUE`** | Mendeteksi duplikat entri dan duplikat URL di katalog Pemdigi adalah tugas inti **Pilar 2 (Data Hygiene)** dan **Pilar 3 (Similarity)**. Bila diblokir di level DB, data kotor dari Pemdigi tidak bisa diimpor untuk diaudit. Sebagai gantinya, disediakan index fungsional `idx_services_lower_name` dan `idx_services_lower_url`. |
+| **ADR-03** | Memakai `CHECK` constraint alih-alih `CREATE TYPE ... ENUM` PostgreSQL | `CHECK` constraint pada kolom `VARCHAR` jauh lebih fleksibel untuk diubah via migrasi transaksional (seperti pada Migrasi `003` dan `004` saat memperluas nilai `review_status` dan `action` log) tanpa kerumitan `ALTER TYPE ... ADD VALUE` di luar blok transaksi. |
+| **ADR-04** | Invariant `CHECK (service_a_id < service_b_id)` + `UNIQUE (service_a_id, service_b_id)` pada `similarity_pairs` | Memastikan setiap pasangan layanan $\{A, B\}$ hanya disimpan tepat satu baris (tidak pernah muncul ganda sebagai $(A,B)$ dan $(B,A)$) dan mencegah perbandingan layanan dengan dirinya sendiri, sehingga `UPSERT` deterministik dan aman. |
+| **ADR-05** | Trigger *append-only* (`trg_ticket_logs_append_only`) + `ON DELETE RESTRICT` pada `ticket_logs` & `tickets` | Menjamin integritas *audit trail* tindak lanjut insiden dan eskalasi CSIRT langsung di level mesin database: setiap percobaan `UPDATE` atau `DELETE` pada `ticket_logs` otomatis digagalkan oleh PL/pgSQL `RAISE EXCEPTION`, dan layanan/tiket/aktor yang sudah memiliki catatan audit tidak dapat dihapus permanen. |
+| **ADR-06** | *Soft delete* katalog layanan (`lifecycle_status = 'diarsipkan'` + `monitoring_enabled = FALSE`) | Menghapus layanan secara fisik akan merusak riwayat *health check*, histori tiket (`ON DELETE RESTRICT`), dan jejak audit SPBE. Pengarsipan menjaga integritas historis sekaligus otomatis mengeluarkan layanan dari target monitoring dan audit aktif. |
+| **ADR-07** | Algoritma kemiripan TF-IDF Cosine + Jaccard ditulis murni di Go | Menghilangkan kebutuhan layanan Python terpisah, model ML eksternal, atau biaya token LLM. Proses 102 layanan (5.151 pasangan) selesai dalam ~10 ms secara deterministik dengan bukti `shared_keywords` yang dapat diaudit. |
+| **ADR-08** | Sesi autentikasi JWT HS256 disimpan di **`HttpOnly` cookie (`prima_session`)** dengan `SameSite=Lax` | Melindungi token dari pencurian via skrip lintas situs (XSS) dibandingkan penyimpanan di `localStorage`/`sessionStorage`, sementara `SameSite=Lax` + CORS *allowlist* ketat memitigasi risiko CSRF. |
+
+---
+
+## 4. Arsitektur Backend & Struktur Kode
+
+### 4.1 Pola Berlapis (*Layered Architecture*) & Batasan Tanggung Jawab
+
+Backend PRIMA menerapkan pemisahan tanggung jawab searah:
+`cmd` → `router` → `middleware` → `handler` → `service` *(bergantung pada interface)* → `repository` → `PostgreSQL`
+
+| Lapisan | Tanggung Jawab Utama | Larangan Tegas |
+|---------|----------------------|----------------|
+| `cmd/api` & `cmd/seed` | *Bootstrap*, muat konfigurasi, inisialisasi `pgxpool`, *dependency injection*, manajemen sinyal OS & *graceful shutdown*. | Tidak berisi logika bisnis maupun kueri SQL langsung. |
+| `router` | Merakit urutan middleware global dan mendaftarkan seluruh rute `/api/v1` beserta proteksi `RequireAuth`/`RequireRole`. | Tidak memproses payload HTTP atau memanggil database. |
+| `middleware` | Urusan lintas-endpoint: `RequestID`, `Logging`, `Recoverer`, `SecurityHeaders`, `CORS`, `RequireAuth`, `RequireRole`. | Tidak boleh mengubah logika domain bisnis. |
+| `handler` | Decode JSON/query/multipart (dengan batas `MaxBytesReader`), panggil interface service, petakan error domain ke kode HTTP & envelope `httpx`. | **Dilarang** mengakses `pgxpool`/SQL langsung atau menulis aturan bisnis/state machine. |
+| `service` | Orkestrasi aturan bisnis, validasi domain, pembatasan scope `operator_opd`/`tim_csirt`, *state machine* tiket, worker pool, ekspor CSV. Bergantung pada **interface** (bukan struct repository konkret). | **Dilarang** mengimpor `net/http` atau menulis SQL langsung. |
+| `monitor`, `hygiene`, `similarity` | Mesin domain murni Go (*pure domain engines*) untuk Anti-SSRF/HTTP/TLS/Anomali, Audit Data Hygiene, dan TF-IDF Cosine/Jaccard. | Tidak bergantung pada PostgreSQL maupun HTTP handler. |
+| `repository` | Eksekusi kueri SQL terparameterisasi (`$1, $2, ...`), manajemen transaksi `pgx.Tx`, pemetaan `pgx.ErrNoRows` & `pgconn.PgError` (`23505`). | **Dilarang** mengetahui detail HTTP status code, JSON envelope, atau cookie. |
+
+### 4.2 Peta Lengkap Package & File Backend
+
+```text
+backend/
+├── cmd/
+│   ├── api/main.go                      # Entry point REST API server (appVersion = "0.5.0")
+│   └── seed/main.go                     # CLI seeder akun admin_kominfo awal & impor CSV (-csv)
+├── seed/
+│   └── pemdigi_katalog.csv              # 102 layanan digital Pemdigi lintas 21 OPD (14 kolom)
+└── internal/
+    ├── auth/
+    │   ├── context.go                   # Konstanta 3 role (admin_kominfo, tim_csirt, operator_opd) & context Identity
+    │   └── jwt.go                       # CookieName ("prima_session"), Claims, TokenManager (Sign/Verify HS256)
+    ├── config/
+    │   └── config.go                    # Config.Load(), validasi APP_ENV/DATABASE_URL/CORS/JWT_SECRET/MONITOR_*
+    ├── database/
+    │   └── postgres.go                  # NewPool() pgxpool (MaxConns=10, timeout, health check period)
+    ├── httpx/
+    │   └── response.go                  # OK(), Error(), ErrorWithDetails() & 9 konstanta kode error standar
+    ├── middleware/
+    │   ├── auth.go                      # RequireAuth (validasi cookie JWT) & RequireRole(roles...)
+    │   ├── cors.go                      # CORS allowlist eksplisit + AllowCredentials + preflight OPTIONS
+    │   ├── logging.go                   # Access log terstruktur slog (tanpa query string agar rahasia aman)
+    │   ├── recoverer.go                 # Tangkap panic, catat stack trace ke log, balas JSON 500 aman
+    │   └── security_headers.go          # Header keamanan HTTP standar (nosniff, DENY, CSP none, no-store)
+    ├── monitor/
+    │   ├── ssrf.go                      # ValidateIP, ValidateURL, SafeDialContext, extraBlockedPrefixes, MaxRedirects=5
+    │   ├── checker.go                   # Checker HTTP/TLS, klasifikasi 6 status, ekstraksi SSL, sanitasi error
+    │   └── analyzer.go                  # ExtractTitle (maks. 500 rune), DetectAnomalies (28 aturan, batas 256 KB)
+    ├── hygiene/
+    │   └── auditor.go                   # Audit() deterministik 7 aturan, NormalizeURL/Name, skor 0–100, ranking OPD
+    ├── similarity/
+    │   ├── stopwords.go                 # GovernmentStopwords (kosakata generik Pemkab Bekasi & Bahasa Indonesia)
+    │   └── engine.go                    # Tokenize, buildTFIDFVectors, cosine/jaccard, ComputePairs, classifyPair
+    ├── router/
+    │   └── router.go                    # Perakitan middleware global & registrasi seluruh 30 endpoint /api/v1
+    ├── handler/
+    │   ├── health_handler.go            # GET /health
+    │   ├── auth_handler.go              # POST /auth/login, POST /auth/logout, GET /auth/me
+    │   ├── service_handler.go           # CRUD /services, /services/opds, /services/import-csv
+    │   ├── monitoring_handler.go        # /dashboard/summary, /health-checks/*, /services/{id}/check & health-checks
+    │   ├── hygiene_handler.go           # /hygiene/summary, /hygiene/issues
+    │   ├── similarity_handler.go        # /similarity/run, /similarity/pairs, /similarity/pairs/{id}/review
+    │   ├── ticket_handler.go            # /tickets, /tickets/assignees, /{id}, /{id}/status, /{id}/comments (+ 409)
+    │   └── report_handler.go            # /reports/services.csv, /reports/similarity.csv, /reports/tickets.csv
+    ├── service/
+    │   ├── auth_service.go              # Verifikasi bcrypt, penerbitan JWT, update last_login_at
+    │   ├── health_service.go            # Cek Ping DB (timeout 3s), versi PostgreSQL, & cek 6 tabel inti
+    │   ├── service_service.go           # Validasi & normalisasi katalog, scope operator_opd, ImportCSV
+    │   ├── monitoring_service.go        # CheckOne, worker pool StartRunAll anti-overlap, StartScheduler
+    │   ├── hygiene_service.go           # Orkestrasi audit hygiene, filter & pagination isu, scope operator_opd
+    │   ├── similarity_service.go        # Orkestrasi ComputePairs + SyncPairs & validasi review manusia
+    │   ├── ticket_service.go            # State machine, RBAC 3 role, eskalasi CSIRT, penyusunan log audit
+    │   └── report_service.go            # Encoder CSV UTF-8 BOM, format WIB, sanitasi CSV formula injection
+    └── repository/
+        ├── health_repository.go         # Ping, server_version, to_regclass cek tabel inti
+        ├── user_repository.go           # FindByUsername, FindByID, UpdateLastLogin, ListActiveAssignees, EnsureAdmin
+        ├── service_repository.go        # CRUD services + LEFT JOIN LATERAL health check terakhir + export
+        ├── health_check_repository.go   # Transaksi RecordCheck, ListMonitorableServices, GetDashboardSummary
+        ├── hygiene_repository.go        # ListActiveForAudit dengan LEFT JOIN LATERAL health_checks
+        ├── similarity_repository.go     # SyncPairs (UPSERT preservasi review + bersihkan stale), ListPairs, UpdateReview
+        └── ticket_repository.go         # Create (seq_ticket_code + anti-duplikasi + 23505), UpdateStatus, AddComment
+```
+
+### 4.3 Siklus Hidup Server (`backend/cmd/api/main.go`)
+
+1. **Pemuatan & Validasi Konfigurasi (`config.Load`):** Membaca `.env` (jika ada, tanpa menimpa env OS) lalu memvalidasi seluruh parameter wajib (`APP_ENV`, `DATABASE_URL`, `CORS_ALLOWED_ORIGINS` tanpa wildcard, `JWT_SECRET` minimal 32 karakter, rentang `JWT_TTL_HOURS` dan `MONITOR_*`). Kegagalan validasi menghentikan startup secara *fail-fast*.
+2. **Inisialisasi Logger & Sinyal OS:** Menggunakan `log/slog` berformat teks (`LevelDebug`) pada `development` dan JSON (`LevelInfo`) pada `production`, serta `signal.NotifyContext` untuk menangkap `os.Interrupt` dan `syscall.SIGTERM`.
+3. **Inisialisasi Pool PostgreSQL (`database.NewPool`):** Membentuk `pgxpool` bersifat *lazy* dengan batas aman server lokal: `MaxConns = 10`, `MinConns = 0`, `MaxConnLifetime = 1 jam`, `MaxConnIdleTime = 5 menit`, `HealthCheckPeriod = 30 detik`, dan `ConnectTimeout = 5 detik`. Dilakukan uji `pool.Ping` awal (timeout 5 detik); jika DB belum siap, server **tetap menyala** sambil mencatat peringatan agar `GET /api/v1/health` dapat melaporkan kondisi `503 DATABASE_UNAVAILABLE`.
+4. **Wiring Dependency & Scheduler Opsional:** Merakit seluruh repository → service → handler. Bila `MONITOR_ENABLED=true`, `monitoringSvc.StartScheduler(ctx, cfg.MonitorInterval)` dijalankan pada goroutine terpisah.
+5. **Konfigurasi HTTP Server Timeouts:**
+   - `ReadHeaderTimeout`: `5 detik` (mitigasi *Slowloris*)
+   - `ReadTimeout`: `15 detik`
+   - `WriteTimeout`: `60 detik` (mengakomodasi unggah/impor CSV dan health check tunggal)
+   - `IdleTimeout`: `60 detik`
+   - `MaxHeaderBytes`: `1 MiB` (`1 << 20`)
+6. **Graceful Shutdown:** Saat sinyal berhenti diterima, server memanggil `srv.Shutdown` dengan batas waktu `10 detik`, lalu memanggil `monitoringSvc.WaitActiveBatch()` agar worker pool yang sedang berjalan sempat menyimpan hasil pengecekan terakhir ke database sebelum `pool.Close()` dieksekusi.
+
+---
+
+## 5. Desain Database, Skema Relasional, & Migrasi
+
+### 5.1 Entity-Relationship Diagram (ERD)
+
+```mermaid
+erDiagram
+    users {
+        BIGINT id PK
+        VARCHAR_50 username UK
+        VARCHAR_255 password_hash
+        VARCHAR_120 full_name
+        VARCHAR_20 role
+        VARCHAR_160 opd_name
+        BOOLEAN is_active
+        TIMESTAMPTZ last_login_at
+        TIMESTAMPTZ created_at
+        TIMESTAMPTZ updated_at
+    }
+
+    services {
+        BIGINT id PK
+        VARCHAR_160 name
+        VARCHAR_40 acronym
+        VARCHAR_255 url
+        TEXT description
+        VARCHAR_160 opd_name
+        VARCHAR_30 category
+        VARCHAR_20 ownership
+        VARCHAR_20 access_scope
+        VARCHAR_20 lifecycle_status
+        VARCHAR_120 pic_name
+        VARCHAR_120 pic_contact
+        SMALLINT release_year
+        VARCHAR_25 catalog_source
+        BOOLEAN monitoring_enabled
+        VARCHAR_20 last_health_status
+        TIMESTAMPTZ last_checked_at
+        BIGINT created_by FK
+        TIMESTAMPTZ created_at
+        TIMESTAMPTZ updated_at
+    }
+
+    health_checks {
+        BIGINT id PK
+        BIGINT service_id FK
+        TIMESTAMPTZ checked_at
+        VARCHAR_20 status
+        SMALLINT http_status_code
+        INTEGER latency_ms
+        VARCHAR_500 final_url
+        VARCHAR_255 ssl_issuer
+        TIMESTAMPTZ ssl_expires_at
+        INTEGER ssl_days_remaining
+        VARCHAR_500 page_title
+        TEXT_ARRAY anomaly_flags
+        TEXT error_message
+        VARCHAR_20 trigger_source
+        BIGINT triggered_by FK
+    }
+
+    similarity_pairs {
+        BIGINT id PK
+        BIGINT service_a_id FK
+        BIGINT service_b_id FK
+        NUMERIC_5_4 cosine_score
+        NUMERIC_5_4 jaccard_score
+        NUMERIC_5_4 combined_score
+        NUMERIC_5_4 description_cosine
+        VARCHAR_30 category
+        TEXT_ARRAY shared_keywords
+        BOOLEAN same_url
+        VARCHAR_20 algorithm_version
+        VARCHAR_40 review_status
+        TEXT review_note
+        BIGINT reviewed_by FK
+        TIMESTAMPTZ reviewed_at
+        TIMESTAMPTZ computed_at
+    }
+
+    tickets {
+        BIGINT id PK
+        VARCHAR_20 ticket_code UK
+        BIGINT service_id FK
+        BIGINT health_check_id FK
+        BIGINT similarity_pair_id FK
+        VARCHAR_40 hygiene_issue_type
+        VARCHAR_30 source
+        VARCHAR_200 title
+        TEXT description
+        VARCHAR_20 category
+        VARCHAR_10 priority
+        VARCHAR_15 status
+        VARCHAR_20 escalation_target
+        TIMESTAMPTZ escalated_at
+        BIGINT reporter_id FK
+        BIGINT assignee_id FK
+        TEXT resolution_note
+        TIMESTAMPTZ resolved_at
+        TIMESTAMPTZ closed_at
+        TIMESTAMPTZ created_at
+        TIMESTAMPTZ updated_at
+    }
+
+    ticket_logs {
+        BIGINT id PK
+        BIGINT ticket_id FK
+        BIGINT actor_id FK
+        VARCHAR_20 action
+        VARCHAR_15 from_status
+        VARCHAR_15 to_status
+        TEXT note
+        TIMESTAMPTZ created_at
+    }
+
+    users ||--o{ services : "created_by (SET NULL)"
+    users ||--o{ health_checks : "triggered_by (SET NULL)"
+    users ||--o{ similarity_pairs : "reviewed_by (SET NULL)"
+    users ||--o{ tickets : "reporter_id (RESTRICT)"
+    users ||--o{ tickets : "assignee_id (SET NULL)"
+    users ||--o{ ticket_logs : "actor_id (RESTRICT)"
+
+    services ||--o{ health_checks : "service_id (CASCADE)"
+    services ||--o{ similarity_pairs : "service_a_id (CASCADE)"
+    services ||--o{ similarity_pairs : "service_b_id (CASCADE)"
+    services ||--o{ tickets : "service_id (RESTRICT)"
+
+    health_checks ||--o{ tickets : "health_check_id (SET NULL)"
+    similarity_pairs ||--o{ tickets : "similarity_pair_id (SET NULL)"
+    tickets ||--o{ ticket_logs : "ticket_id (RESTRICT)"
+```
+
+### 5.2 Spesifikasi Detail 6 Tabel Inti (Kondisi Final Pasca Migrasi `001`–`004`)
+
+#### 1. Tabel `users`
+Menyimpan akun pengguna dan peran akses RBAC.
+
+| Kolom | Tipe Data | Null / Default | Keterangan & Constraint |
+|-------|-----------|----------------|-------------------------|
+| `id` | `BIGINT` | `NOT NULL`, `GENERATED ALWAYS AS IDENTITY` | Primary Key. |
+| `username` | `VARCHAR(50)` | `NOT NULL` | `CHECK (username ~ '^[a-z0-9_.]{3,50}$')`; unik case-insensitive via `uq_users_username`. |
+| `password_hash` | `VARCHAR(255)` | `NOT NULL` | Hash `bcrypt` (tidak pernah diserialisasi ke JSON: `json:"-"`). |
+| `full_name` | `VARCHAR(120)` | `NOT NULL` | Nama lengkap tampilan pengguna. |
+| `role` | `VARCHAR(20)` | `NOT NULL`, `'operator_opd'` | `CHECK (role IN ('admin_kominfo', 'tim_csirt', 'operator_opd'))`. |
+| `opd_name` | `VARCHAR(160)` | `NULL` | Wajib terisi jika `role = 'operator_opd'` (`chk_users_operator_has_opd`). |
+| `is_active` | `BOOLEAN` | `NOT NULL`, `TRUE` | Status aktif akun; akun nonaktif ditolak login & `/auth/me`. |
+| `last_login_at` | `TIMESTAMPTZ` | `NULL` | Diperbarui setiap login berhasil. |
+| `created_at` | `TIMESTAMPTZ` | `NOT NULL`, `now()` | Waktu pembuatan akun. |
+| `updated_at` | `TIMESTAMPTZ` | `NOT NULL`, `now()` | Diperbarui otomatis oleh trigger `trg_users_updated_at`. |
+
+**Index `users`:** `uq_users_username ON users (lower(username))` (UNIQUE), `idx_users_role ON users (role)`.
+
+#### 2. Tabel `services`
+Katalog utama layanan digital (Pemdigi & inventaris internal). Kolom `name` dan `url` sengaja tidak unik agar duplikat dapat diaudit Pilar 2 & 3.
+
+| Kolom | Tipe Data | Null / Default | Keterangan & Constraint |
+|-------|-----------|----------------|-------------------------|
+| `id` | `BIGINT` | `NOT NULL`, `GENERATED ALWAYS AS IDENTITY` | Primary Key. |
+| `name` | `VARCHAR(160)` | `NOT NULL` | `CHECK (btrim(name) <> '')`. |
+| `acronym` | `VARCHAR(40)` | `NULL` | Singkatan layanan (mis. `SIASN`, `SIMPAD`). |
+| `url` | `VARCHAR(255)` | `NULL` | `CHECK (url IS NULL OR url ~* '^https?://')`. |
+| `description` | `TEXT` | `NOT NULL`, `''` | Deskripsi fungsi layanan (masukan utama Pilar 2 & 3). |
+| `opd_name` | `VARCHAR(160)` | `NOT NULL` | Nama Perangkat Daerah pengelola layanan. |
+| `category` | `VARCHAR(30)` | `NOT NULL`, `'layanan_publik'` | `CHECK (category IN ('layanan_publik', 'administrasi_pemerintahan'))`. |
+| `ownership` | `VARCHAR(20)` | `NOT NULL`, `'lokal_pemkab'` | `CHECK (ownership IN ('lokal_pemkab', 'aplikasi_pusat', 'non_web'))`. |
+| `access_scope` | `VARCHAR(20)` | `NOT NULL`, `'publik'` | `CHECK (access_scope IN ('publik', 'intranet', 'desktop_mobile'))`. |
+| `lifecycle_status` | `VARCHAR(20)` | `NOT NULL`, `'aktif'` | `CHECK (lifecycle_status IN ('aktif', 'perlu_evaluasi', 'kaji_konsolidasi', 'diarsipkan'))`. |
+| `pic_name` | `VARCHAR(120)` | `NULL` | Nama PIC OPD. |
+| `pic_contact` | `VARCHAR(120)` | `NULL` | Kontak/nomor PIC OPD. |
+| `release_year` | `SMALLINT` | `NULL` | `CHECK (release_year IS NULL OR release_year BETWEEN 1990 AND 2100)`. |
+| `catalog_source` | `VARCHAR(25)` | `NOT NULL`, `'pemdigi'` | `CHECK (catalog_source IN ('pemdigi', 'inventaris_internal'))`. |
+| `monitoring_enabled` | `BOOLEAN` | `NOT NULL`, `TRUE` | Menentukan apakah layanan diikutkan dalam *run-all* Pilar 1. |
+| `last_health_status` | `VARCHAR(20)` | `NULL` | `CHECK (NULL OR IN ('up', 'down', 'degraded', 'anomaly', 'error', 'skipped'))`. |
+| `last_checked_at` | `TIMESTAMPTZ` | `NULL` | Waktu pengecekan kesehatan terakhir (denormalisasi terindeks). |
+| `created_by` | `BIGINT` | `NULL` | FK → `users(id) ON DELETE SET NULL`. |
+| `created_at` | `TIMESTAMPTZ` | `NOT NULL`, `now()` | Waktu dibuat. |
+| `updated_at` | `TIMESTAMPTZ` | `NOT NULL`, `now()` | Diperbarui otomatis oleh trigger `trg_services_updated_at`. |
+
+**Index `services`:**
+- `idx_services_opd_name (opd_name)`
+- `idx_services_lifecycle_status (lifecycle_status)`
+- `idx_services_health_status (last_health_status)`
+- `idx_services_created_by (created_by)`
+- `idx_services_lower_name (lower(name))` *(index fungsional audit duplikat nama)*
+- `idx_services_lower_url (lower(url)) WHERE url IS NOT NULL` *(index fungsional parsial audit duplikat URL)*
+- `idx_services_monitorable (id) WHERE monitoring_enabled AND url IS NOT NULL AND lifecycle_status <> 'diarsipkan'` *(index parsial worker Pilar 1)*
+
+#### 3. Tabel `health_checks`
+Riwayat lengkap setiap pengecekan eksternal HTTP/TLS/anomali konten (Pilar 1).
+
+| Kolom | Tipe Data | Null / Default | Keterangan & Constraint |
+|-------|-----------|----------------|-------------------------|
+| `id` | `BIGINT` | `NOT NULL`, `GENERATED ALWAYS AS IDENTITY` | Primary Key. |
+| `service_id` | `BIGINT` | `NOT NULL` | FK → `services(id) ON DELETE CASCADE`. |
+| `checked_at` | `TIMESTAMPTZ` | `NOT NULL`, `now()` | Stempel waktu pengecekan (UTC di DB, ditampilkan WIB). |
+| `status` | `VARCHAR(20)` | `NOT NULL` | `CHECK (status IN ('up', 'down', 'degraded', 'anomaly', 'error', 'skipped'))`. |
+| `http_status_code` | `SMALLINT` | `NULL` | `CHECK (NULL OR BETWEEN 100 AND 599)`. |
+| `latency_ms` | `INTEGER` | `NULL` | `CHECK (NULL OR >= 0)`. |
+| `final_url` | `VARCHAR(500)` | `NULL` | *(Migrasi 002)* URL akhir setelah mengikuti HTTP redirect. |
+| `ssl_issuer` | `VARCHAR(255)` | `NULL` | *(Migrasi 002)* Penerbit sertifikat TLS/SSL (`CommonName (Organization)`). |
+| `ssl_expires_at` | `TIMESTAMPTZ` | `NULL` | Tanggal kedaluwarsa sertifikat (`cert.NotAfter`). |
+| `ssl_days_remaining` | `INTEGER` | `NULL` | Sisa hari aktif sertifikat (bisa negatif bila kedaluwarsa). |
+| `page_title` | `VARCHAR(500)` | `NULL` | Ekstraksi tag `<title>` HTML (dipakai juga oleh Pilar 2 *metadata mismatch*). |
+| `anomaly_flags` | `TEXT[]` | `NOT NULL`, `'{}'` | Daftar temuan anomali berformat `kategori:frasa` (mis. `judol:slot gacor`). |
+| `error_message` | `TEXT` | `NULL` | Pesan kegagalan jaringan/TLS/SSRF yang sudah disanitasi. |
+| `trigger_source` | `VARCHAR(20)` | `NOT NULL`, `'scheduler'` | `CHECK (trigger_source IN ('scheduler', 'manual'))`. |
+| `triggered_by` | `BIGINT` | `NULL` | FK → `users(id) ON DELETE SET NULL` (`NULL` untuk scheduler). |
+
+**Index `health_checks`:** `idx_health_checks_service_time (service_id, checked_at DESC)`, `idx_health_checks_status_time (status, checked_at DESC)`, `idx_health_checks_triggered_by (triggered_by)`.
+
+#### 4. Tabel `similarity_pairs`
+Hasil pemindaian kemiripan fungsi TF-IDF Cosine + Jaccard beserta keputusan tinjauan manusia (Pilar 3).
+
+| Kolom | Tipe Data | Null / Default | Keterangan & Constraint |
+|-------|-----------|----------------|-------------------------|
+| `id` | `BIGINT` | `NOT NULL`, `GENERATED ALWAYS AS IDENTITY` | Primary Key. |
+| `service_a_id` | `BIGINT` | `NOT NULL` | FK → `services(id) ON DELETE CASCADE`. |
+| `service_b_id` | `BIGINT` | `NOT NULL` | FK → `services(id) ON DELETE CASCADE`; `CHECK (service_a_id < service_b_id)` & `UNIQUE (service_a_id, service_b_id)`. |
+| `cosine_score` | `NUMERIC(5,4)` | `NOT NULL` | Skor Cosine teks gabungan (`BETWEEN 0 AND 1`). |
+| `jaccard_score` | `NUMERIC(5,4)` | `NOT NULL` | Skor Jaccard himpunan token (`BETWEEN 0 AND 1`). |
+| `combined_score` | `NUMERIC(5,4)` | `NOT NULL` | `0.7*cosine + 0.3*jaccard` (`BETWEEN 0 AND 1`). |
+| `description_cosine` | `NUMERIC(5,4)` | `NOT NULL`, `0` | *(Migrasi 003)* Skor Cosine khusus teks deskripsi (`BETWEEN 0 AND 1`). |
+| `category` | `VARCHAR(30)` | `NOT NULL`, `'potensi_irisan_fungsi'` | *(Migrasi 003)* `CHECK (category IN ('duplikat_entri', 'indikasi_copy_paste', 'potensi_irisan_fungsi'))`. |
+| `shared_keywords` | `TEXT[]` | `NOT NULL`, `'{}'` | *(Migrasi 003)* Maksimal 15 kata kunci beririsan teratas sebagai bukti transparansi. |
+| `same_url` | `BOOLEAN` | `NOT NULL`, `FALSE` | *(Migrasi 003)* `TRUE` bila URL ternormalisasi identik. |
+| `algorithm_version` | `VARCHAR(20)` | `NOT NULL` | Versi mesin algoritma (`tfidf-cj-v1`). |
+| `review_status` | `VARCHAR(40)` | `NOT NULL`, `'perlu_ditinjau'` | *(Migrasi 003)* `CHECK (IN ('perlu_ditinjau', 'duplikat_dikonfirmasi', 'irisan_rekomendasi_integrasi', 'beda_fungsi_abaikan'))`. |
+| `review_note` | `TEXT` | `NULL` | Catatan keputusan tinjauan manusia. |
+| `reviewed_by` | `BIGINT` | `NULL` | FK → `users(id) ON DELETE SET NULL`. Wajib `NOT NULL` jika `review_status <> 'perlu_ditinjau'`. |
+| `reviewed_at` | `TIMESTAMPTZ` | `NULL` | Wajib `NOT NULL` bersama `reviewed_by` jika sudah ditinjau (`chk_similarity_pairs_review_complete`). |
+| `computed_at` | `TIMESTAMPTZ` | `NOT NULL`, `now()` | Waktu eksekusi analisis terakhir. |
+
+**Index `similarity_pairs`:** `uq_similarity_pairs_pair (service_a_id, service_b_id)` (UNIQUE), `idx_similarity_pairs_service_b (service_b_id)`, `idx_similarity_pairs_review_rank (review_status, combined_score DESC)`, `idx_similarity_pairs_reviewed_by (reviewed_by)`, `idx_similarity_pairs_category_score (category, combined_score DESC)`.
+
+#### 5. Tabel `tickets`
+Catatan tiket insiden, temuan kualitas data, dan tindak lanjut rasionalisasi lintas pilar (Pilar 4).
+
+| Kolom | Tipe Data | Null / Default | Keterangan & Constraint |
+|-------|-----------|----------------|-------------------------|
+| `id` | `BIGINT` | `NOT NULL`, `GENERATED ALWAYS AS IDENTITY` | Primary Key. |
+| `ticket_code` | `VARCHAR(20)` | `NOT NULL`, `UNIQUE` | Format `INC-YYYY-0001` (`CHECK (ticket_code ~ '^INC-[0-9]{4}-[0-9]{4,}$')`), diisi dari `seq_ticket_code`. |
+| `service_id` | `BIGINT` | `NOT NULL` | FK → `services(id) ON DELETE RESTRICT`. |
+| `health_check_id` | `BIGINT` | `NULL` | FK → `health_checks(id) ON DELETE SET NULL`. |
+| `similarity_pair_id` | `BIGINT` | `NULL` | *(Migrasi 004)* FK → `similarity_pairs(id) ON DELETE SET NULL`. |
+| `hygiene_issue_type` | `VARCHAR(40)` | `NULL` | *(Migrasi 004)* `CHECK (NULL OR IN 7 jenis isu Data Hygiene)`. |
+| `source` | `VARCHAR(30)` | `NOT NULL`, `'manual'` | *(Migrasi 004)* `CHECK (source IN ('manual', 'health_check', 'data_hygiene', 'similarity'))`. |
+| `title` | `VARCHAR(200)` | `NOT NULL` | `CHECK (btrim(title) <> '')`. |
+| `description` | `TEXT` | `NOT NULL`, `''` | Detail kronologi/temuan tiket. |
+| `category` | `VARCHAR(20)` | `NOT NULL` | `CHECK (category IN ('downtime', 'ssl', 'content_anomaly', 'data_hygiene', 'rationalization', 'other'))`. |
+| `priority` | `VARCHAR(10)` | `NOT NULL`, `'medium'` | `CHECK (priority IN ('low', 'medium', 'high', 'critical'))`. |
+| `status` | `VARCHAR(15)` | `NOT NULL`, `'open'` | `CHECK (status IN ('open', 'in_progress', 'resolved', 'closed'))`. |
+| `escalation_target` | `VARCHAR(20)` | `NOT NULL`, `'pic_opd'` | `CHECK (escalation_target IN ('pic_opd', 'admin_pemdigi', 'bekasikab_csirt'))`. |
+| `escalated_at` | `TIMESTAMPTZ` | `NULL` | *(Migrasi 004)* Stempel waktu saat dieskalasi ke `bekasikab_csirt`. |
+| `reporter_id` | `BIGINT` | `NOT NULL` | FK → `users(id) ON DELETE RESTRICT`. |
+| `assignee_id` | `BIGINT` | `NULL` | FK → `users(id) ON DELETE SET NULL`. |
+| `resolution_note` | `TEXT` | `NULL` | Catatan/bukti perbaikan saat status diubah menjadi `resolved`. |
+| `resolved_at` | `TIMESTAMPTZ` | `NULL` | Wajib `NOT NULL` jika `status IN ('resolved', 'closed')` (`chk_tickets_resolved_timestamp`). |
+| `closed_at` | `TIMESTAMPTZ` | `NULL` | Wajib `NOT NULL` jika `status = 'closed'` (`chk_tickets_closed_timestamp`). |
+| `created_at` | `TIMESTAMPTZ` | `NOT NULL`, `now()` | Waktu tiket dibuat. |
+| `updated_at` | `TIMESTAMPTZ` | `NOT NULL`, `now()` | Diperbarui otomatis oleh trigger `trg_tickets_updated_at`. |
+
+**Index `tickets`:**
+- `uq_tickets_ticket_code (ticket_code)` (UNIQUE)
+- `uq_tickets_active_service_category (service_id, category) WHERE status IN ('open', 'in_progress')` *(Partial Unique Index anti-duplikasi tiket aktif — Migrasi 004)*
+- `idx_tickets_status_created (status, created_at DESC)`
+- `idx_tickets_service_id (service_id)`
+- `idx_tickets_health_check_id (health_check_id)`
+- `idx_tickets_reporter_id (reporter_id)`
+- `idx_tickets_assignee_id (assignee_id)`
+- `idx_tickets_escalation (escalation_target) WHERE status IN ('open', 'in_progress')`
+- `idx_tickets_source (source)`
+- `idx_tickets_similarity_pair_id (similarity_pair_id) WHERE similarity_pair_id IS NOT NULL`
+
+#### 6. Tabel `ticket_logs`
+Log kronologi tindak lanjut bersifat **append-only** untuk seluruh perubahan pada tiket.
+
+| Kolom | Tipe Data | Null / Default | Keterangan & Constraint |
+|-------|-----------|----------------|-------------------------|
+| `id` | `BIGINT` | `NOT NULL`, `GENERATED ALWAYS AS IDENTITY` | Primary Key. |
+| `ticket_id` | `BIGINT` | `NOT NULL` | FK → `tickets(id) ON DELETE RESTRICT`. |
+| `actor_id` | `BIGINT` | `NOT NULL` | FK → `users(id) ON DELETE RESTRICT`. |
+| `action` | `VARCHAR(20)` | `NOT NULL` | *(Migrasi 004)* `CHECK (action IN ('created', 'status_changed', 'assigned', 'escalated', 'priority_changed', 'commented'))`. |
+| `from_status` | `VARCHAR(15)` | `NULL` | Status sebelum perubahan (`open`/`in_progress`/`resolved`/`closed`). |
+| `to_status` | `VARCHAR(15)` | `NULL` | Status sesudah perubahan; wajib bersama `from_status` jika `action = 'status_changed'`. |
+| `note` | `TEXT` | `NULL` | Catatan perubahan, bukti perbaikan, alasan eskalasi, atau komentar. |
+| `created_at` | `TIMESTAMPTZ` | `NOT NULL`, `now()` | Stempel waktu permanen. |
+
+**Index `ticket_logs`:** `idx_ticket_logs_ticket_time (ticket_id, created_at)`, `idx_ticket_logs_actor_id (actor_id)`.
+
+### 5.3 Trigger, Sequence, & Kebijakan Integritas Referensial
+- **Auto-Timestamp (`set_updated_at()`):** Terpasang `BEFORE UPDATE` pada `users`, `services`, dan `tickets`.
+- **Append-Only Guard (`prevent_ticket_log_mutation()` + `trg_ticket_logs_append_only`):** Terpasang `BEFORE UPDATE OR DELETE ON ticket_logs`, mengeksekusi `RAISE EXCEPTION 'ticket_logs bersifat append-only: % tidak diizinkan', TG_OP`.
+- **Sequence Kode Tiket (`seq_ticket_code`):** Dimulai dari `1`, *increment* `1` (`Migrasi 004`). Dipanggil via `SELECT nextval('seq_ticket_code')` sehingga kode `INC-YYYY-0001` bebas *race condition* pada pembuatan tiket bersamaan.
+- **Kebijakan `ON DELETE`:**
+  - `ON DELETE RESTRICT`: pada `tickets.service_id`, `tickets.reporter_id`, `ticket_logs.ticket_id`, dan `ticket_logs.actor_id` agar entitas yang memiliki jejak audit/insiden tidak pernah terhapus permanen.
+  - `ON DELETE CASCADE`: pada `health_checks.service_id` dan `similarity_pairs.service_a_id / service_b_id` (data turunan teknis).
+  - `ON DELETE SET NULL`: pada kolom referensi opsional (`created_by`, `triggered_by`, `reviewed_by`, `assignee_id`, `health_check_id`, `similarity_pair_id`).
+
+### 5.4 Kronologi File Migrasi (`migrations/`)
+
+| No | File Migrasi | Sifat | Perubahan Utama |
+|----|--------------|-------|-----------------|
+| 1 | `001_init_schema.sql` | Transaksional (`BEGIN..COMMIT`) | Membuat fungsi `set_updated_at()`, 6 tabel inti (`users`, `services`, `health_checks`, `similarity_pairs`, `tickets`, `ticket_logs`), seluruh `CHECK` constraint awal, index fungsional & parsial, serta trigger *append-only* `trg_ticket_logs_append_only`. |
+| 2 | `002_health_checks_metadata.sql` | Transaksional | Menambahkan kolom `final_url VARCHAR(500)` dan `ssl_issuer VARCHAR(255)` pada `health_checks` untuk mencatat tujuan akhir redirect dan penerbit sertifikat TLS/SSL. |
+| 3 | `003_similarity_metadata.sql` | Transaksional | Menambahkan kolom `category`, `shared_keywords`, `description_cosine`, `same_url` pada `similarity_pairs`; memigrasikan `review_status` ke istilah resmi Bahasa Indonesia (`perlu_ditinjau`, `duplikat_dikonfirmasi`, `irisan_rekomendasi_integrasi`, `beda_fungsi_abaikan`); menambahkan index `idx_similarity_pairs_category_score`. |
+| 4 | `004_tickets_metadata.sql` | Transaksional | Membuat sequence `seq_ticket_code`; menambahkan kolom lintas pilar (`source`, `similarity_pair_id`, `hygiene_issue_type`, `escalated_at`) pada `tickets`; membuat partial unique index `uq_tickets_active_service_category`; memperluas `chk_ticket_logs_action` dengan `'priority_changed'`. |
+
+---
+
+## 6. Bedah Mendalam Cara Kerja Seluruh Fitur & Algoritma Inti
+
+### 6.1 Modul 0 — Autentikasi, Sesi, & Manajemen Katalog (+ Import CSV)
+
+- **Alur Login (`POST /api/v1/auth/login`):** Menerima JSON `{username, password}` (maks. 4 KB), menormalisasi `username` ke *lowercase*, mencari baris di `users` via `lower(username)`, memeriksa `is_active`, lalu memverifikasi `password_hash` menggunakan `bcrypt.CompareHashAndPassword`. Bila cocok, `TokenManager.Sign` menerbitkan JWT HS256 (klaim `uid`, `username`, `role`, `opd_name`, `iss: "prima-api"`, masa berlaku `JWT_TTL_HOURS`) dan mengirimkannya melalui `Set-Cookie: prima_session=...; Path=/; HttpOnly; SameSite=Lax` (ditambah `Secure` bila `APP_ENV=production`), sekaligus memperbarui `last_login_at`.
+- **Validasi Sesi (`GET /api/v1/auth/me`) & Logout (`POST /api/v1/auth/logout`):** `/me` membaca `Identity` dari middleware `RequireAuth` lalu mengambil status terbaru user dari DB (sehingga akun yang baru dinonaktifkan langsung ditolak dengan `403`). `/logout` mengosongkan cookie dengan `MaxAge: -1` dan `Expires: Unix(0)`.
+- **Impor Massal CSV (`POST /api/v1/services/import-csv`):** Khusus `admin_kominfo`, menerima `multipart/form-data` field `file` berekstensi `.csv` maksimal **5 MB**. Parser otomatis menghapus prefix UTF-8 BOM (`\ufeff`) dari header Excel Windows dan mendukung alias kolom berbahasa Inggris maupun Indonesia pada seluruh 14 atribut (`name`/`nama`/`nama_layanan`/`nama_aplikasi`, `acronym`/`akronim`/`singkatan`, `url`/`tautan`/`alamat_url`, `description`/`deskripsi`, `opd_name`/`opd`/`nama_opd`/`perangkat_daerah`, `category`/`kategori`, `ownership`/`kepemilikan`, `access_scope`/`akses`/`lingkup_akses`, `lifecycle_status`/`status`/`status_siklus`, `pic_name`/`pic`/`nama_pic`, `pic_contact`/`kontak_pic`, `release_year`/`tahun_rilis`/`tahun`, `catalog_source`/`sumber`/`sumber_katalog`, dan `monitoring_enabled`/`pantau`). Baris kosong dilewati, baris invalid dicatat pada `errors[]` tanpa membatalkan baris yang valid, dan **nama/URL duplikat sengaja diizinkan masuk** agar dapat ditemukan oleh Pilar 2 dan Pilar 3.
+- **Isolasi OPD & Soft Delete:** Pada `POST`/`PUT`/`DELETE /api/v1/services`, `operator_opd` hanya diizinkan mengelola layanan yang `opd_name`-nya cocok (*case-insensitive*) dengan `actor.OPDName`. Penghapusan (`DELETE /services/{id}`) mengeksekusi `Archive` yang menyetel `lifecycle_status = 'diarsipkan'` dan `monitoring_enabled = FALSE`.
+
+### 6.2 Pilar 1 — External Health Check, SSL, & Deteksi Anomali Konten
+
+#### Arsitektur Worker Pool, Proteksi Overlap, & Live Polling
+Pengecekan massal menggunakan pola *bounded worker pool* dengan jumlah goroutine dikonfigurasi via `MONITOR_WORKERS` (default `8`, rentang `1–32`) agar ramah terhadap infrastruktur server OPD.
+
+```mermaid
+sequenceDiagram
+    participant UI as Browser (DashboardPage)
+    participant H as MonitoringHandler
+    participant S as MonitoringService
+    participant WP as Worker Pool (N Workers)
+    participant C as monitor.Checker (Anti-SSRF)
+    participant DB as PostgreSQL
+
+    UI->>H: POST /api/v1/health-checks/run-all
+    H->>S: StartRunAll(appCtx, actor, "manual")
+    alt Batch sebelumnya masih berjalan
+        S-->>H: ErrBatchAlreadyRunning
+        H-->>UI: 409 CONFLICT
+    else Tidak ada batch aktif
+        S->>DB: ListMonitorableServices()
+        DB-->>S: Daftar layanan (monitoring_enabled=TRUE, url!=NULL, non-arsip)
+        S->>WP: Spawn goroutine executePool(appCtx, targets)
+        S-->>H: BatchRunStatus (running=true, total=N)
+        H-->>UI: 202 Accepted
+        loop Polling tiap 1.500 ms selama running=true
+            UI->>H: GET /api/v1/health-checks/status
+            H->>S: GetRunStatus() (thread-safe mutex)
+            S-->>UI: 200 OK (completed/total + counts)
+        end
+        par Untuk setiap layanan di channel jobs
+            WP->>C: Check(ctx, rawURL)
+            C-->>WP: CheckResult (status, latency, SSL, title, anomaly_flags)
+            WP->>DB: RecordCheck() [TX: INSERT health_checks + UPDATE services]
+            WP->>S: recordBatchProgress(status)
+        end
+        WP->>S: Set running=false, finished_at=now()
+        UI->>H: GET /api/v1/dashboard/summary
+        H-->>UI: KPI & daftar layanan prioritas terbaru
+    end
+```
+
+- **Scheduler Opsional:** Jika `MONITOR_ENABLED=true`, `StartScheduler` menggunakan `time.NewTicker(MONITOR_INTERVAL_MINUTES)` dan memanggil `StartRunAll(ctx, nil, "scheduler")`. Bila batch sebelumnya belum selesai, siklus jadwal dilewati secara aman tanpa menumpuk.
+- **Konteks Terpisah untuk Background & Penyimpanan:** `MonitoringHandler` meneruskan `appCtx` (bukan `r.Context()`) ke `StartRunAll` agar worker pool tetap hidup setelah respons HTTP `202 Accepted` dikirim. Saat menyimpan tiap hasil ke DB, worker memakai `saveCtx` berbatas 10 detik agar *graceful shutdown* tidak memotong transaksi yang sedang berlangsung.
+
+#### Mekanisme HTTP/TLS Checker & Klasifikasi 6 Status (`monitor/checker.go`)
+- **Identitas & Timeout:** Mengirim `HTTP GET` dengan `User-Agent: PRIMA-HealthMonitor/1.0 (+Diskominfosantik Kab. Bekasi)`, `MinVersion: TLS 1.2`, `DisableKeepAlives: true`, `Proxy: nil`, dan timeout total `MONITOR_TIMEOUT_SECONDS` (default 15 detik; batas dial & TLS handshake `min(timeout, 8s)`).
+- **Ekstraksi Sertifikat SSL/TLS:** Jika koneksi HTTPS berhasil (`resp.TLS.PeerCertificates[0]`), sistem mengekstrak `ssl_issuer` (`CommonName (Organization)`), `ssl_expires_at` (`cert.NotAfter.UTC()`), dan `ssl_days_remaining = floor(time.Until(NotAfter).Hours() / 24)`. Nilai `< 30` dihitung sebagai *SSL Kritis* dan `< 0` sebagai *SSL Kedaluwarsa* pada KPI Dashboard.
+- **Aturan Klasifikasi Status (`classifyStatus` & error handling):**
+  1. `skipped`: URL layanan kosong.
+  2. `error`: Format URL tidak valid (`ErrInvalidURL`) atau diblokir kebijakan Anti-SSRF (`ErrSSRFBlocked`, latensi diset `nil`).
+  3. `down`: Gagal koneksi/DNS/timeout/TLS/terlalu banyak redirect, ATAU HTTP status `>= 500`, `404 Not Found`, atau `410 Gone`.
+  4. `anomaly`: Terdeteksi minimal satu `anomaly_flags` (memiliki prioritas tertinggi di atas status HTTP normal).
+  5. `degraded`: HTTP status `4xx` selain `404`/`410` (mis. `401`, `403`, `429`), ATAU `latency_ms >= MONITOR_SLOW_MS` (default `3000 ms`).
+  6. `up`: Respons HTTP `2xx`/`3xx` di bawah ambang lambat tanpa anomali konten.
+
+#### Ekstraksi `<title>` & Deteksi Dini Anomali Konten (`monitor/analyzer.go`)
+- **Batas Baca Memori:** Body respons dibatasi secara ketat via `io.LimitReader(resp.Body, 256 * 1024)` (**256 KB**) agar respons berukuran besar tidak membebani RAM.
+- **Ekstraksi Judul (`ExtractTitle`):** Mencari `<title>...</title>` secara *case-insensitive*, melakukan `html.UnescapeString`, membersihkan tag dalam & spasi berlebih, lalu memotong maksimal `500` rune.
+- **Pemindaian Anomali (`DetectAnomalies`):** Menghapus blok `<script>`, `<style>`, dan `<noscript>`, menghapus tag HTML, menggabungkan `<title>` + teks bersih menjadi *lowercase*, lalu mencocokkan terhadap **28 pola frasa spesifik** untuk meminimalkan *false positive* pada situs pemerintahan:
+  - **20 frasa `judol`:** `slot gacor`, `judi online`, `situs judi`, `situs slot`, `daftar slot`, `rtp slot`, `rtp live slot`, `bandar togel`, `togel online`, `toto togel`, `sbobet`, `maxwin`, `scatter hitam`, `zeus slot`, `slot88`, `gacor hari ini`, `casino online`, `poker online`, `deposit pulsa tanpa potongan`, `pragmatic play`.
+  - **8 frasa `defacement`:** `hacked by`, `defaced by`, `owned by`, `pwned by`, `touched by`, `you have been hacked`, `system hacked`, `greetz to`.
+  - Setiap kecocokan dicatat unik dan terurut alfabetis dalam format `<kategori>:<frasa>` (contoh: `judol:slot gacor`, `defacement:hacked by`).
+
+#### Penyimpanan Atomik & Query `LEFT JOIN LATERAL`
+- `HealthCheckRepository.RecordCheck` menjalankan transaksi tunggal: (1) `INSERT INTO health_checks ... RETURNING ...` dan (2) `UPDATE services SET last_health_status = $1, last_checked_at = $2 WHERE id = $3`.
+- Untuk menampilkan ringkasan cek terakhir per layanan pada katalog (`/services`), dashboard (`/dashboard/summary`), dan audit hygiene (`/hygiene/*`) tanpa duplikasi baris maupun *N+1 query*, repository menggunakan `LEFT JOIN LATERAL (SELECT ... FROM health_checks hc WHERE hc.service_id = s.id ORDER BY hc.checked_at DESC, hc.id DESC LIMIT 1) lhc ON TRUE` yang memanfaatkan index komposit `idx_health_checks_service_time`.
+
+### 6.3 Pilar 2 — Data Hygiene Audit (`internal/hygiene/auditor.go`)
+
+Audit dijalankan secara deterministik terhadap seluruh layanan non-arsip (`lifecycle_status <> 'diarsipkan'`) yang digabung dengan hasil `health_checks` terakhir.
+
+#### 7 Aturan Audit Deterministik & Bobot Penalti
+
+| No | `issue_type` | Kondisi Pemicu | Severity | Penalti |
+|----|--------------|----------------|----------|---------|
+| 1 | `missing_or_invalid_url` | URL kosong pada layanan `non_web` | `medium` | `-15` |
+| | | URL kosong pada layanan web (`lokal_pemkab`/`aplikasi_pusat`) | `high` | `-25` |
+| | | Format URL tidak valid (mengandung spasi, bukan `http`/`https`, atau host tidak memiliki domain bertitik valid) | `high` | `-25` |
+| 2 | `duplicate_url` | URL valid yang memiliki hasil `NormalizeURL` sama pada $\ge 2$ layanan aktif. Normalisasi: *lowercase*, trim spasi, hapus skema `http://`/`https://`, hapus port default `:80`/`:443`, trim *trailing slash* `/`, pertahankan path & query. | `high` | `-20` |
+| 3 | `duplicate_name` | Nama layanan dengan hasil `NormalizeName` (*lowercase*, trim, satukan spasi ganda) sama pada $\ge 2$ layanan aktif. | `medium` | `-15` |
+| 4 | `missing_pic` | `pic_name` dan `pic_contact` keduanya kosong | `high` | `-15` |
+| | | Hanya `pic_name` kosong ATAU hanya `pic_contact` kosong | `medium` | `-10` |
+| 5 | `short_or_missing_description` | Deskripsi kosong (`0` karakter) | `high` | `-15` |
+| | | Panjang deskripsi `< 30` karakter (`MinDescriptionRunes = 30`) | `medium` | `-10` |
+| 6 | `dead_url` | `last_health_status` terakhir adalah `'down'` atau `'error'` | `high` | `-25` |
+| 7 | `metadata_mismatch` | Layanan memiliki `page_title` (dan status bukan `down`/`error`/`skipped`), lalu: (a) judul mengandung salah satu dari 16 penanda halaman default/error/parkir (`welcome to nginx`, `apache2 ubuntu default page`, `apache2 debian default page`, `iis windows server`, `index of /`, `default web site page`, `account suspended`, `domain expired`, `coming soon`, `under construction`, `404 not found`, `page not found`, `403 forbidden`, `502 bad gateway`, `503 service unavailable`, `500 internal server error`), **ATAU** (b) judul memiliki $\ge 2$ token bermakna (panjang $\ge 3$, di luar *metadataStopwords*) yang tidak satu pun beririsan (tepat maupun substring $\ge 4$ char) dengan teks katalog (`name + acronym + description + opd_name + host + path`). | `medium` | `-15` |
+
+#### Rumus Skor Kebersihan Data (0–100) & Cakupan Lintas-OPD
+- **Skor per Layanan:** $\text{ServiceScore}_i = \max\left(0,\; 100 - \sum \text{penalti}_i\right)$
+- **Skor Keseluruhan / per OPD:** $\text{HygieneScore} = \text{round}_1\!\left(\frac{1}{M}\sum_{i=1}^{M} \text{ServiceScore}_i\right)$ (dibulatkan 1 angka di belakang koma; bernilai `100.0` bila $M = 0$).
+- **Peringkat OPD (`opd_rankings`):** Diurutkan dari `hygiene_score` tertinggi → `issue_count` tersedikit → `total_services` terbanyak → nama OPD alfabetis.
+- **Pelestarian Deteksi Duplikat Lintas-OPD (`operator_opd`):** Saat `operator_opd` mengakses `/hygiene/summary` atau `/hygiene/issues`, `hygiene.Audit` **terlebih dahulu membangun indeks global** `urlGroups` dan `nameGroups` dari seluruh layanan aktif lintas 21 OPD, baru kemudian menyaring hasil evaluasi ke `scopedOPD`. Dengan demikian, jika sebuah layanan milik OPD A memiliki URL atau nama yang bertabrakan dengan layanan milik OPD B, isu duplikat tetap terdeteksi secara akurat.
+
+### 6.4 Pilar 3 — Penyaring Kemiripan Fungsi & Rasionalisasi SPBE (`internal/similarity/`)
+
+#### Pipeline Pemrosesan Teks Murni Go
+1. **Penyusunan Dokumen:** Untuk setiap layanan aktif (diurutkan menaik berdasarkan `id` agar `service_a_id < service_b_id` selalu terjaga), dibentuk dua representasi:
+   - *Teks Gabungan:* `name + " " + acronym + " " + description`
+   - *Teks Deskripsi:* `description` saja (untuk mendeteksi indikasi *copy-paste* deskripsi antar layanan beda nama/URL)
+2. **Tokenisasi (`Tokenize`):** Mengubah seluruh karakter non-alfanumerik menjadi spasi, mengonversi ke *lowercase*, membuang token dengan panjang `< 2`, lalu menyaring seluruh **132 kata** dalam `GovernmentStopwords` (`stopwords.go`) yang mencakup kosakata generik pemerintahan/Pemkab Bekasi (antara lain `sistem`, `informasi`, `aplikasi`, `layanan`, `kabupaten`, `bekasi`, `pemerintah`, `pemkab`, `bekasikab`, `digital`, `online`, `portal`, `dinas`, `badan`, `opd`, `skpd`, `terintegrasi`, `terpadu`) serta stopword umum Bahasa Indonesia (antara lain `yang`, `dan`, `untuk`, `dengan`, `berfungsi`, `memudahkan`, `pengelolaan`, `data`, `cepat`, `mudah`, `aman`).
+
+#### Formulasi Matematis (`AlgorithmVersion = "tfidf-cj-v1"`)
+Untuk korpus berisi $N$ layanan aktif:
+
+- **Term Frequency (TF):**
+  $$\text{TF}(t, d) = \frac{\text{count}(t, d)}{|d|}$$
+- **Smooth Inverse Document Frequency (IDF)** (selalu positif dan stabil untuk korpus berukuran sedang $N \approx 102$):
+  $$\text{IDF}(t) = \ln\!\left(\frac{N + 1}{\text{df}(t) + 1}\right) + 1$$
+- **Bobot TF-IDF & Cosine Similarity:**
+  $$w(t, d) = \text{TF}(t, d) \times \text{IDF}(t), \qquad \text{Cosine}(A, B) = \frac{\sum_{t} w(t, A)\,w(t, B)}{\|\mathbf{w}_A\|_2 \cdot \|\mathbf{w}_B\|_2}$$
+- **Jaccard Similarity** (atas himpunan token unik $T_A, T_B$ dari teks gabungan):
+  $$\text{Jaccard}(A, B) = \frac{|T_A \cap T_B|}{|T_A \cup T_B|}$$
+- **Skor Gabungan (*Combined Score*):**
+  $$\text{Combined}(A, B) = \text{clamp}_{[0,1]}\big(0.7 \times \text{Cosine}(A, B) + 0.3 \times \text{Jaccard}(A, B)\big)$$
+- **Ekstraksi `shared_keywords`:** Seluruh term $t \in \mathbf{w}_A \cap \mathbf{w}_B$ diurutkan berdasarkan kontribusi dot-product $w(t, A) \cdot w(t, B)$ terbesar dan diambil maksimal **15 kata kunci** teratas.
+
+#### Ambang Batas & Klasifikasi 3 Kategori Bisnis
+Dengan `DefaultThreshold = 0.45`, sebuah pasangan $(A, B)$ disertakan ke hasil apabila memenuhi salah satu kondisi: `sameURL == true`, ATAU `combined >= 0.45`, ATAU (`descCosine >= 0.85 && !sameURL && !sameName`). Klasifikasi kategori ditentukan berurutan oleh `classifyPair`:
+
+| Kategori (`category`) | Aturan Pasti | Makna Operasional |
+|-----------------------|--------------|-------------------|
+| `duplikat_entri` | `sameURL == true` **ATAU** `combined >= 0.90` | Indikasi kuat entri katalog ganda atau dua nama menunjuk ke aplikasi yang sama persis. |
+| `indikasi_copy_paste` | `descCosine >= 0.85` **DAN** `!sameName` **DAN** `!sameURL` | Dua layanan berbeda nama dan URL, namun deskripsinya nyaris identik (kesalahan input metadata katalog). |
+| `potensi_irisan_fungsi` | Memenuhi `combined >= 0.45` selain dua kategori di atas | Kandidat tumpang tindih fungsi bisnis lintas/intra OPD untuk dikaji integrasi SPBE. |
+
+> **Verifikasi pada Dataset Nyata Pemdigi (102 Layanan, 5.151 Pasangan):** Pengujian otomatis `TestComputePairs_RealPemdigiCSVDataset` menyaring 5.151 kombinasi menjadi tepat **18 pasangan terdeteksi** dalam ~10 ms, termasuk temuan nyata *Banpin ↔ Banpin* (`duplikat_entri`, 100%), *SIASN ↔ Sistem Informasi ASN* (`duplikat_entri`, `same_url=true`), *SLiMS/Inlislite/Dapobud/Aplikasi Elegan* (`indikasi_copy_paste`, `descCosine=1.0000`), *ATISISBADA ↔ SIMBAPE*, *KIOSK GPP ↔ GPP*, *SIM ANTUN ↔ SIMTUN GTK*, dan *Geoportal ↔ Satu Peta*.
+
+#### Mekanisme `UPSERT` Preservasi Review Manusia (`SyncPairs`)
+Saat `POST /api/v1/similarity/run` dijalankan ulang:
+1. Seluruh pasangan terdeteksi di-`UPSERT` dengan `ON CONFLICT (service_a_id, service_b_id) DO UPDATE`, yang **hanya** memperbarui kolom skor, `category`, `shared_keywords`, `same_url`, `algorithm_version`, dan `computed_at`—**tanpa menimpa** `review_status`, `review_note`, `reviewed_by`, dan `reviewed_at`.
+2. Baris lama yang sudah tidak melewati ambang batas hanya dihapus bila `review_status = 'perlu_ditinjau' AND computed_at < $1`. Pasangan yang sudah diberi keputusan manusia (`duplikat_dikonfirmasi`, `irisan_rekomendasi_integrasi`, `beda_fungsi_abaikan`) tetap dipertahankan sebagai jejak keputusan rasionalisasi.
+
+### 6.5 Pilar 4 — Manajemen Tiket, Eskalasi BEKASIKAB-CSIRT, & Audit Trail
+
+#### State Machine Status Tiket
+
+```mermaid
+stateDiagram-v2
+    [*] --> open : POST /api/v1/tickets\n(log: created [+ escalated / assigned])
+    open --> in_progress : PATCH /{id}/status\n(Admin / CSIRT* / Operator OPD**)
+    in_progress --> resolved : PATCH /{id}/status\n(WAJIB note bukti perbaikan;\nset resolved_at & resolution_note)
+    resolved --> closed : PATCH /{id}/status\n(KHUSUS Admin Kominfo / Tim CSIRT*;\nset closed_at)
+    closed --> [*] : Terminal (immutable:\ntidak dapat diubah atau dikomentari)
+
+    note right of open
+        Eskalasi ke BEKASIKAB-CSIRT hanya diizinkan
+        pada status open / in_progress oleh Admin Kominfo
+        atau Tim CSIRT, WAJIB menyertakan catatan alasan.
+    end note
+```
+
+*\*Tim CSIRT hanya dapat menindaklanjuti tiket dengan `escalation_target = 'bekasikab_csirt'` atau `category = 'content_anomaly'`.*  
+*\*\*Operator OPD hanya dapat menindaklanjuti tiket milik OPD-nya, hingga tahap `resolved` (tidak dapat mengubah ke `closed`, tidak dapat eskalasi, tidak dapat mengubah prioritas/assignee).*
+
+#### Integrasi 1-Klik (*Prefill*) Lintas Pilar
+Komponen `CreateTicketModal` menerima objek `TicketPrefill` dari seluruh modul analisis:
+- **Dari Pilar 1 (`ServiceDetailPage`):** Mengirim `source: "health_check"`, `health_check_id`, serta pemetaan kategori otomatis (`content_anomaly` dengan `suggest_csirt: true` dan prioritas `critical`, `ssl`, atau `downtime`).
+- **Dari Pilar 2 (`DataHygienePage`):** Mengirim `source: "data_hygiene"`, `hygiene_issue_type` (salah satu dari 7 jenis isu), `category: "data_hygiene"`, beserta detail temuan & layanan terkait.
+- **Dari Pilar 3 (`SimilarityPage`):** Mengirim `source: "similarity"`, `similarity_pair_id`, `category: "rationalization"`, serta `service_choices` berisi pilihan Layanan A dan Layanan B dari pasangan terkait.
+
+#### Proteksi Anti-Duplikasi Tiket Aktif Berlapis (HTTP `409 Conflict`)
+Untuk mencegah banjir tiket ganda pada `(service_id, category)` yang sama selama masih ada tiket berstatus aktif (`open` atau `in_progress`), PRIMA menerapkan **3 lapis proteksi**:
+1. **Pengecekan Pra-Insert dalam Transaksi (`findActiveDuplicate`):** Sebelum `INSERT`, `TicketRepository.Create` mencari tiket aktif pada `(service_id, lower(btrim(category)))`. Bila ditemukan, mengembalikan `*DuplicateActiveTicketError` berisi `ExistingTicketID` dan `ExistingTicketCode`.
+2. **Partial Unique Index PostgreSQL (`uq_tickets_active_service_category`):** Menjamin *race condition* antar permintaan paralel tetap ditolak atomik oleh PostgreSQL dengan `SQLSTATE 23505`.
+3. **Fallback Deteksi `23505` & Respons `409 Conflict` Terstruktur:** Bila `INSERT` mengenai `uq_tickets_active_service_category`, transaksi di-*rollback*, repository mencari ulang tiket aktif eksisting (`r.pool`), dan `TicketHandler` membalas HTTP `409 Conflict` dengan `error.details = { "existing_ticket_id": ..., "existing_ticket_code": "..." }`. Frontend menampilkan banner peringatan otomatis (*auto-scroll*) dilengkapi tombol **"Buka Tiket yang Ada"**.
+
+#### Audit Trail Transaksional Atomik
+Setiap aksi pembuatan tiket (`Create`), perubahan status/eskalasi/prioritas/penugasan (`UpdateStatus`), maupun komentar (`AddComment`) mengeksekusi mutasi tabel `tickets` dan penyisipan baris ke `ticket_logs` dalam **satu transaksi database (`pgx.Tx`)**. Jenis aksi yang dicatat: `created`, `status_changed`, `assigned`, `escalated`, `priority_changed`, dan `commented`.
+
+### 6.6 Modul Pelaporan & Ekspor (`internal/service/report_service.go`)
+- **Ekspor CSV Murni Go (`encoding/csv`):** Menghasilkan 3 laporan (`prima-services-YYYYMMDD.csv`, `prima-similarity-YYYYMMDD.csv`, `prima-tickets-YYYYMMDD.csv`) dengan prefix **UTF-8 BOM (`0xEF 0xBB 0xBF`)** agar Microsoft Excel di Windows otomatis membaca karakter UTF-8 dengan kolom rapi.
+- **Konversi Zona Waktu WIB (`UTC+7`):** Seluruh kolom stempel waktu pada CSV diformat ke `YYYY-MM-DD HH:MM:SS WIB` (`time.FixedZone("WIB", 7*3600)`).
+- **Sanitasi *CSV Formula Injection* (`sanitizeCSVText`):** Mengganti karakter baris baru (`\r`/`\n`) dengan spasi, dan menambahkan prefiks apostrof (`'`) pada teks bebas yang diawali `=`, `+`, `@`, `\t`, atau `-` yang diikuti karakter non-digit agar tidak dieksekusi sebagai rumus berbahaya oleh Excel.
+- **Cetak Laporan Eksekutif:** Halaman Dashboard menyediakan tombol cetak (`window.print()`) dengan stylesheet `@media print` (`A4 portrait`, margin `12mm`) yang menyembunyikan sidebar/header/tombol aksi serta menampilkan kop resmi Diskominfosantik Kabupaten Bekasi lengkap dengan nama pencetak dan waktu cetak WIB.
+
+---
+
+## 7. Arsitektur Keamanan & Matriks Hak Akses (RBAC)
+
+### 7.1 Proteksi Anti-SSRF (`internal/monitor/ssrf.go` & `checker.go`)
+Karena server backend melakukan *outbound HTTP GET* terhadap URL yang berasal dari katalog/input pengguna, Pilar 1 menerapkan pertahanan Anti-SSRF berlapis:
+
+1. **Validasi Sintaks & Skema (`ValidateURL`):**
+   - Hanya mengizinkan skema `http` dan `https` (menolak seluruh skema lain seperti `file://`, `gopher://`, `ftp://`, atau `data:`).
+   - Menolak *userinfo*/kredensial dalam URL (`user:pass@host`).
+   - Menolak `localhost` dan seluruh subdomain `*.localhost`.
+   - Jika host berupa IP literal, langsung divalidasi dengan `ValidateIP`.
+2. **Daftar Lengkap Blok IP yang Diblokir (`ValidateIP` dengan `net/netip`):**
+   - **Normalisasi IPv4-mapped IPv6:** Memanggil `raw.Unmap()` sehingga alamat seperti `::ffff:127.0.0.1` atau `::ffff:169.254.169.254` dievaluasi dengan aturan IPv4 asli.
+   - **Klasifikasi Bawaan `netip.Addr`:**
+     - Loopback (`127.0.0.0/8`, `::1/128`)
+     - Privat (`10.0.0.0/8`, `172.16.0.0/12`, `192.168.0.0/16`, `fc00::/7`)
+     - Link-Local / Cloud Metadata (`169.254.0.0/16` termasuk `169.254.169.254`, `fe80::/10`, multicast link-local)
+     - Multicast & Interface-Local Multicast (`224.0.0.0/4`, `ff00::/8`)
+     - Unspecified (`0.0.0.0`, `::`)
+   - **10 Rentang CIDR Tambahan (`extraBlockedPrefixes`):**
+     - `0.0.0.0/8` (This network — RFC 1122)
+     - `100.64.0.0/10` (Shared Address Space / CGNAT — RFC 6598)
+     - `192.0.0.0/24` (IETF Protocol Assignments)
+     - `192.0.2.0/24` (TEST-NET-1)
+     - `198.18.0.0/15` (Benchmarking)
+     - `198.51.100.0/24` (TEST-NET-2)
+     - `203.0.113.0/24` (TEST-NET-3)
+     - `240.0.0.0/4` (Reserved & Limited Broadcast `255.255.255.255`)
+     - `100::/64` (IPv6 Discard-Only — RFC 6666)
+     - `2001:db8::/32` (IPv6 Documentation)
+3. **Proteksi DNS Rebinding (`SafeDialContext`):** Melakukan resolusi DNS (`LookupNetIP`), memvalidasi **seluruh** alamat IP yang dikembalikan DNS (bila satu saja tidak aman, koneksi langsung ditolak), lalu membuka soket TCP langsung ke IP literal yang telah lolos validasi. `http.Transport.Proxy` diset `nil` agar proxy lingkungan tidak mem-bypass validasi.
+4. **Proteksi Redirect (`CheckRedirect`):** Membatasi maksimal **5 hop redirect** (`MaxRedirects = 5`) dan menjalankan ulang `ValidateURL` (serta `SafeDialContext` otomatis di lapisan transport) pada setiap hop redirect.
+
+### 7.2 Keamanan Autentikasi, Sesi, HTTP, & Data
+- **Password & Token:** `bcrypt` (`bcrypt.DefaultCost`) + JWT HS256 (`JWT_SECRET >= 32` karakter, validasi eksplisit `alg=HS256` dan `iss="prima-api"`).
+- **Cookie Sesi (`prima_session`):** `HttpOnly: true`, `SameSite: Lax`, `Path: "/"`, dan `Secure: true` otomatis aktif pada `APP_ENV=production`.
+- **CORS Ketat (`middleware/cors.go`):** Allowlist eksplisit dari `CORS_ALLOWED_ORIGINS` (wildcard `*` ditolak saat startup), `Access-Control-Allow-Credentials: true`, `Access-Control-Expose-Headers: X-Request-Id`, `Access-Control-Max-Age: 600`, dan `403` untuk *preflight* origin tak terdaftar.
+- **HTTP Security Headers (`middleware/security_headers.go`):**
+  - `X-Content-Type-Options: nosniff`
+  - `X-Frame-Options: DENY`
+  - `Referrer-Policy: no-referrer`
+  - `Content-Security-Policy: default-src 'none'; frame-ancestors 'none'`
+  - `Cache-Control: no-store`
+- **Ketahanan & Privasi:** Seluruh SQL menggunakan *parameterized query* `$1, $2, ...`; `MaxBytesReader` membatasi payload (4 KB login, 1 MB JSON, 5 MB CSV); `Recoverer` menangkap panic tanpa membocorkan stack trace ke klien; `Logging` tidak mencatat query string; ekspor CSV disanitasi terhadap *formula injection*; `ticket_logs` dilindungi trigger *append-only*.
+
+### 7.3 Matriks Hak Akses Lengkap (RBAC)
+
+| Modul / Tindakan | `admin_kominfo` | `tim_csirt` | `operator_opd` |
+|------------------|:---------------:|:-----------:|:--------------:|
+| Lihat Dashboard Summary (`/dashboard/summary`) | Semua data | Semua data | Layanan global + **ringkasan tiket OPD sendiri** |
+| Lihat Katalog Layanan, Detail, OPD, & Riwayat Health Check | Semua OPD | Semua OPD | Semua OPD (baca) |
+| Tambah / Ubah / Arsip Layanan (`/services`) | Semua OPD | Tidak diizinkan (`403`) | **Hanya OPD sendiri** |
+| Impor Massal CSV Pemdigi (`/services/import-csv`) | Ya | Tidak (`403`) | Tidak (`403`) |
+| Health Check Manual 1 Layanan (`POST /services/{id}/check`) | Semua OPD | Semua OPD | **Hanya OPD sendiri** |
+| Health Check Massal (`POST /health-checks/run-all`) | Ya | Ya | Tidak (`403`) |
+| Lihat Status Batch (`GET /health-checks/status`) | Ya | Ya | Ya |
+| Audit Data Hygiene (`/hygiene/summary`, `/hygiene/issues`) | Semua OPD | Semua OPD | **Skor & isu OPD sendiri** *(tetap mendeteksi duplikat lintas-OPD)* |
+| Lihat Daftar Pasangan Kemiripan (`/similarity/pairs`) | Ya | Ya | Ya |
+| Jalankan Analisis & Review Kemiripan (`/similarity/run`, `/review`) | Ya | Tidak (`403`) | Tidak (`403`) |
+| Lihat Daftar & Detail Tiket (`/tickets`, `/tickets/{id}`) | Semua OPD | Semua OPD | **Hanya tiket OPD sendiri** |
+| Lihat Daftar Penanggung Jawab (`/tickets/assignees`) | Ya | Ya | Tidak (`403`) |
+| Buat Tiket (`POST /tickets`) | Semua OPD, semua kategori, boleh eskalasi & assign | Kategori keamanan (`content_anomaly`, `ssl`, `downtime`) atau eskalasi CSIRT | **Hanya OPD sendiri**, tanpa eskalasi lintas OPD/CSIRT, tanpa assign |
+| Ubah Status / Eskalasi / Prioritas / Assign (`PATCH /tickets/{id}/status`) | Penuh (`open`→`closed`), eskalasi, prioritas, assign | Hanya tiket **CSIRT** (`bekasikab_csirt` atau `content_anomaly`), boleh hingga `closed` | **Hanya OPD sendiri**, hanya `open`→`in_progress`→`resolved` (tidak boleh `closed`, eskalasi, prioritas, assign) |
+| Tambah Komentar Tiket (`POST /tickets/{id}/comments`) | Semua tiket non-closed | Hanya tiket CSIRT non-closed | Hanya tiket OPD sendiri non-closed |
+| Ekspor CSV Katalog & Tiket (`/reports/services.csv`, `tickets.csv`) | Semua OPD | Semua OPD | **Otomatis dibatasi OPD sendiri** |
+| Ekspor CSV Kemiripan (`/reports/similarity.csv`) | Ya | Ya | Tidak (`403`) |
+
+---
+
+## 8. Kontrak API & Katalog Lengkap Endpoint REST (`/api/v1`)
+
+### 8.1 Format Standar Envelope JSON (`internal/httpx/response.go`)
+
+**Respons Sukses (non-paginasi):**
+```json
+{
+  "success": true,
+  "message": "Layanan berjalan normal",
+  "data": { },
+  "meta": null
+}
+```
+
+**Respons Sukses (paginasi standar):**
+```json
+{
+  "success": true,
+  "message": "Daftar layanan berhasil dimuat",
+  "data": [ ],
+  "meta": {
+    "page": 1,
+    "per_page": 20,
+    "total": 102,
+    "total_pages": 6
+  }
+}
+```
+*(Khusus `GET /similarity/pairs` dan `GET /tickets`, objek `meta` menyertakan properti tambahan `summary` berisi agregasi kategori/status).*
+
+**Respons Gagal Standar & Contoh `409 Conflict` Anti-Duplikasi Tiket:**
+```json
+{
+  "success": false,
+  "error": {
+    "code": "CONFLICT",
+    "message": "Tiket aktif untuk layanan dan kategori ini sudah ada",
+    "details": {
+      "existing_ticket_id": 12,
+      "existing_ticket_code": "INC-2026-0012"
+    }
+  }
+}
+```
+
+### 8.2 Daftar Kode Error & Status HTTP
+
+| Kode Error (`error.code`) | HTTP Status | Keterangan |
+|---------------------------|-------------|------------|
+| `BAD_REQUEST` | `400` | Format JSON tidak valid, ID path bukan bilangan bulat positif, atau unggahan multipart gagal. |
+| `UNAUTHORIZED` | `401` | Cookie `prima_session` tidak ada, JWT rusak/kedaluwarsa, atau kredensial login salah. |
+| `FORBIDDEN` | `403` | Role tidak berhak, akun dinonaktifkan, atau `operator_opd`/`tim_csirt` melanggar cakupan akses. |
+| `NOT_FOUND` | `404` | Endpoint tidak ditemukan atau ID layanan/pasangan/tiket tidak ada. |
+| `METHOD_NOT_ALLOWED` | `405` | Metode HTTP tidak didukung oleh rute tersebut. |
+| `CONFLICT` | `409` | Batch *run-all* sedang berjalan ATAU tiket aktif untuk `(service_id, category)` sudah ada (`error.details`). |
+| `VALIDATION_ERROR` | `422` | Validasi field/filter/state machine gagal (contoh: transisi status tak sah, catatan resolve kosong). |
+| `INTERNAL_ERROR` | `500` | Kesalahan server/database tak terduga (detail hanya dicatat di log server, tidak dibocorkan ke klien). |
+| `DATABASE_UNAVAILABLE` | `503` | PostgreSQL tidak dapat dihubungi saat pemeriksaan `GET /api/v1/health`. |
+
+### 8.3 Katalog Lengkap 30 Endpoint REST (`/api/v1`)
+
+Seluruh rute berikut terverifikasi langsung pada `backend/internal/router/router.go`:
+
+#### A. Kesehatan Sistem & Autentikasi (4 Endpoint)
+| Method | Path | Akses / Role | Parameter / Request Body | Ringkasan Respons |
+|--------|------|--------------|--------------------------|-------------------|
+| `GET` | `/api/v1/health` | Publik | — | `200` (`status: ok\|degraded`, `version`, `server_time`, `database: {status, latency_ms, server_version, schema_ready, missing_tables}`) atau `503`. |
+| `POST` | `/api/v1/auth/login` | Publik | JSON `{username, password}` (maks. 4 KB) | `200` + `Set-Cookie: prima_session` (`HttpOnly`) + data `AuthUser`. |
+| `POST` | `/api/v1/auth/logout` | Publik | — | `200` + menghapus cookie `prima_session` (`MaxAge=-1`). |
+| `GET` | `/api/v1/auth/me` | Semua role (`RequireAuth`) | — | `200` profil terbaru `AuthUser` dari database. |
+
+#### B. Katalog Layanan Digital (7 Endpoint)
+| Method | Path | Akses / Role | Parameter / Request Body | Ringkasan Respons |
+|--------|------|--------------|--------------------------|-------------------|
+| `GET` | `/api/v1/services` | Semua role | Query: `page` (1), `per_page` (20, maks. 100), `search`, `category`, `opd`, `lifecycle_status`, `health_status`, `include_archived` (`true`/`1`) | `200` daftar `ServiceRecord[]` (beserta latensi/HTTP/SSL/anomali terakhir via `LATERAL`) + `meta` pagination. |
+| `GET` | `/api/v1/services/opds` | Semua role | — | `200` daftar unik `string[]` nama OPD terurut alfabetis. |
+| `GET` | `/api/v1/services/{id}` | Semua role | Path: `id` | `200` detail `ServiceRecord` beserta metrik health check terakhir. |
+| `POST` | `/api/v1/services` | `admin_kominfo`, `operator_opd` | JSON `ServicePayload` (`name`, `acronym`, `url`, `description`, `opd_name`, `category`, `ownership`, `access_scope`, `lifecycle_status`, `pic_name`, `pic_contact`, `release_year`, `catalog_source`, `monitoring_enabled`) | `201` `ServiceRecord` baru (`operator_opd` wajib OPD sendiri). |
+| `PUT` | `/api/v1/services/{id}` | `admin_kominfo`, `operator_opd` | Path: `id`; JSON `ServicePayload` | `200` `ServiceRecord` terbarui (`operator_opd` wajib OPD sendiri). |
+| `DELETE` | `/api/v1/services/{id}` | `admin_kominfo`, `operator_opd` | Path: `id` | `200` `ServiceRecord` hasil *soft delete* (`lifecycle_status='diarsipkan'`, `monitoring_enabled=false`). |
+| `POST` | `/api/v1/services/import-csv` | `admin_kominfo` | `multipart/form-data` field `file` (`.csv`, maks. 5 MB) | `200` `CSVImportResult` (`total_rows`, `imported_count`, `failed_count`, `errors[]`). |
+
+#### C. Pilar 1 — External Health Check & Dashboard Monitoring (5 Endpoint)
+| Method | Path | Akses / Role | Parameter / Request Body | Ringkasan Respons |
+|--------|------|--------------|--------------------------|-------------------|
+| `GET` | `/api/v1/dashboard/summary` | Semua role | — | `200` `DashboardSummaryResponse`: total aktif/monitorable, `status_counts`, `ssl_critical_count`, `ssl_expired_count`, `anomaly_count`, `last_run_at`, 20 `priority_issues`, `ticket_summary` (scoped OPD untuk `operator_opd`), & `batch_status`. |
+| `GET` | `/api/v1/health-checks/status` | Semua role | — | `200` `BatchRunStatus` (`running`, `trigger_source`, `total`, `completed`, `started_at`, `finished_at`, `counts`). |
+| `POST` | `/api/v1/health-checks/run-all` | `admin_kominfo`, `tim_csirt` | — | `202 Accepted` (memulai worker pool) atau `200` (jika 0 target) atau `409 Conflict` (jika masih berjalan). |
+| `POST` | `/api/v1/services/{id}/check` | `admin_kominfo`, `tim_csirt`, `operator_opd` | Path: `id` | `200` `HealthCheckRecord` hasil pengecekan langsung (`operator_opd` dibatasi OPD sendiri). |
+| `GET` | `/api/v1/services/{id}/health-checks` | Semua role | Path: `id`; Query: `page` (1), `per_page` atau `limit` (20, maks. 100) | `200` daftar riwayat `HealthCheckRecord[]` terbaru + `meta` pagination. |
+
+#### D. Pilar 2 — Data Hygiene Audit (2 Endpoint)
+| Method | Path | Akses / Role | Parameter / Request Body | Ringkasan Respons |
+|--------|------|--------------|--------------------------|-------------------|
+| `GET` | `/api/v1/hygiene/summary` | Semua role | — | `200` `hygiene.Summary`: `hygiene_score` (0–100), `total_services`, `clean_services`, `affected_services`, `total_issues`, `issue_counts` (7 kategori), `opd_rankings[]`, `scoped_opd`, `audited_at`. |
+| `GET` | `/api/v1/hygiene/issues` | Semua role | Query: `issue_type`, `opd_name` (alias `opd`), `search`, `page` (1), `per_page` (20, maks. 100) | `200` daftar `hygiene.Issue[]` terurut severity `high→medium→low` + `meta` pagination. |
+
+#### E. Pilar 3 — Penyaring Kemiripan Fungsi & Rasionalisasi SPBE (3 Endpoint)
+| Method | Path | Akses / Role | Parameter / Request Body | Ringkasan Respons |
+|--------|------|--------------|--------------------------|-------------------|
+| `GET` | `/api/v1/similarity/pairs` | Semua role | Query: `category`, `review_status`, `search`, `page` (1), `per_page` (15, maks. 100) | `200` daftar `SimilarityPairRecord[]` (lengkap dengan snapshot `service_a`, `service_b`, skor, `shared_keywords`, review) + `meta` (`PaginationMeta` + `summary`). |
+| `POST` | `/api/v1/similarity/run` | `admin_kominfo` | — | `200` `SimilarityRunResult` (`services_analyzed`, `pairs_detected`, `pairs_upserted`, `stale_removed`, `threshold`, `algorithm_version`, `category_counts`, `computed_at`). |
+| `PATCH` | `/api/v1/similarity/pairs/{id}/review` | `admin_kominfo` | Path: `id`; JSON `{review_status, review_note}` (`review_note` maks. 1000 char) | `200` `SimilarityPairRecord` dengan `review_status`, `review_note`, `reviewed_by`, `reviewed_at` terbarui. |
+
+#### F. Pilar 4 — Manajemen Tiket, Eskalasi BEKASIKAB-CSIRT, & Audit Trail (6 Endpoint)
+| Method | Path | Akses / Role | Parameter / Request Body | Ringkasan Respons |
+|--------|------|--------------|--------------------------|-------------------|
+| `GET` | `/api/v1/tickets` | Semua role | Query: `status` (termasuk `active`), `priority`, `category`, `source`, `escalated_csirt` (`true`/`false`), `opd_name` (alias `opd`), `service_id`, `search`, `page` (1), `per_page` (15, maks. 100) | `200` daftar `TicketRecord[]` terurut prioritas aktif & CSIRT + `meta` (`PaginationMeta` + `summary`). |
+| `GET` | `/api/v1/tickets/assignees` | `admin_kominfo`, `tim_csirt` | — | `200` daftar `AssigneeOption[]` akun aktif terurut role (`admin_kominfo` → `tim_csirt` → `operator_opd`). |
+| `POST` | `/api/v1/tickets` | Semua role *(aturan RBAC per role)* | JSON `CreateTicketPayload` (`service_id`, `health_check_id`, `similarity_pair_id`, `hygiene_issue_type`, `source`, `title`, `description`, `category`, `priority`, `escalation_target`, `escalate_csirt`, `assignee_id`) | `201` `TicketDetail` (dengan `logs[]` awal) atau `409 Conflict` (`existing_ticket_id`, `existing_ticket_code`). |
+| `GET` | `/api/v1/tickets/{id}` | Semua role *(OPD scoped untuk `operator_opd`)* | Path: `id` | `200` `TicketDetail` beserta kronologi lengkap `logs[]` (`ticket_logs`). |
+| `PATCH` | `/api/v1/tickets/{id}/status` | Semua role *(aturan RBAC & state machine)* | Path: `id`; JSON `{status, escalate_csirt, escalation_target, priority, assignee_id, clear_assignee, note}` | `200` `TicketDetail` terbarui beserta entri `ticket_logs` baru yang tercatat atomik. |
+| `POST` | `/api/v1/tickets/{id}/comments` | Semua role *(aturan RBAC, tiket non-closed)* | Path: `id`; JSON `{note}` (wajib, maks. 2000 char) | `201` `TicketLogRecord` baru (`action: "commented"`). |
+
+#### G. Ekspor Laporan Eksekutif CSV UTF-8 BOM (3 Endpoint)
+| Method | Path | Akses / Role | Parameter Query | Respons & Nama File |
+|--------|------|--------------|-----------------|---------------------|
+| `GET` | `/api/v1/reports/services.csv` | Semua role (`operator_opd` otomatis scoped) | `search`, `category`, `opd`/`opd_name`, `lifecycle_status`, `health_status`, `include_archived` | `200 text/csv; charset=utf-8`, `prima-services-YYYYMMDD.csv` (18 kolom, UTF-8 BOM). |
+| `GET` | `/api/v1/reports/similarity.csv` | `admin_kominfo`, `tim_csirt` | `category`, `review_status`, `search` | `200 text/csv; charset=utf-8`, `prima-similarity-YYYYMMDD.csv` (19 kolom, UTF-8 BOM). |
+| `GET` | `/api/v1/reports/tickets.csv` | Semua role (`operator_opd` otomatis scoped) | `status`, `priority`, `category`, `source`, `escalated_csirt`, `opd_name`/`opd`, `service_id`, `search` | `200 text/csv; charset=utf-8`, `prima-tickets-YYYYMMDD.csv` (17 kolom, UTF-8 BOM). |
+
+---
+
+## 9. Arsitektur Frontend (React + Vite + TypeScript + Tailwind CSS v4)
+
+### 9.1 Organisasi Folder Berbasis *Feature Slices*
+Frontend diorganisasi berdasarkan domain fitur agar kohesi tinggi dan mudah dipelihara:
+- `src/features/auth/` — `AuthContext.tsx`, `ProtectedRoute.tsx`, `api.ts`, `types.ts` (termasuk `formatUserIdentity` untuk mencegah duplikasi nama & label role).
+- `src/features/health/` — Pemantauan konektivitas API & DB (`useHealth.ts`, `api.ts`, `types.ts`) untuk *SystemHealthStrip* di Dashboard.
+- `src/features/services/` — API katalog, `ServiceFormModal.tsx`, `ImportCsvModal.tsx`, tipe data layanan.
+- `src/features/monitoring/` — API monitoring, `HealthStatusBadge.tsx`, dan `LatencyChart.tsx` (grafik garis + area SVG murni tanpa pustaka chart eksternal berat, menampilkan min/rata-rata/maksimum latensi dan titik berwarna sesuai status).
+- `src/features/hygiene/` — API dan tipe audit Data Hygiene Pilar 2.
+- `src/features/similarity/` — API, tipe, dan `SimilarityReviewModal.tsx` untuk tinjauan manusia Pilar 3.
+- `src/features/tickets/` — API, tipe `TicketPrefill`, `TicketBadges.tsx`, dan `CreateTicketModal.tsx` lintas pilar.
+- `src/features/reports/` — Helper `downloadServicesReportCsv`, `downloadSimilarityReportCsv`, `downloadTicketsReportCsv` (`fetch` Blob dengan timeout 20 detik, ekstraksi nama file dari `Content-Disposition`, dan pelepasan `URL.revokeObjectURL`).
+- `src/components/layout/` — `AppLayout.tsx`, `Sidebar.tsx`, `Header.tsx`.
+- `src/pages/` — `LoginPage`, `DashboardPage`, `ServicesPage`, `ServiceDetailPage`, `DataHygienePage`, `SimilarityPage`, `TicketsPage`, `TicketDetailPage`, `NotFoundPage`.
+- `src/lib/` — `api-client.ts`, `format-date.ts`; `src/config/` — `env.ts`, `navigation.ts`; `src/types/api.ts`.
+
+### 9.2 API Client Terpusat (`src/lib/api-client.ts`)
+Seluruh panggilan REST JSON melewati objek tunggal `apiClient` (`get`, `post`, `put`, `patch`, `delete`):
+- **Cookie & Timeout:** Selalu mengirim `credentials: 'include'` dan `AbortSignal.timeout` (default `10.000 ms`; dapat dioverride per operasi panjang: `checkSingleService` `45.000 ms`, `runSimilarityAnalysis` `30.000 ms`, `importServicesCSV` `60.000 ms`, `downloadCsv` `20.000 ms`), digabungkan via `AbortSignal.any` dengan sinyal unmount komponen.
+- **Error Terstruktur (`ApiError`):** Membawa `code`, `message`, `status`, dan `details?: Record<string, unknown>` (dimanfaatkan untuk membaca `existing_ticket_id` & `existing_ticket_code` saat `409 Conflict`).
+- **Penanganan `401` Bebas Redirect Loop:** Callback global `setOnUnauthorized(() => setUser(null))` hanya dipicu saat status `401` berasal dari endpoint non-autentikasi (`path !== '/auth/login' && path !== '/auth/me'`), sehingga pemeriksaan sesi awal pada halaman login tidak pernah memicu loop pengalihan.
+
+### 9.3 Autentikasi, Routing, & Layout
+- **`AuthProvider` & `ProtectedRoute`:** Saat aplikasi dimuat, `AuthProvider` memanggil `GET /api/v1/auth/me`. `ProtectedRoute` menampilkan indikator verifikasi sesi saat `isLoading`, dan mengalihkan ke `/login` sambil menyimpan `state.from` bila belum terautentikasi.
+- **Definisi Rute (`src/App.tsx`):**
+  - Publik: `/login`
+  - Terproteksi dalam `AppLayout`: `/` & `/monitoring` (`DashboardPage`), `/services` (`ServicesPage`), `/services/:id` (`ServiceDetailPage`), `/hygiene` (`DataHygienePage`), `/similarity` (`SimilarityPage`), `/tickets` (`TicketsPage`), `/tickets/:id` (`TicketDetailPage`).
+  - Alias redirect rute lama: `/data-hygiene` → `/hygiene`, `/rasionalisasi` → `/similarity`, `/tiket` → `/tickets`.
+- **Kerangka Layout & Sidebar Tetap:** `AppLayout` menggunakan `h-screen overflow-hidden` dengan area konten utama (`<main>`) bergulir independen (`overflow-y-auto overscroll-y-contain`). `Sidebar` tetap setinggi layar (`lg:sticky lg:top-0 h-screen select-none`) menampilkan identitas PRIMA, navigasi 2 bagian, serta logo resmi `/logo-diskominfo.png` di footer.
+
+### 9.4 Standardisasi Waktu WIB & Kualitas UI/UX
+- **Formatter Waktu Terpusat (`src/lib/format-date.ts`):** Menggunakan `Intl.DateTimeFormat` dengan `timeZone: 'Asia/Jakarta'` untuk menghasilkan format konsisten tanpa detik: `formatDateTimeWIB` (`"24 Des 2026, 13.59"`), `formatObservationTime` (`"Pengamatan : 24 Des 2026, 13.59"`), dan `formatDateWIB` (`"24 Des 2026"`).
+- **Prinsip UI/UX Operasional:** Antarmuka bersih bergaya pemerintahan modern (Anti-AI-Slop), tanpa kode mentah `snake_case` atau jargon teknis pada label pengguna, tombol cetak laporan eksekutif (`@media print` di `src/index.css`), favicon & judul tab `PRIMA KABUPATEN BEKASI` (`index.html`), serta *auto-scroll* otomatis (`modalScrollRef` & `alertRef`) menuju banner error/conflict pada `CreateTicketModal` lengkap dengan tombol aksi langsung **"Buka Tiket yang Ada"**.
+
+---
+
+## 10. Konfigurasi Lingkungan & Operasional
+
+### 10.1 Variabel Environment Backend (`backend/.env.example`)
+
+| Variabel | Default | Wajib | Validasi (`config.go`) & Dampak |
+|----------|---------|:-----:|---------------------------------|
+| `APP_ENV` | `development` | Opsional | Harus `'development'` atau `'production'`. Mode `production` mengaktifkan flag `Secure` pada cookie `prima_session` dan format log JSON (`LevelInfo`). |
+| `HTTP_ADDR` | `:8080` | Opsional | Alamat listen HTTP server Go. |
+| `DATABASE_URL` | *(kosong)* | **Wajib** | URL koneksi PostgreSQL format `pgx`, mis. `postgres://prima:...@localhost:5432/prima_db?sslmode=disable`. |
+| `CORS_ALLOWED_ORIGINS` | *(kosong)* | **Wajib** | Daftar origin dipisah koma (format `http(s)://host[:port]`). Minimal 1 origin; wildcard `*` ditolak saat startup. |
+| `JWT_SECRET` | *(kosong)* | **Wajib** | Rahasia penandatanganan HS256, **minimal 32 karakter**. |
+| `JWT_TTL_HOURS` | `24` | Opsional | Bilangan bulat `1–168` jam; mengatur masa berlaku JWT & `MaxAge` cookie sesi. |
+| `SEED_ADMIN_USERNAME` | `admin` | Opsional | Dipakai hanya oleh `cmd/seed`; dinormalisasi ke *lowercase*. |
+| `SEED_ADMIN_PASSWORD` | `AdminPRIMA2026!` | Opsional | Dipakai hanya oleh `cmd/seed`; minimal 8 karakter. |
+| `SEED_ADMIN_FULL_NAME` | `Administrator Diskominfosantik` | Opsional | Dipakai hanya oleh `cmd/seed` sebagai `full_name` akun awal. |
+| `MONITOR_ENABLED` | `false` | Opsional | Boolean (`true`/`false`); mengaktifkan scheduler pengecekan berkala otomatis saat startup. |
+| `MONITOR_INTERVAL_MINUTES` | `30` | Opsional | Bilangan bulat `1–1440` menit; interval ticker scheduler Pilar 1. |
+| `MONITOR_WORKERS` | `8` | Opsional | Bilangan bulat `1–32`; jumlah goroutine paralel pada worker pool Pilar 1. |
+| `MONITOR_TIMEOUT_SECONDS` | `15` | Opsional | Bilangan bulat `3–60` detik; batas waktu per permintaan HTTP/TLS Pilar 1. |
+| `MONITOR_SLOW_MS` | `3000` | Opsional | Bilangan bulat `100–60000` ms; ambang latensi yang menandai status `degraded`. |
+
+### 10.2 Variabel Environment Frontend (`frontend/.env.example`)
+
+| Variabel | Contoh | Wajib | Validasi (`src/config/env.ts`) & Dampak |
+|----------|--------|:-----:|-----------------------------------------|
+| `VITE_API_BASE_URL` | `http://localhost:8080/api/v1` | **Wajib** | Divalidasi sekali saat bootstrap: wajib tidak kosong dan diawali `http://` atau `https://` (trailing slash dihapus otomatis). |
+
+### 10.3 CLI Seeder (`backend/cmd/seed/main.go`) & Operasional Lokal Windows
+- **Idempotensi Akun Admin:** `userRepo.EnsureAdmin` memeriksa keberadaan username secara *case-insensitive*. Jika sudah ada, seeder melompati pembuatan akun (`[SKIP]`) tanpa menimpa password.
+- **Impor Katalog Awal:** Menambahkan flag `-csv seed/pemdigi_katalog.csv` memanfaatkan `ServiceCatalogService.ImportCSV` secara langsung untuk mengimpor 102 layanan Pemdigi atas nama akun admin tersebut.
+- **Operasional Produksi Lokal Windows:** Kompilasi biner API (`go build -ldflags "-X main.appVersion=1.0.0" -o bin/prima-api.exe ./cmd/api`) dan hasil build statis frontend (`npm run build` → `frontend/dist/`) dapat disajikan di balik reverse proxy lokal (mis. Nginx/IIS dengan HTTPS), dengan `APP_ENV=production` dan `MONITOR_ENABLED=true`.
+
+---
+
+## 11. Strategi Pengujian & Verifikasi Kualitas
+
+Seluruh logika keamanan, algoritma domain, state machine, dan kontrak HTTP diuji otomatis tanpa ketergantungan jaringan eksternal.
+
+### 11.1 Daftar Paket & Skenario Pengujian Backend (7 Paket · 12 File · 32 Test Case)
+
+| Paket Go | File Test | Skenario Kritis yang Diuji |
+|----------|-----------|----------------------------|
+| `internal/middleware` | `auth_test.go` | Allowlist CORS + `Access-Control-Allow-Credentials`, penolakan origin liar; validasi `RequireAuth` cookie JWT & penegakan `RequireRole` (`401`/`403`/`200`). |
+| `internal/monitor` | `monitor_test.go` | Blokir seluruh rentang IP tidak aman & IPv4-mapped IPv6 (`ValidateIP`), tolak skema non-HTTP/userinfo/localhost, blokir DNS yang meresolusi ke IP privat/metadata (`SafeDialContext`), validasi SSRF pada redirect & batas `MaxRedirects=5`, ekstraksi `<title>`, serta deteksi anomali `judol`/`defacement` & batas baca 256 KB. |
+| `internal/hygiene` | `auditor_test.go` | Normalisasi & validasi URL (`NormalizeURL`, `IsValidWebURL`), seluruh 7 aturan deteksi Data Hygiene + bobot penalti & skor 0–100, serta pelestarian deteksi duplikat lintas-OPD saat dibatasi `scopedOPD` untuk `operator_opd`. |
+| `internal/similarity` | `engine_test.go` | Tokenisasi & pembuangan stopword pemerintahan/Pemkab Bekasi, ketepatan skor TF-IDF Cosine/Jaccard/Combined & invariant `service_a_id < service_b_id`, serta pengujian langsung terhadap dataset nyata **102 layanan `seed/pemdigi_katalog.csv`** (terverifikasi mendeteksi **18 pasangan** termasuk Banpin, SIASN, SLiMS/Inlislite/Dapobud/Elegan, ATISISBADA/SIMBAPE, Geoportal/Satu Peta). |
+| `internal/service` | `health_service_test.go`, `service_service_test.go`, `monitoring_service_test.go`, `hygiene_service_test.go`, `similarity_service_test.go`, `ticket_service_test.go`, `report_service_test.go` | Health check (`ok`/`degraded`/`503`); impor CSV mengizinkan duplikat & melaporkan baris error + impor nyata 102 CSV Pemdigi; konkurensi worker pool, proteksi anti-overlap `ErrBatchAlreadyRunning`, & scope `operator_opd` pada `CheckOne`; pembatasan scope `operator_opd` & validasi filter hygiene; eksekusi analisis & validasi status review kemiripan; seluruh transisi state machine tiket (`open`→`in_progress`→`resolved`→`closed`), catatan wajib, anti-duplikasi aktif, pembatasan RBAC `operator_opd` & cakupan `tim_csirt`; format CSV UTF-8 BOM, zona waktu WIB, & sanitasi *CSV formula injection*. |
+| `internal/repository` | `ticket_repository_test.go` | Pengenalan error PostgreSQL `SQLSTATE 23505` khusus constraint `uq_tickets_active_service_category` (`IsDuplicateActiveTicketPgError`). |
+| `internal/handler` | `ticket_handler_test.go` | Respons HTTP `409 Conflict` beserta `error.details.existing_ticket_id` & `existing_ticket_code` (baik dari `*DuplicateActiveTicketError` maupun fallback `23505`), serta header `Content-Type`/`Content-Disposition` dan prefix UTF-8 BOM pada ekspor CSV. |
+
+### 11.2 Perintah Menjalankan Verifikasi Lengkap
+
+```powershell
+# 1. Seluruh unit test backend (verbose)
+cd backend
+go test -v ./...
+
+# 2. Pemeriksaan race condition pada worker pool & concurrency backend
+go test -race ./internal/service ./internal/monitor
+
+# 3. Verifikasi tipe TypeScript & production bundle frontend
+cd ..\frontend
+npm run typecheck
+npm run build
+```
+
+---
+
+## 12. Batasan Saat Ini & Peta Jalan Pengembangan Lanjutan (Roadmap)
+
+### 12.1 Batasan Arsitektur Saat Ini
+Secara objektif, versi berjalan saat ini memiliki beberapa batasan ruang lingkup yang disengaja untuk menjaga fokus implementasi inti:
+1. **Skala Single-Node Lokal (Windows):** Status progres batch monitoring (`runState`) disimpan di memori proses Go (`sync.Mutex`), sehingga dirancang untuk satu instansi backend aktif (*single-node*), bukan multi-replika terdistribusi.
+2. **Manajemen Akun Pengguna Belum Memiliki UI:** Pembuatan akun awal dilayani via CLI `cmd/seed` atau langsung di PostgreSQL; belum tersedia halaman UI manajemen user (tambah/edit/nonaktifkan akun `tim_csirt` atau `operator_opd` serta reset password mandiri).
+3. **Belum Ada Kanal Notifikasi Eksternal:** Peringatan gangguan, SSL kritis, anomali konten, dan eskalasi BEKASIKAB-CSIRT saat ini tampil pada dasbor dan tiket internal tanpa pengiriman pesan otomatis ke Telegram, WhatsApp, atau email.
+4. **Entitas OPD Berupa Atribut Teks (`opd_name`):** Nama OPD disimpan terdenormalisasi di `users` dan `services` (belum dipisah ke tabel master `opds`), sehingga konsistensi penulisan nama OPD bergantung pada standar penamaan katalog Pemdigi.
+5. **Retensi Riwayat `health_checks`:** Belum ada mekanisme pemangkasan (*pruning*) atau partisi otomatis untuk pertumbuhan baris `health_checks` jangka panjang (multi-tahun).
+
+### 12.2 Peta Jalan Pengembangan Fase Berikutnya (Roadmap)
+
+| Prioritas | Inisiatif Pengembangan | Nilai Tambah Operasional |
+|-----------|------------------------|--------------------------|
+| **Fase Lanjutan 1** | **Manajemen User & Audit Login di UI** | Halaman khusus `admin_kominfo` untuk membuat akun `tim_csirt` dan `operator_opd`, rotasi kata sandi, serta menonaktifkan akun secara mandiri tanpa akses CLI/DB. |
+| **Fase Lanjutan 2** | **Integrasi Notifikasi Real-Time (Telegram Bot / Email / Webhook)** | Pengiriman peringatan otomatis saat layanan berstatus `down`/`anomaly`, sertifikat SSL `< 14` hari, atau ketika tiket baru dieskalasi ke `bekasikab_csirt`. |
+| **Fase Lanjutan 3** | **Sinkronisasi Otomatis API Pemdigi & Normalisasi Tabel `opds`** | Penarikan katalog terjadwal dari sumber resmi Pemdigi disertai tabel master `opds` (kode OPD, pejabat PIC, kontak resmi) untuk mencegah variasi penulisan nama OPD. |
+| **Fase Lanjutan 4** | **Halaman Status Publik (*Public Status Page*) & Retensi Partisi** | Dasbor status layanan publik *read-only* bagi masyarakat Kabupaten Bekasi serta partisi bulanan/retensi arsip tabel `health_checks` untuk operasi multi-tahun. |

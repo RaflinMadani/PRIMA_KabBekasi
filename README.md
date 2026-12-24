@@ -1,225 +1,210 @@
-# PRIMA — Arsitektur Sistem
+# PRIMA — Pemantauan, Rasionalisasi, Inventaris, & Monitoring Aplikasi Kabupaten Bekasi
 
-**PRIMA** (Pemantauan, Rasionalisasi, Inventaris, & Monitoring Aplikasi) adalah sistem tata kelola
-dan pemantauan kesehatan layanan digital Pemerintah Kabupaten Bekasi (katalog ±102 layanan Pemdigi),
-dikembangkan untuk Diskominfosantik Kabupaten Bekasi.
+[![Go](https://img.shields.io/badge/Go-1.27.5-00ADD8?style=for-the-badge&logo=go&logoColor=white)](https://go.dev/)
+[![Chi](https://img.shields.io/badge/Chi-v5.5.0-00ADD8?style=for-the-badge&logo=go&logoColor=white)](https://go-chi.io/)
+[![PostgreSQL](https://img.shields.io/badge/PostgreSQL-14+-4169E1?style=for-the-badge&logo=postgresql&logoColor=white)](https://www.postgresql.org/)
+[![React](https://img.shields.io/badge/React-19.3-61DAFB?style=for-the-badge&logo=react&logoColor=black)](https://react.dev/)
+[![TypeScript](https://img.shields.io/badge/TypeScript-7.1-3178C6?style=for-the-badge&logo=typescript&logoColor=white)](https://www.typescriptlang.org/)
+[![Vite](https://img.shields.io/badge/Vite-8.4-646CFF?style=for-the-badge&logo=vite&logoColor=white)](https://vite.dev/)
+[![Tailwind CSS](https://img.shields.io/badge/Tailwind_CSS-v4.3-06B6D4?style=for-the-badge&logo=tailwindcss&logoColor=white)](https://tailwindcss.com/)
 
-> Catatan: `database.sql` di commit `9ff2463` adalah dump MySQL prototipe lama (AppPulse) dan **bukan**
-> bagian arsitektur PRIMA. Katalog 102 layanan Pemdigi dan daftar 21 OPD darinya telah diekstrak ke
-> `backend/seed/pemdigi_katalog.csv` (tanpa kolom simulasi) untuk keperluan seeding & uji impor CSV.
+**PRIMA** adalah platform terpadu tata kelola, audit kualitas data, rasionalisasi aplikasi SPBE, dan pemantauan kesehatan layanan digital milik **Pemerintah Kabupaten Bekasi** yang dikembangkan untuk **Dinas Komunikasi, Informatika, Persandian dan Statistik (Diskominfosantik)**. Sistem ini menyatukan inventaris **102 layanan digital Pemdigi lintas 21 Perangkat Daerah (OPD)** ke dalam satu dasbor operasional yang cepat, deterministik, transparan, dan dapat diaudit.
 
-## 1. Progres Tahapan & Empat Pilar
+---
 
-| Tahap / Pilar | Ringkasan | Status |
-|---------------|-----------|--------|
-| Tahap 1 — Pondasi | Skema PostgreSQL (6 tabel inti), REST API `/health`, CORS, layout SPA & API client | Selesai |
-| Tahap 2 — Auth RBAC & Katalog Layanan | Login/Logout/Me JWT `HttpOnly` cookie (`bcrypt`), RBAC 3 role, seeder CLI, CRUD `/services`, Import CSV Pemdigi | Selesai |
-| Tahap 3 — Pilar 1: External Health Check | Worker pool Go terbatas + scheduler opsional, HTTP/TLS & SSL expiry check, deteksi anomali judul/kata terlarang (batas 256 KB), proteksi Anti-SSRF, dashboard KPI nyata & halaman detail layanan | Selesai |
-| Tahap 4 — Pilar 2: Data Hygiene Audit | Engine audit deterministik (URL kosong/tidak valid, duplikat URL/nama ternormalisasi, PIC kosong, deskripsi pendek/kosong, URL mati, metadata mismatch), Data Hygiene Score (0–100) keseluruhan & per OPD, halaman `/hygiene` & KPI Dashboard | Selesai |
-| Tahap 4 — Pilar 3: Penyaring Kemiripan Fungsi | Engine teks murni Go (stopword pemerintahan & Pemkab Bekasi, TF-IDF + Cosine & Jaccard, `shared_keywords`, klasifikasi duplikat/copy-paste/irisan), UPSERT mempertahankan review manusia, halaman `/similarity` | Selesai |
-| Tahap 5 — Pilar 4: Tiket, Eskalasi CSIRT, Audit Trail & Laporan | State machine `open → in_progress → resolved → closed`, eskalasi BEKASIKAB-CSIRT, audit trail append-only (`ticket_logs`), anti-duplikasi tiket aktif (`409 Conflict`), RBAC 3 role, integrasi 1-klik antar pilar, ekspor CSV UTF-8 BOM & Cetak Laporan Eksekutif | Selesai |
-| Tahap 6 — Perbaikan 409 Conflict Tiket, Pembersihan UI & Polish UX | Konsistensi respons `409 Conflict` (`existing_ticket_id` & `existing_ticket_code`) pada pengecekan awal maupun unique violation PostgreSQL `23505`, modal buat tiket dengan auto-scroll ke banner error/conflict & tombol navigasi **"Buka Tiket yang Ada"**, penghapusan jargon teknis/duplikasi identitas/kode mentah `snake_case`, penyederhanaan Ekspor Laporan, standardisasi waktu pengamatan WIB (`Pengamatan : DD Mmm YYYY, HH.mm`), sidebar tetap setinggi layar (`select-none`) dengan logo Diskominfosantik, serta favicon & judul tab `PRIMA KABUPATEN BEKASI` | Selesai |
+## 📌 Deskripsi Proyek
 
-Pengerjaan dilakukan per **vertical slice**, yaitu satu fitur utuh dari migrasi, repository, service,
-handler, sampai UI sebelum lanjut ke fitur berikutnya.
+Pengelolaan lebih dari seratus aplikasi daerah lintas OPD kerap menghadapi empat tantangan operasional utama: gangguan layanan dan sertifikat SSL kedaluwarsa yang terlambat diketahui, data katalog Pemdigi yang tidak seragam atau mengandung entri duplikat, tingginya beban audit manual untuk membandingkan ribuan pasangan aplikasi guna rasionalisasi SPBE, serta tindak lanjut gangguan antar-OPD dan tim keamanan siber tanpa jejak akuntabilitas yang jelas.
 
-## 2. Tech Stack
+PRIMA menyelesaikan masalah tersebut melalui **Manajemen Katalog Terpadu** dan **4 Pilar Fungsional Utama**:
 
-| Lapisan | Pilihan | Alasan |
-|---------|---------|--------|
-| Runtime | Native Windows (PowerShell), tanpa Docker | Batasan lingkungan |
-| Backend | Go + **chi v5** | Router kompatibel penuh `net/http`, tanpa magic, mudah dijelaskan |
-| Auth & Crypto | `golang-jwt/jwt/v5` + `golang.org/x/crypto/bcrypt` | JWT `HS256` di `HttpOnly` cookie & password hash bcrypt |
-| DB driver | **pgx/v5** (`pgxpool`) | Driver native PostgreSQL, parameterized query bawaan, connection pool |
-| Database | PostgreSQL lokal | Migrasi SQL manual di `migrations/` |
-| Frontend | React + Vite + TypeScript + Tailwind CSS v4 | SPA terpisah, komunikasi REST JSON |
+- **Manajemen Katalog Layanan & Kontrol Akses (RBAC):** Inventarisasi terpusat layanan digital Pemdigi dan aplikasi internal lintas 21 OPD, lengkap dengan impor massal CSV, pencarian dan filter multi-kriteria, pengarsipan aman (*soft delete*), serta pemisahan hak akses untuk **Admin Kominfo**, **Tim CSIRT**, dan **Operator OPD**.
+- **Pilar 1 — Pemantauan Kesehatan Layanan (*External Health Check*):** Pengecekan ketersediaan HTTP, waktu respons (latensi), masa aktif sertifikat SSL/TLS, judul halaman, serta deteksi dini anomali konten (indikasi *defacement* maupun sisipan konten judi online) secara manual maupun terjadwal, disertai grafik riwayat latensi dan ringkasan layanan prioritas bermasalah.
+- **Pilar 2 — Audit Kebersihan Data (*Data Hygiene Audit*):** Penilaian otomatis kualitas katalog berdasarkan 7 aturan objektif (URL kosong/tidak valid, duplikat URL, duplikat nama layanan, kontak PIC kosong, deskripsi kosong/terlalu pendek, URL tidak aktif, dan ketidaksesuaian metadata halaman), lengkap dengan **Skor Kebersihan Data (0–100)** keseluruhan dan peringkat per OPD.
+- **Pilar 3 — Penyaring Kemiripan Fungsi & Rasionalisasi SPBE:** Pemindaian otomatis seluruh pasangan layanan aktif untuk mendeteksi duplikat entri, indikasi salin-tempel deskripsi, dan potensi irisan fungsi beserta bukti kata kunci yang beririsan, dilengkapi alur tinjauan manusia (*human-in-the-loop*) untuk mendukung keputusan konsolidasi aplikasi.
+- **Pilar 4 — Manajemen Tiket, Eskalasi BEKASIKAB-CSIRT, & Pelaporan:** Pencatatan tindak lanjut insiden secara manual maupun 1-klik langsung dari temuan Pilar 1–3 dengan alur status terkendali, proteksi anti-duplikasi tiket aktif, jalur eskalasi ke **BEKASIKAB-CSIRT**, riwayat audit yang tidak dapat diubah (*append-only*), ekspor laporan CSV siap buka di Microsoft Excel, serta cetak laporan eksekutif.
 
-## 3. Peta Folder
+---
+
+## 🛠️ Tech Stack
+
+- **Backend:** [Go 1.27.5](https://go.dev/) dengan router [Chi v5](https://go-chi.io/) (`v5.5.0`), driver native [pgx/v5](https://github.com/jackc/pgx) (`v5.13.0` / `pgxpool`), dan [godotenv](https://github.com/joho/godotenv) (`v1.5.1`).
+- **Database:** [PostgreSQL 14+](https://www.postgresql.org/) lokal dengan migrasi SQL transaksional di folder `migrations/`.
+- **Frontend:** [React 19](https://react.dev/) (`19.3.1`), [TypeScript](https://www.typescriptlang.org/) (`7.1.2`), [Vite](https://vite.dev/) (`8.4.5`), [React Router](https://reactrouter.com/) (`8.5.5`), [Tailwind CSS v4](https://tailwindcss.com/) (`4.3.5`), dan ikon [Lucide React](https://lucide.dev/) (`1.96.0`).
+- **Keamanan:** Hash kata sandi [`bcrypt`](https://pkg.go.dev/golang.org/x/crypto/bcrypt), sesi JWT HS256 ([`golang-jwt/jwt/v5`](https://github.com/golang-jwt/jwt)) dalam cookie `HttpOnly` (`SameSite=Lax`), CORS *allowlist* ketat, proteksi Anti-SSRF pada worker pemantauan, kueri SQL terparameterisasi, serta sanitasi ekspor CSV.
+- **Lingkungan Runtime:** Native **Windows (PowerShell)**, berjalan langsung secara lokal tanpa Docker.
+
+---
+
+## 📂 Struktur Direktori Utama
 
 ```text
 PRIMA_KabBekasi/
-├── README.md                       # Dokumen arsitektur & panduan lokal
-├── migrations/
-│   ├── 001_init_schema.sql            # Skema awal 6 tabel inti (dijalankan manual via psql)
-│   ├── 002_health_checks_metadata.sql # Kolom final_url & ssl_issuer pada tabel health_checks
-│   ├── 003_similarity_metadata.sql    # Kolom category, shared_keywords, description_cosine, same_url & status review similarity_pairs
-│   └── 004_tickets_metadata.sql       # Sequence kode tiket, metadata lintas pilar (source, similarity_pair_id, hygiene_issue_type, escalated_at) & indeks anti-duplikasi tiket aktif
-├── backend/
-│   ├── .env.example                   # Template konfigurasi (salin ke .env)
-│   ├── go.mod
+├── README.md                              # Dokumentasi ringkas & panduan instalasi lokal
+├── ARCHITECTURE.md                        # Spesifikasi teknis lengkap, ERD, algoritma, & katalog API
+├── migrations/                            # Skema & migrasi SQL PostgreSQL (berurutan 001–004)
+│   ├── 001_init_schema.sql                # 6 tabel inti, constraint CHECK, index, & trigger append-only
+│   ├── 002_health_checks_metadata.sql     # Penambahan kolom final_url & ssl_issuer pada health_checks
+│   ├── 003_similarity_metadata.sql        # Metadata kategori, kata kunci beririsan, & status tinjauan Pilar 3
+│   └── 004_tickets_metadata.sql           # Sequence kode tiket, relasi lintas pilar, & indeks anti-duplikasi
+├── backend/                               # REST API Server & CLI Seeder (Go)
+│   ├── .env.example                       # Template konfigurasi environment backend
+│   ├── go.mod                             # Definisi modul & dependensi Go
 │   ├── seed/
-│   │   └── pemdigi_katalog.csv        # 102 katalog layanan Pemdigi lintas 21 OPD (untuk seeder/impor)
+│   │   └── pemdigi_katalog.csv            # Dataset 102 layanan digital Pemdigi lintas 21 OPD
 │   ├── cmd/
-│   │   ├── api/main.go                # Entry point server HTTP (graceful shutdown)
-│   │   └── seed/main.go               # CLI seeder akun admin_kominfo awal & impor CSV opsional
+│   │   ├── api/main.go                    # Entry point HTTP server, scheduler opsional, & graceful shutdown
+│   │   └── seed/main.go                   # CLI pembuat akun admin awal & impor katalog CSV
 │   └── internal/
-│       ├── auth/                      # Konstanta role, JWT HS256 manager, & context identity
-│       ├── config/config.go           # Load & validasi .env / environment variable
-│       ├── database/postgres.go       # Pembuatan pgxpool + batas pool & timeout
-│       ├── httpx/response.go          # Helper response JSON standar (sukses / gagal) + kode error
-│       ├── hygiene/                   # Engine audit deterministik Data Hygiene (Pilar 2) + normalisasi URL & skor
-│       ├── middleware/
-│       │   ├── auth.go                # RequireAuth (HttpOnly cookie JWT) & RequireRole
-│       │   ├── cors.go                # CORS allowlist origin eksplisit + AllowCredentials
-│       │   ├── logging.go             # Access log terstruktur (slog)
-│       │   ├── recoverer.go           # Tangkap panic → response JSON 500
-│       │   └── security_headers.go    # Header keamanan dasar
-│       ├── monitor/                   # Anti-SSRF DialContext (net/netip), HTTP/TLS checker, <title> & deteksi anomali
-│       ├── similarity/                # Engine teks murni Go: stopword pemerintahan, TF-IDF + Cosine & Jaccard (Pilar 3)
-│       ├── router/router.go           # Rakit middleware + daftarkan route /api/v1
-│       ├── handler/                   # HTTP layer: health, auth, services, monitoring, hygiene, similarity, tickets, reports
-│       ├── service/                   # Logika bisnis, Import CSV, worker pool monitoring, audit hygiene, kemiripan, manajemen tiket & ekspor CSV UTF-8 BOM
-│       └── repository/                # Akses data PostgreSQL (health, users, services, health_checks, hygiene, similarity, tickets)
-└── frontend/
-    ├── .env.example                   # VITE_API_BASE_URL
-    ├── index.html                     # Judul tab PRIMA KABUPATEN BEKASI & favicon /logo-diskominfo.png
-    ├── public/logo-diskominfo.png     # Aset logo Diskominfosantik Kabupaten Bekasi (favicon & footer sidebar)
-    ├── vite.config.ts
+│       ├── auth/                          # Konstanta RBAC, JWT HS256 manager, & context identity
+│       ├── config/                        # Pemetaan & validasi konfigurasi .env / OS environment
+│       ├── database/                      # Konfigurasi connection pool PostgreSQL (pgxpool)
+│       ├── httpx/                         # Helper envelope response JSON standar & kode error
+│       ├── middleware/                    # Auth, RBAC, CORS allowlist, logging, recoverer, security headers
+│       ├── monitor/                       # Anti-SSRF DialContext, HTTP/TLS checker, & detektor anomali konten
+│       ├── hygiene/                       # Engine audit deterministik Data Hygiene (7 aturan & skor 0–100)
+│       ├── similarity/                    # Engine TF-IDF Cosine + Jaccard murni Go & stopword pemerintahan
+│       ├── router/                        # Registrasi middleware global & seluruh route /api/v1
+│       ├── handler/                       # Lapisan HTTP handler untuk seluruh modul API
+│       ├── service/                       # Logika bisnis, worker pool, state machine tiket, & ekspor CSV
+│       └── repository/                    # Kueri SQL PostgreSQL terparameterisasi & transaksi atomik
+└── frontend/                              # Single Page Application (React + TypeScript + Vite)
+    ├── .env.example                       # Template konfigurasi base URL API frontend
+    ├── index.html                         # Dokumen utama, favicon, & judul PRIMA KABUPATEN BEKASI
+    ├── package.json                       # Script & dependensi npm frontend
+    ├── vite.config.ts                     # Konfigurasi Vite + Tailwind CSS v4 (port tetap 5173)
+    ├── public/                            # Aset statis & logo resmi Diskominfosantik Kabupaten Bekasi
     └── src/
-        ├── main.tsx / App.tsx         # Bootstrap, AuthProvider, ProtectedRoute & definisi route
-        ├── config/env.ts              # Baca & validasi env frontend
-        ├── config/navigation.ts       # Definisi menu sidebar (Dashboard, Katalog Layanan, 4 pilar)
-        ├── lib/api-client.ts          # API client terpusat (JSON & FormData, cookie, ApiError + details, handler 401)
-        ├── lib/format-date.ts         # Helper terpusat format tanggal & waktu pengamatan WIB (DD Mmm YYYY, HH.mm)
-        ├── types/api.ts               # Tipe envelope response standar
-        ├── features/
-        │   ├── auth/                  # AuthContext, ProtectedRoute, login/logout/me API
-        │   ├── health/                # Slice "health": tipe, pemanggil API, hook
-        │   ├── hygiene/               # Slice "hygiene": tipe & pemanggil API Pilar 2
-        │   ├── monitoring/            # Slice "monitoring": API, HealthStatusBadge, LatencyChart
-        │   ├── reports/               # Helper unduhan CSV UTF-8 BOM (services, similarity, tickets)
-        │   ├── services/              # Slice "services": API, ServiceFormModal, ImportCsvModal
-        │   ├── similarity/            # Slice "similarity": tipe, API & SimilarityReviewModal Pilar 3
-        │   └── tickets/               # Slice "tickets": tipe, API, TicketBadges & CreateTicketModal 1-klik lintas pilar
-        ├── components/layout/         # AppLayout, Sidebar, Header (info user, tombol Logout & dukungan print)
-        └── pages/                     # LoginPage, DashboardPage, ServicesPage, ServiceDetailPage, DataHygienePage, SimilarityPage, TicketsPage, TicketDetailPage, NotFoundPage
+        ├── App.tsx                        # Definisi rute aplikasi, AuthProvider, & ProtectedRoute
+        ├── config/                        # Validasi env frontend & konfigurasi menu navigasi sidebar
+        ├── lib/                           # API client terpusat (cookie + ApiError) & formatter waktu WIB
+        ├── types/                         # Tipe TypeScript envelope respons API
+        ├── components/layout/             # Kerangka AppLayout, Sidebar tetap, & Header + dukungan cetak
+        ├── features/                      # Modul terpisah: auth, health, services, monitoring, hygiene, similarity, tickets, reports
+        └── pages/                         # Halaman Login, Dashboard, Katalog, Detail Layanan, Hygiene, Kemiripan, & Tiket
 ```
 
-Aturan lapisan backend: `handler` → `service` → `repository`. Handler tidak menyentuh database,
-repository tidak tahu soal HTTP. Service bergantung pada **interface**, bukan pada struct repository
-konkret, sehingga mudah diuji.
+---
 
-## 4. Standar Response & Endpoint API
+## 🚀 Panduan Instalasi Lokal
 
-Semua endpoint di bawah `/api/v1` wajib memakai envelope berikut (lihat `internal/httpx/response.go`).
+Seluruh perintah di bawah ini dirancang untuk dijalankan langsung pada **Windows PowerShell**.
 
-**Sukses**
-```json
-{ "success": true, "message": "Layanan berjalan normal", "data": { }, "meta": null }
+### 1. Prasyarat
+Pastikan perangkat telah terpasang:
+- **Go** versi `1.27.5` (atau sesuai `backend/go.mod`)
+- **Node.js** versi `20+` beserta **npm**
+- **PostgreSQL** versi `14+` beserta utilitas CLI `psql` yang terdaftar di `PATH`
+- **Git**
+
+### 2. Kloning Repositori
+```powershell
+git clone -b product https://github.com/RaflinMadani/PRIMA_KabBekasi.git
+cd PRIMA_KabBekasi
 ```
-`meta` dipakai untuk info pagination, misalnya `{ "page": 1, "per_page": 20, "total": 102, "total_pages": 6 }`, dan bernilai `null` bila tidak relevan.
 
-**Gagal**
-```json
-{ "success": false, "error": { "code": "DATABASE_UNAVAILABLE", "message": "Database tidak dapat dihubungi" } }
-```
-
-| Kode error | HTTP | Arti |
-|------------|------|------|
-| `BAD_REQUEST` | 400 | Payload / parameter tidak valid |
-| `VALIDATION_ERROR` | 422 | Validasi field gagal |
-| `UNAUTHORIZED` | 401 | Belum login / token tidak valid |
-| `FORBIDDEN` | 403 | Role tidak berhak |
-| `NOT_FOUND` | 404 | Resource / route tidak ada |
-| `CONFLICT` | 409 | Proses bentrok atau duplikasi tiket aktif (menyertakan `error.details.existing_ticket_id` & `existing_ticket_code`) |
-| `METHOD_NOT_ALLOWED` | 405 | Method HTTP salah |
-| `DATABASE_UNAVAILABLE` | 503 | PostgreSQL tidak dapat dihubungi |
-| `INTERNAL_ERROR` | 500 | Kesalahan tak terduga (detail hanya di log server) |
-
-Pesan error internal (stack trace, pesan driver DB) **tidak pernah** dikirim ke klien, hanya ditulis ke log.
-
-### Endpoint Aktif (Tahap 1–6)
-
-| Method & Path | Akses | Fungsi |
-|---------------|-------|--------|
-| `GET /api/v1/health` | Publik | Cek koneksi PostgreSQL & kesiapan 6 tabel inti |
-| `POST /api/v1/auth/login` | Publik | Verifikasi `bcrypt` & set cookie JWT `HttpOnly` (`prima_session`) |
-| `POST /api/v1/auth/logout` | Publik | Hapus cookie sesi |
-| `GET /api/v1/auth/me` | `RequireAuth` | Ambil profil user yang sedang login |
-| `GET /api/v1/services` | `RequireAuth` | Daftar layanan berpaginasi + status/latensi terakhir (`page`, `per_page`, `search`, `category`, `opd`, `lifecycle_status`, `health_status`, `include_archived`) |
-| `GET /api/v1/services/opds` | `RequireAuth` | Daftar unik OPD untuk filter katalog |
-| `GET /api/v1/services/{id}` | `RequireAuth` | Detail satu layanan beserta ringkasan kesehatan terakhir |
-| `POST /api/v1/services` | `admin_kominfo`, `operator_opd` | Tambah layanan (`operator_opd` dibatasi OPD miliknya) |
-| `PUT /api/v1/services/{id}` | `admin_kominfo`, `operator_opd` | Perbarui layanan (`operator_opd` dibatasi OPD miliknya) |
-| `DELETE /api/v1/services/{id}` | `admin_kominfo`, `operator_opd` | Soft delete / arsip ke `lifecycle_status = 'diarsipkan'` |
-| `POST /api/v1/services/import-csv` | `admin_kominfo` | Impor massal CSV (`multipart/form-data`, field `file`), mengizinkan duplikat nama/URL untuk audit Pilar 2 |
-| `POST /api/v1/services/{id}/check` | `admin_kominfo`, `tim_csirt`, `operator_opd` | Jalankan health check manual untuk satu layanan (`operator_opd` dibatasi OPD miliknya) |
-| `GET /api/v1/services/{id}/health-checks` | `RequireAuth` | Riwayat hasil health check terbaru untuk satu layanan (`page`, `per_page` / `limit`) |
-| `POST /api/v1/health-checks/run-all` | `admin_kominfo`, `tim_csirt` | Picu pengecekan paralel seluruh layanan aktif via worker pool (anti-tumpang tindih, HTTP `202` / `409`) |
-| `GET /api/v1/health-checks/status` | `RequireAuth` | Status & progres pengecekan massal yang sedang/terakhir berjalan |
-| `GET /api/v1/dashboard/summary` | `RequireAuth` | Ringkasan KPI nyata (total aktif, UP/Lambat/DOWN/Belum Dicek, SSL kritis <30 hari, anomali konten, ringkasan tiket aktif & eskalasi CSIRT sesuai cakupan OPD, daftar layanan prioritas bermasalah) |
-| `GET /api/v1/hygiene/summary` | `RequireAuth` | Skor kebersihan katalog (0–100), jumlah temuan per jenis isu, dan peringkat kebersihan per OPD (`operator_opd` dibatasi OPD miliknya) |
-| `GET /api/v1/hygiene/issues` | `RequireAuth` | Daftar temuan Data Hygiene terpaginasi dengan filter `issue_type`, `opd_name`, dan `search` (`operator_opd` dibatasi OPD miliknya) |
-| `POST /api/v1/similarity/run` | `admin_kominfo` | Hitung ulang kemiripan TF-IDF + Cosine & Jaccard seluruh layanan aktif (`UPSERT`, mempertahankan status review manusia) |
-| `GET /api/v1/similarity/pairs` | `RequireAuth` | Daftar pasangan layanan mirip terpaginasi terurut skor tertinggi dengan filter `category`, `review_status`, dan `search` |
-| `PATCH /api/v1/similarity/pairs/{id}/review` | `admin_kominfo` | Perbarui status tinjauan manusia (`perlu_ditinjau`, `duplikat_dikonfirmasi`, `irisan_rekomendasi_integrasi`, `beda_fungsi_abaikan`) beserta catatan |
-| `GET /api/v1/tickets` | `RequireAuth` | Daftar tiket terpaginasi + ringkasan status dengan filter `status`, `priority`, `category`, `source`, `escalated_csirt`, `opd_name`, `service_id`, `search` (`operator_opd` dibatasi OPD miliknya) |
-| `GET /api/v1/tickets/assignees` | `admin_kominfo`, `tim_csirt` | Daftar akun aktif yang dapat ditugaskan menangani tiket |
-| `GET /api/v1/tickets/{id}` | `RequireAuth` | Detail satu tiket lengkap beserta kronologi Audit Trail append-only (`ticket_logs`) |
-| `POST /api/v1/tickets` | `RequireAuth` | Buat tiket manual atau 1-klik dari temuan Pilar 1–3; proteksi anti-duplikasi tiket aktif (`409 Conflict` + ID tiket eksisting) & catat `ticket_logs` secara atomik |
-| `PATCH /api/v1/tickets/{id}/status` | `RequireAuth` | Transisi status terkendali (`open → in_progress → resolved → closed`), eskalasi ke `bekasikab_csirt`, perubahan prioritas/assignee (catatan wajib saat eskalasi atau resolve) & audit trail atomik |
-| `POST /api/v1/tickets/{id}/comments` | `RequireAuth` | Tambah catatan tindak lanjut / bukti perbaikan ke `ticket_logs` (append-only) |
-| `GET /api/v1/reports/services.csv` | `RequireAuth` | Ekspor CSV UTF-8 BOM rekap katalog layanan, OPD, status kesehatan terakhir, latensi, dan sisa masa aktif SSL (`operator_opd` dibatasi OPD miliknya) |
-| `GET /api/v1/reports/similarity.csv` | `admin_kominfo`, `tim_csirt` | Ekspor CSV UTF-8 BOM rekap pasangan kemiripan, skor Cosine/Jaccard, kategori, status review manusia, dan catatan |
-| `GET /api/v1/reports/tickets.csv` | `RequireAuth` | Ekspor CSV UTF-8 BOM rekap daftar tiket, layanan terdampak, OPD, status, eskalasi CSIRT, dan waktu pembuatan/penyelesaian (`operator_opd` dibatasi OPD miliknya) |
-
-## 5. Enam Tabel Inti Database
-
-| Tabel | Fungsi | Relasi utama |
-|-------|--------|--------------|
-| `users` | Akun & role (`admin_kominfo`, `tim_csirt`, `operator_opd`), password bcrypt | — |
-| `services` | Katalog layanan digital (Pemdigi + inventaris internal) | `created_by` → `users` |
-| `health_checks` | Riwayat hasil health check eksternal per layanan | `service_id` → `services` |
-| `similarity_pairs` | Pasangan layanan mirip (cosine, jaccard) + status review manusia | `service_a_id`, `service_b_id` → `services`; `reviewed_by` → `users` |
-| `tickets` | Tiket insiden / temuan + eskalasi | `service_id` → `services`; `health_check_id` → `health_checks`; `reporter_id`, `assignee_id` → `users` |
-| `ticket_logs` | Audit trail append-only per tiket | `ticket_id` → `tickets`; `actor_id` → `users` |
-
-Keputusan desain penting:
-- **Kolom `url` & `name` di `services` sengaja TIDAK unik.** Mendeteksi duplikat adalah tugas Pilar 2,
-  sehingga data kotor harus bisa masuk dulu supaya bisa diaudit. Index fungsional `lower(...)` disediakan untuk audit.
-- Nilai enum memakai `CHECK` constraint (bukan `CREATE TYPE ... ENUM`) agar mudah diubah lewat migrasi.
-- `similarity_pairs` memaksa `service_a_id < service_b_id` sehingga satu pasangan hanya tersimpan sekali.
-- `ticket_logs` dilindungi trigger agar tidak bisa di-`UPDATE`/`DELETE`, sedangkan tiket yang sudah punya log tidak bisa dihapus (`ON DELETE RESTRICT`).
-- OPD sementara disimpan sebagai atribut teks (`opd_name`). Normalisasi ke tabel `opds` bisa ditambahkan lewat migrasi lanjutan bila diperlukan.
-
-## 6. Keamanan Dasar
-
-- SQL selalu parameterized (`$1, $2, ...` via pgx), tanpa penggabungan string query.
-- Password di-hash dengan `bcrypt` (`bcrypt.DefaultCost`).
-- Auth memakai JWT `HS256` di **HttpOnly cookie** (`SameSite=Lax`, `Secure` otomatis aktif saat `APP_ENV=production`). Frontend mengirim `credentials: "include"`.
-- Otorisasi berbasis role via middleware `RequireAuth` & `RequireRole` (`admin_kominfo`, `tim_csirt`, `operator_opd`).
-- CORS memakai allowlist origin eksplisit dari `CORS_ALLOWED_ORIGINS` dengan `Access-Control-Allow-Credentials: true`. Wildcard `*` ditolak saat startup.
-- Worker HTTP (Pilar 1) memblokir IP privat, loopback, link-local/cloud metadata, multicast, unspecified, serta IPv4-mapped IPv6 via `net/netip` sebelum `DialContext` dan pada setiap hop HTTP redirect (maks. 5 redirect, hanya `http`/`https`). Pembacaan body dibatasi maksimal 256 KB.
-- Scheduler monitoring otomatis nonaktif secara default di dev (`MONITOR_ENABLED=false`) dan dapat diaktifkan lewat `.env` (`MONITOR_INTERVAL_MINUTES=30`, `MONITOR_WORKERS=8`, `MONITOR_TIMEOUT_SECONDS=15`, `MONITOR_SLOW_MS=3000`).
-- HTTP server memakai timeout (`ReadHeaderTimeout`, `ReadTimeout`, `WriteTimeout`, `IdleTimeout`).
-- Audit trail `ticket_logs` dilindungi trigger PostgreSQL `trg_ticket_logs_append_only` (menolak `UPDATE`/`DELETE`) dan constraint `ON DELETE RESTRICT`. Duplikasi tiket aktif pada `(service_id, category)` dijaga di aplikasi sekaligus partial unique index `uq_tickets_active_service_category`.
-- Ekspor CSV memakai `encoding/csv` murni Go dengan prefix UTF-8 BOM (`\xEF\xBB\xBF`) untuk Microsoft Excel Windows serta sanitasi teks terhadap CSV formula injection.
-
-## 7. Menjalankan Secara Lokal (Windows / PowerShell)
+### 3. Persiapan Database PostgreSQL & Migrasi Skema
+Buat role dan database `prima_db`, lalu jalankan seluruh file migrasi SQL secara berurutan dari `001` hingga `004`:
 
 ```powershell
-# 1. Database (sekali saja) — jalankan sebagai superuser postgres
 psql -U postgres -c "CREATE ROLE prima LOGIN PASSWORD 'ganti_password_ini';"
 psql -U postgres -c "CREATE DATABASE prima_db OWNER prima;"
+
 psql -U prima -d prima_db -f migrations/001_init_schema.sql
 psql -U prima -d prima_db -f migrations/002_health_checks_metadata.sql
 psql -U prima -d prima_db -f migrations/003_similarity_metadata.sql
 psql -U prima -d prima_db -f migrations/004_tickets_metadata.sql
-
-# 2. Backend — konfigurasi, test, seed awal, lalu jalankan API
-cd backend
-Copy-Item .env.example .env                     # sesuaikan DATABASE_URL & JWT_SECRET (>= 32 karakter)
-go test ./...                                   # jalankan unit test backend
-go run ./cmd/seed -csv seed/pemdigi_katalog.csv # buat akun admin_kominfo awal + impor 102 layanan Pemdigi
-go run ./cmd/api                                # http://localhost:8080/api/v1/health
-
-# 3. Frontend (terminal lain)
-cd frontend
-Copy-Item .env.example .env
-npm install
-npm run dev                                     # http://localhost:5173
 ```
 
-Akun awal hasil seeder (jika `SEED_ADMIN_USERNAME`/`SEED_ADMIN_PASSWORD` tidak diset di `.env`):
-- **Username**: `admin`
-- **Password**: `AdminPRIMA2026!` *(segera ubah untuk lingkungan produksi)*
+### 4. Konfigurasi File `.env` Backend & Frontend
+Salin template `.env.example` pada masing-masing direktori:
+
+```powershell
+Copy-Item backend\.env.example backend\.env
+Copy-Item frontend\.env.example frontend\.env
+```
+
+Buka `backend\.env` dan sesuaikan minimal variabel wajib berikut (`JWT_SECRET` wajib minimal **32 karakter**):
+
+```env
+APP_ENV=development
+HTTP_ADDR=:8080
+DATABASE_URL=postgres://prima:ganti_password_ini@localhost:5432/prima_db?sslmode=disable
+CORS_ALLOWED_ORIGINS=http://localhost:5173
+JWT_SECRET=ganti_dengan_secret_acak_minimal_32_karakter
+JWT_TTL_HOURS=24
+MONITOR_ENABLED=false
+```
+
+Pastikan isi `frontend\.env` mengarah ke alamat REST API backend lokal:
+
+```env
+VITE_API_BASE_URL=http://localhost:8080/api/v1
+```
+
+### 5. Seeding Akun Awal & Katalog 102 Layanan Pemdigi
+Jalankan CLI seeder dari direktori `backend` untuk membuat akun awal `admin_kominfo` sekaligus mengimpor dataset 102 layanan Pemdigi lintas 21 OPD:
+
+```powershell
+cd backend
+go run ./cmd/seed -csv seed/pemdigi_katalog.csv
+```
+
+> Bila hanya ingin membuat akun admin tanpa mengimpor CSV, jalankan `go run ./cmd/seed`.
+
+### 6. Menjalankan Backend & Frontend
+Buka **dua jendela PowerShell terpisah**:
+
+**Terminal 1 — Backend API (Go):**
+```powershell
+cd backend
+go run ./cmd/api
+```
+- Endpoint pemeriksaan kesehatan API: `http://localhost:8080/api/v1/health`
+
+**Terminal 2 — Frontend SPA (Vite):**
+```powershell
+cd frontend
+npm install
+npm run dev
+```
+- Alamat aplikasi web PRIMA: `http://localhost:5173`
+
+### 7. Menjalankan Pengujian & Validasi Build
+Jalankan seluruh unit test backend dan verifikasi kompilasi TypeScript + bundle produksi frontend:
+
+```powershell
+# Pengujian backend (unit test seluruh modul inti)
+cd backend
+go test ./...
+
+# Verifikasi typecheck & production build frontend
+cd ..\frontend
+npm run build
+```
+
+---
+
+## 🔐 Kredensial Dasbor (Demo / Development Mode)
+
+CLI `go run ./cmd/seed` secara default membuat satu akun administrator awal menggunakan nilai dari `SEED_ADMIN_USERNAME`, `SEED_ADMIN_PASSWORD`, dan `SEED_ADMIN_FULL_NAME` di `backend/.env` (atau nilai bawaan berikut bila variabel tersebut tidak diisi):
+
+| Username | Password Default | Peran (Role) | Unit / OPD |
+|----------|------------------|--------------|------------|
+| `admin` | `AdminPRIMA2026!` | `admin_kominfo` | Diskominfosantik Kabupaten Bekasi |
+
+> **Peringatan Keamanan:** Kredensial di atas beserta contoh `JWT_SECRET` hanya diperuntukkan bagi pengembangan dan demonstrasi lokal. Segera ganti `JWT_SECRET`, kata sandi database PostgreSQL, dan kata sandi akun `admin` serta atur `APP_ENV=production` sebelum digunakan pada lingkungan produksi.
+
+---
+
+## 📚 Dokumentasi Teknis Lengkap
+
+Untuk pembahasan teknis yang menyeluruh—mencakup arsitektur tingkat tinggi, *Architecture Decision Records* (ADR), skema ERD dan detail seluruh tabel PostgreSQL, bedah matematis & alur kerja keempat pilar (Anti-SSRF, Data Hygiene, TF-IDF Cosine/Jaccard, *state machine* tiket & CSIRT), matriks RBAC, katalog lengkap 30 endpoint REST `/api/v1`, serta strategi pengujian—silakan merujuk langsung ke:
+
+👉 **[ARCHITECTURE.md](./ARCHITECTURE.md)**
+
+---
+
+## 📄 Lisensi
+
+Dikembangkan secara khusus untuk mendukung inisiatif tata kelola layanan digital, audit inventaris aplikasi, keamanan layanan web, dan rasionalisasi **Sistem Pemerintahan Berbasis Elektronik (SPBE)** di lingkungan **Dinas Komunikasi, Informatika, Persandian dan Statistik (Diskominfosantik) Pemerintah Kabupaten Bekasi**.
