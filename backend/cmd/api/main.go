@@ -15,13 +15,14 @@ import (
 	"github.com/RaflinMadani/PRIMA_KabBekasi/backend/internal/config"
 	"github.com/RaflinMadani/PRIMA_KabBekasi/backend/internal/database"
 	"github.com/RaflinMadani/PRIMA_KabBekasi/backend/internal/handler"
+	"github.com/RaflinMadani/PRIMA_KabBekasi/backend/internal/monitor"
 	"github.com/RaflinMadani/PRIMA_KabBekasi/backend/internal/repository"
 	"github.com/RaflinMadani/PRIMA_KabBekasi/backend/internal/router"
 	"github.com/RaflinMadani/PRIMA_KabBekasi/backend/internal/service"
 )
 
 // appVersion adalah versi API. Dapat ditimpa saat build: -ldflags "-X main.appVersion=1.2.3".
-var appVersion = "0.2.0"
+var appVersion = "0.3.0"
 
 func main() {
 	if err := run(); err != nil {
@@ -68,11 +69,24 @@ func run() error {
 	serviceRepo := repository.NewServiceRepository(pool)
 	serviceSvc := service.NewServiceCatalogService(serviceRepo)
 
+	healthCheckRepo := repository.NewHealthCheckRepository(pool)
+	urlChecker := monitor.NewChecker(monitor.CheckerConfig{
+		Timeout:         cfg.MonitorTimeout,
+		SlowThresholdMs: cfg.MonitorSlowMs,
+	})
+	monitoringSvc := service.NewMonitoringService(healthCheckRepo, serviceRepo, urlChecker, cfg.MonitorWorkers, logger)
+	if cfg.MonitorEnabled {
+		monitoringSvc.StartScheduler(ctx, cfg.MonitorInterval)
+	} else {
+		logger.Info("scheduler monitoring otomatis nonaktif (MONITOR_ENABLED=false)")
+	}
+
 	handlers := router.Handlers{
-		Health:   handler.NewHealthHandler(healthSvc, logger),
-		Auth:     handler.NewAuthHandler(authSvc, logger, cfg.IsProduction()),
-		Services: handler.NewServiceHandler(serviceSvc, logger),
-		Tokens:   tokenManager,
+		Health:     handler.NewHealthHandler(healthSvc, logger),
+		Auth:       handler.NewAuthHandler(authSvc, logger, cfg.IsProduction()),
+		Services:   handler.NewServiceHandler(serviceSvc, logger),
+		Monitoring: handler.NewMonitoringHandler(monitoringSvc, ctx, logger),
+		Tokens:     tokenManager,
 	}
 
 	srv := &http.Server{
@@ -80,7 +94,7 @@ func run() error {
 		Handler:           router.New(logger, cfg.CORSAllowedOrigins, handlers),
 		ReadHeaderTimeout: 5 * time.Second,
 		ReadTimeout:       15 * time.Second,
-		WriteTimeout:      30 * time.Second,
+		WriteTimeout:      60 * time.Second,
 		IdleTimeout:       60 * time.Second,
 		MaxHeaderBytes:    1 << 20,
 	}
@@ -106,6 +120,7 @@ func run() error {
 	if err := srv.Shutdown(shutdownCtx); err != nil {
 		return err
 	}
+	monitoringSvc.WaitActiveBatch()
 	logger.Info("server berhenti dengan bersih")
 	return nil
 }

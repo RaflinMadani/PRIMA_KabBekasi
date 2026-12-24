@@ -1,25 +1,28 @@
-# PRIMA Kabupaten Bekasi (Tahap 2: Autentikasi RBAC & Katalog Layanan)
+# PRIMA Kabupaten Bekasi (Tahap 3: Pilar 1 - External Health Check & Dashboard)
 
 **PRIMA** (*Pemantauan, Rasionalisasi, Inventaris, & Monitoring Aplikasi*) adalah platform tata kelola dan pemantauan layanan digital **Pemerintah Kabupaten Bekasi** untuk **Diskominfosantik**.
 
-Branch `Tahap_2` melengkapi pondasi Tahap 1 dengan sistem autentikasi sesi aman, kontrol akses berbasis peran (RBAC), CLI seeder, serta manajemen katalog layanan digital Pemdigi.
+Branch `Tahap_3` menambahkan **Pilar 1 (External Health Check)**, proteksi Anti-SSRF berlapis, ekstraksi sertifikat SSL/TLS, deteksi anomali konten, serta Dashboard KPI pemantauan nyata.
 
-## Cakupan Fitur hingga Tahap 2
-- **Pondasi Tahap 1:** Skema 6 tabel inti PostgreSQL (`migrations/001_init_schema.sql`), REST API Go + `chi v5`, `pgx/v5`, CORS *allowlist*, dan layout SPA React + Tailwind CSS v4.
-- **Autentikasi & RBAC 3 Peran:** Login/logout/me berbasis JWT HS256 dalam cookie `HttpOnly` (`prima_session`) dengan hash kata sandi `bcrypt` untuk peran `admin_kominfo`, `tim_csirt`, dan `operator_opd`.
-- **Manajemen Katalog Layanan (`/api/v1/services`):** CRUD katalog layanan lintas OPD, pencarian & filter multi-kriteria, pengarsipan aman (*soft delete*), daftar unik OPD, serta pembatasan akses OPD bagi `operator_opd`.
-- **CLI Seeder & Impor Massal CSV (`cmd/seed` & `POST /api/v1/services/import-csv`):** Pembuatan akun `admin_kominfo` awal dan impor dataset katalog Pemdigi (`backend/seed/pemdigi_katalog.csv`) dengan dukungan alias kolom Bahasa Indonesia/Inggris.
+## Cakupan Fitur hingga Tahap 3
+- **Pondasi & Katalog (Tahap 1-2):** PostgreSQL 6 tabel inti, JWT `HttpOnly` RBAC 3 peran, CRUD katalog layanan, CLI seeder, dan impor CSV Pemdigi.
+- **Migrasi `002_health_checks_metadata.sql`:** Penambahan kolom `final_url` dan `ssl_issuer` pada tabel `health_checks`.
+- **Pilar 1 (External Health Check):**
+  - *Worker pool* Go terbatas (`MONITOR_WORKERS`) dengan proteksi anti-tumpang tindih (`409 Conflict`) dan scheduler berkala opsional (`MONITOR_ENABLED`).
+  - Pemeriksaan HTTP status, latensi respons, masa aktif sertifikat TLS/SSL (`ssl_days_remaining`), ekstraksi `<title>`, dan deteksi anomali konten (`judol`/`defacement`, batas baca body 256 KB).
+  - Proteksi Anti-SSRF berlapis via `net/netip` (memblokir loopback, IP privat, link-local/metadata, multicast, IPv4-mapped IPv6, serta batas maksimal 5 hop redirect).
+- **Dashboard & Detail Layanan:** Ringkasan KPI monitoring nyata (`GET /api/v1/dashboard/summary`), daftar layanan prioritas bermasalah, pengecekan manual 1 layanan (`POST /api/v1/services/{id}/check`), serta halaman detail layanan dengan grafik riwayat latensi SVG.
 
 ## Menjalankan Secara Lokal (Windows PowerShell)
 ```powershell
-# 1. Database & migrasi
-psql -U postgres -c "CREATE ROLE prima LOGIN PASSWORD 'ganti_password_ini';"
-psql -U postgres -c "CREATE DATABASE prima_db OWNER prima;"
+# 1. Database & migrasi 001-002
 psql -U prima -d prima_db -f migrations/001_init_schema.sql
+psql -U prima -d prima_db -f migrations/002_health_checks_metadata.sql
 
-# 2. Backend: konfigurasi, seed admin + katalog, jalankan API
+# 2. Backend: seed & jalankan API
 cd backend
 Copy-Item .env.example .env
+go test ./...
 go run ./cmd/seed -csv seed/pemdigi_katalog.csv
 go run ./cmd/api
 

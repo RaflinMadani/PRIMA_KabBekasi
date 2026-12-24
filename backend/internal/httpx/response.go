@@ -17,6 +17,7 @@ const (
 	CodeUnauthorized        = "UNAUTHORIZED"
 	CodeForbidden           = "FORBIDDEN"
 	CodeNotFound            = "NOT_FOUND"
+	CodeConflict            = "CONFLICT"
 	CodeMethodNotAllowed    = "METHOD_NOT_ALLOWED"
 	CodeDatabaseUnavailable = "DATABASE_UNAVAILABLE"
 	CodeInternal            = "INTERNAL_ERROR"

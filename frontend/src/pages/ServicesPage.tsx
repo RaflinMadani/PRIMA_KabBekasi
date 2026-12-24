@@ -3,14 +3,18 @@ import {
   ChevronLeft,
   ChevronRight,
   ExternalLink,
+  Eye,
   Loader2,
   Pencil,
   Plus,
   Search,
+  ShieldAlert,
   Upload,
 } from 'lucide-react';
 import { useCallback, useEffect, useState } from 'react';
+import { Link } from 'react-router';
 import { useAuth } from '../features/auth/AuthContext';
+import HealthStatusBadge from '../features/monitoring/HealthStatusBadge';
 import {
   archiveService,
   createService,
@@ -53,6 +57,7 @@ export default function ServicesPage() {
   const [category, setCategory] = useState('');
   const [opd, setOpd] = useState('');
   const [lifecycleStatus, setLifecycleStatus] = useState('');
+  const [healthStatus, setHealthStatus] = useState('');
   const [includeArchived, setIncludeArchived] = useState(false);
   const [page, setPage] = useState(1);
 
@@ -97,6 +102,7 @@ export default function ServicesPage() {
             category,
             opd,
             lifecycle_status: lifecycleStatus,
+            health_status: healthStatus,
             include_archived: includeArchived,
           },
           signal,
@@ -110,7 +116,7 @@ export default function ServicesPage() {
         if (!signal?.aborted) setLoading(false);
       }
     },
-    [page, search, category, opd, lifecycleStatus, includeArchived],
+    [page, search, category, opd, lifecycleStatus, healthStatus, includeArchived],
   );
 
   useEffect(() => {
@@ -236,7 +242,7 @@ export default function ServicesPage() {
             />
           </div>
 
-          <div className="md:col-span-3">
+          <div className="md:col-span-2">
             <select
               aria-label="Filter OPD"
               value={opd}
@@ -271,7 +277,27 @@ export default function ServicesPage() {
             </select>
           </div>
 
-          <div className="md:col-span-3 flex items-center gap-2">
+          <div className="md:col-span-2">
+            <select
+              aria-label="Filter Kesehatan"
+              value={healthStatus}
+              onChange={(e) => {
+                setHealthStatus(e.target.value);
+                setPage(1);
+              }}
+              className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm outline-none focus:border-sky-500 focus:ring-2 focus:ring-sky-200"
+            >
+              <option value="">Semua Kesehatan</option>
+              <option value="up">UP</option>
+              <option value="degraded">Lambat</option>
+              <option value="down">DOWN</option>
+              <option value="anomaly">Anomali</option>
+              <option value="error">Error</option>
+              <option value="unchecked">Belum Dicek</option>
+            </select>
+          </div>
+
+          <div className="md:col-span-2 flex items-center gap-2">
             <select
               aria-label="Filter Status"
               value={lifecycleStatus}
@@ -314,6 +340,7 @@ export default function ServicesPage() {
               <tr>
                 <th className="px-4 py-3">Layanan</th>
                 <th className="px-4 py-3">OPD</th>
+                <th className="px-4 py-3">Kesehatan</th>
                 <th className="px-4 py-3">Kategori</th>
                 <th className="px-4 py-3">Kepemilikan</th>
                 <th className="px-4 py-3">Status</th>
@@ -324,7 +351,7 @@ export default function ServicesPage() {
             <tbody className="divide-y divide-slate-100">
               {loading ? (
                 <tr>
-                  <td colSpan={7} className="px-4 py-12 text-center text-slate-500">
+                  <td colSpan={8} className="px-4 py-12 text-center text-slate-500">
                     <span className="inline-flex items-center gap-2">
                       <Loader2 className="h-4 w-4 animate-spin text-sky-600" aria-hidden="true" />
                       Memuat data katalog...
@@ -333,7 +360,7 @@ export default function ServicesPage() {
                 </tr>
               ) : items.length === 0 ? (
                 <tr>
-                  <td colSpan={7} className="px-4 py-12 text-center text-slate-500">
+                  <td colSpan={8} className="px-4 py-12 text-center text-slate-500">
                     Belum ada layanan yang cocok dengan filter saat ini.
                   </td>
                 </tr>
@@ -342,7 +369,12 @@ export default function ServicesPage() {
                   <tr key={item.id} className="hover:bg-slate-50/80">
                     <td className="max-w-xs px-4 py-3">
                       <p className="font-medium text-slate-900">
-                        {item.name}
+                        <Link
+                          to={`/services/${item.id}`}
+                          className="hover:text-sky-700 hover:underline"
+                        >
+                          {item.name}
+                        </Link>
                         {item.acronym && (
                           <span className="ml-1.5 rounded bg-slate-100 px-1.5 py-0.5 text-[11px] font-normal text-slate-600">
                             {item.acronym}
@@ -364,6 +396,20 @@ export default function ServicesPage() {
                       )}
                     </td>
                     <td className="px-4 py-3 text-slate-700">{item.opd_name}</td>
+                    <td className="whitespace-nowrap px-4 py-3">
+                      <div className="flex flex-col gap-1">
+                        <HealthStatusBadge
+                          status={item.last_health_status}
+                          latencyMs={item.last_latency_ms}
+                        />
+                        {item.last_ssl_days_remaining !== null && item.last_ssl_days_remaining < 30 && (
+                          <span className="inline-flex items-center gap-1 text-[11px] font-medium text-orange-700">
+                            <ShieldAlert className="h-3 w-3" aria-hidden="true" />
+                            SSL {item.last_ssl_days_remaining < 0 ? 'kedaluwarsa' : `${item.last_ssl_days_remaining} hari`}
+                          </span>
+                        )}
+                      </div>
+                    </td>
                     <td className="whitespace-nowrap px-4 py-3 text-slate-600">
                       {CATEGORY_LABELS[item.category]}
                     </td>
@@ -388,41 +434,49 @@ export default function ServicesPage() {
                       )}
                     </td>
                     <td className="whitespace-nowrap px-4 py-3 text-right">
-                      {canMutate(item) ? (
-                        <div className="inline-flex items-center gap-1">
-                          <button
-                            type="button"
-                            onClick={() => {
-                              setFormMode('edit');
-                              setEditing(item);
-                              setFormOpen(true);
-                            }}
-                            title="Edit layanan"
-                            className="rounded-md p-1.5 text-slate-500 hover:bg-sky-50 hover:text-sky-700"
-                          >
-                            <Pencil className="h-4 w-4" aria-hidden="true" />
-                            <span className="sr-only">Edit</span>
-                          </button>
-                          {item.lifecycle_status !== 'diarsipkan' && (
+                      <div className="inline-flex items-center gap-1">
+                        <Link
+                          to={`/services/${item.id}`}
+                          title="Detail & riwayat monitoring"
+                          className="rounded-md p-1.5 text-slate-500 hover:bg-sky-50 hover:text-sky-700"
+                        >
+                          <Eye className="h-4 w-4" aria-hidden="true" />
+                          <span className="sr-only">Detail</span>
+                        </Link>
+                        {canMutate(item) && (
+                          <>
                             <button
                               type="button"
-                              disabled={archivingId === item.id}
-                              onClick={() => void handleArchive(item)}
-                              title="Arsipkan layanan"
-                              className="rounded-md p-1.5 text-slate-500 hover:bg-red-50 hover:text-red-700 disabled:opacity-50"
+                              onClick={() => {
+                                setFormMode('edit');
+                                setEditing(item);
+                                setFormOpen(true);
+                              }}
+                              title="Edit layanan"
+                              className="rounded-md p-1.5 text-slate-500 hover:bg-sky-50 hover:text-sky-700"
                             >
-                              {archivingId === item.id ? (
-                                <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
-                              ) : (
-                                <Archive className="h-4 w-4" aria-hidden="true" />
-                              )}
-                              <span className="sr-only">Arsipkan</span>
+                              <Pencil className="h-4 w-4" aria-hidden="true" />
+                              <span className="sr-only">Edit</span>
                             </button>
-                          )}
-                        </div>
-                      ) : (
-                        <span className="text-xs text-slate-400">—</span>
-                      )}
+                            {item.lifecycle_status !== 'diarsipkan' && (
+                              <button
+                                type="button"
+                                disabled={archivingId === item.id}
+                                onClick={() => void handleArchive(item)}
+                                title="Arsipkan layanan"
+                                className="rounded-md p-1.5 text-slate-500 hover:bg-red-50 hover:text-red-700 disabled:opacity-50"
+                              >
+                                {archivingId === item.id ? (
+                                  <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
+                                ) : (
+                                  <Archive className="h-4 w-4" aria-hidden="true" />
+                                )}
+                                <span className="sr-only">Arsipkan</span>
+                              </button>
+                            )}
+                          </>
+                        )}
+                      </div>
                     </td>
                   </tr>
                 ))

@@ -15,6 +15,7 @@ function toQueryString(query: ServiceListQuery): string {
   if (query.category) params.set('category', query.category);
   if (query.opd) params.set('opd', query.opd);
   if (query.lifecycle_status) params.set('lifecycle_status', query.lifecycle_status);
+  if (query.health_status) params.set('health_status', query.health_status);
   if (query.include_archived) params.set('include_archived', 'true');
   const s = params.toString();
   return s ? `?${s}` : '';
@@ -26,6 +27,10 @@ export function fetchServices(query: ServiceListQuery, signal?: AbortSignal) {
 
 export function fetchServiceOPDs(signal?: AbortSignal) {
   return apiClient.get<string[]>('/services/opds', { signal });
+}
+
+export function fetchServiceById(id: number, signal?: AbortSignal) {
+  return apiClient.get<ServiceItem>(`/services/${id}`, { signal });
 }
 
 export function createService(payload: ServicePayload) {

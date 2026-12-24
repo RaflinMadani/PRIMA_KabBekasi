@@ -7,6 +7,7 @@ import DashboardPage from './pages/DashboardPage';
 import LoginPage from './pages/LoginPage';
 import ModulePlaceholderPage from './pages/ModulePlaceholderPage';
 import NotFoundPage from './pages/NotFoundPage';
+import ServiceDetailPage from './pages/ServiceDetailPage';
 import ServicesPage from './pages/ServicesPage';
 
 export default function App() {
@@ -18,9 +19,13 @@ export default function App() {
           <Route element={<AppLayout />}>
             <Route index element={<DashboardPage />} />
             <Route path="/services" element={<ServicesPage />} />
-            {pillarNavItems.map((item) => (
-              <Route key={item.path} path={item.path} element={<ModulePlaceholderPage item={item} />} />
-            ))}
+            <Route path="/services/:id" element={<ServiceDetailPage />} />
+            <Route path="/monitoring" element={<DashboardPage />} />
+            {pillarNavItems
+              .filter((item) => item.path !== '/monitoring')
+              .map((item) => (
+                <Route key={item.path} path={item.path} element={<ModulePlaceholderPage item={item} />} />
+              ))}
             <Route path="*" element={<NotFoundPage />} />
           </Route>
         </Route>
