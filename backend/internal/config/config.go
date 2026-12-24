@@ -21,6 +21,12 @@ type Config struct {
 	CORSAllowedOrigins []string
 	JWTSecret          string
 	JWTTTL             time.Duration
+
+	MonitorEnabled  bool
+	MonitorInterval time.Duration
+	MonitorWorkers  int
+	MonitorTimeout  time.Duration
+	MonitorSlowMs   int
 }
 
 // IsProduction mengembalikan true bila aplikasi berjalan di mode production.
@@ -38,12 +44,42 @@ func Load() (Config, error) {
 		return Config{}, errors.New("JWT_TTL_HOURS harus berupa angka bulat antara 1 sampai 168")
 	}
 
+	monitorEnabled, err := parseBoolEnv("MONITOR_ENABLED", false)
+	if err != nil {
+		return Config{}, err
+	}
+
+	monitorIntervalMin, err := parseIntRangeEnv("MONITOR_INTERVAL_MINUTES", 30, 1, 1440)
+	if err != nil {
+		return Config{}, err
+	}
+
+	monitorWorkers, err := parseIntRangeEnv("MONITOR_WORKERS", 8, 1, 32)
+	if err != nil {
+		return Config{}, err
+	}
+
+	monitorTimeoutSec, err := parseIntRangeEnv("MONITOR_TIMEOUT_SECONDS", 15, 3, 60)
+	if err != nil {
+		return Config{}, err
+	}
+
+	monitorSlowMs, err := parseIntRangeEnv("MONITOR_SLOW_MS", 3000, 100, 60000)
+	if err != nil {
+		return Config{}, err
+	}
+
 	cfg := Config{
-		AppEnv:      getEnv("APP_ENV", "development"),
-		HTTPAddr:    getEnv("HTTP_ADDR", ":8080"),
-		DatabaseURL: strings.TrimSpace(os.Getenv("DATABASE_URL")),
-		JWTSecret:   strings.TrimSpace(os.Getenv("JWT_SECRET")),
-		JWTTTL:      time.Duration(ttlHours) * time.Hour,
+		AppEnv:          getEnv("APP_ENV", "development"),
+		HTTPAddr:        getEnv("HTTP_ADDR", ":8080"),
+		DatabaseURL:     strings.TrimSpace(os.Getenv("DATABASE_URL")),
+		JWTSecret:       strings.TrimSpace(os.Getenv("JWT_SECRET")),
+		JWTTTL:          time.Duration(ttlHours) * time.Hour,
+		MonitorEnabled:  monitorEnabled,
+		MonitorInterval: time.Duration(monitorIntervalMin) * time.Minute,
+		MonitorWorkers:  monitorWorkers,
+		MonitorTimeout:  time.Duration(monitorTimeoutSec) * time.Second,
+		MonitorSlowMs:   monitorSlowMs,
 	}
 
 	origins, err := parseOrigins(os.Getenv("CORS_ALLOWED_ORIGINS"))
@@ -99,4 +135,28 @@ func getEnv(key, fallback string) string {
 		return v
 	}
 	return fallback
+}
+
+func parseBoolEnv(key string, fallback bool) (bool, error) {
+	raw := strings.TrimSpace(os.Getenv(key))
+	if raw == "" {
+		return fallback, nil
+	}
+	v, err := strconv.ParseBool(raw)
+	if err != nil {
+		return false, fmt.Errorf("%s harus berupa boolean (true/false), didapat %q", key, raw)
+	}
+	return v, nil
+}
+
+func parseIntRangeEnv(key string, fallback, minVal, maxVal int) (int, error) {
+	raw := strings.TrimSpace(os.Getenv(key))
+	if raw == "" {
+		return fallback, nil
+	}
+	v, err := strconv.Atoi(raw)
+	if err != nil || v < minVal || v > maxVal {
+		return 0, fmt.Errorf("%s harus berupa angka bulat antara %d sampai %d", key, minVal, maxVal)
+	}
+	return v, nil
 }

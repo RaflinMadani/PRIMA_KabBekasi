@@ -30,12 +30,16 @@ type ServiceRecord struct {
 	PICContact        *string    `json:"pic_contact"`
 	ReleaseYear       *int       `json:"release_year"`
 	CatalogSource     string     `json:"catalog_source"`
-	MonitoringEnabled bool       `json:"monitoring_enabled"`
-	LastHealthStatus  *string    `json:"last_health_status"`
-	LastCheckedAt     *time.Time `json:"last_checked_at"`
-	CreatedBy         *int64     `json:"created_by"`
-	CreatedAt         time.Time  `json:"created_at"`
-	UpdatedAt         time.Time  `json:"updated_at"`
+	MonitoringEnabled    bool       `json:"monitoring_enabled"`
+	LastHealthStatus     *string    `json:"last_health_status"`
+	LastCheckedAt        *time.Time `json:"last_checked_at"`
+	LastLatencyMs        *int       `json:"last_latency_ms"`
+	LastHTTPStatus       *int       `json:"last_http_status"`
+	LastSSLDaysRemaining *int       `json:"last_ssl_days_remaining"`
+	LastAnomalyCount     int        `json:"last_anomaly_count"`
+	CreatedBy            *int64     `json:"created_by"`
+	CreatedAt            time.Time  `json:"created_at"`
+	UpdatedAt            time.Time  `json:"updated_at"`
 }
 
 // ServiceFilter menyimpan parameter filter, pencarian, dan pagination untuk daftar layanan.
@@ -44,6 +48,7 @@ type ServiceFilter struct {
 	Category        string
 	OPDName         string
 	LifecycleStatus string
+	HealthStatus    string
 	IncludeArchived bool
 	Page            int
 	PerPage         int
@@ -84,6 +89,26 @@ const serviceColumns = `
 	catalog_source, monitoring_enabled, last_health_status, last_checked_at,
 	created_by, created_at, updated_at`
 
+const serviceColumnsAliased = `
+	s.id, s.name, s.acronym, s.url, s.description, s.opd_name, s.category, s.ownership,
+	s.access_scope, s.lifecycle_status, s.pic_name, s.pic_contact, s.release_year,
+	s.catalog_source, s.monitoring_enabled, s.last_health_status, s.last_checked_at,
+	s.created_by, s.created_at, s.updated_at,
+	lhc.latency_ms, lhc.http_status_code, lhc.ssl_days_remaining, COALESCE(lhc.anomaly_count, 0)`
+
+const latestHealthJoin = `
+	LEFT JOIN LATERAL (
+		SELECT
+			hc.latency_ms,
+			hc.http_status_code,
+			hc.ssl_days_remaining,
+			COALESCE(cardinality(hc.anomaly_flags), 0)::INT AS anomaly_count
+		FROM health_checks hc
+		WHERE hc.service_id = s.id
+		ORDER BY hc.checked_at DESC, hc.id DESC
+		LIMIT 1
+	) lhc ON TRUE`
+
 func scanService(row pgx.Row) (ServiceRecord, error) {
 	var s ServiceRecord
 	err := row.Scan(
@@ -96,32 +121,53 @@ func scanService(row pgx.Row) (ServiceRecord, error) {
 	return s, err
 }
 
+func scanServiceWithHealth(row pgx.Row) (ServiceRecord, error) {
+	var s ServiceRecord
+	err := row.Scan(
+		&s.ID, &s.Name, &s.Acronym, &s.URL, &s.Description, &s.OPDName,
+		&s.Category, &s.Ownership, &s.AccessScope, &s.LifecycleStatus,
+		&s.PICName, &s.PICContact, &s.ReleaseYear, &s.CatalogSource,
+		&s.MonitoringEnabled, &s.LastHealthStatus, &s.LastCheckedAt,
+		&s.CreatedBy, &s.CreatedAt, &s.UpdatedAt,
+		&s.LastLatencyMs, &s.LastHTTPStatus, &s.LastSSLDaysRemaining, &s.LastAnomalyCount,
+	)
+	return s, err
+}
+
 // List mengembalikan daftar layanan berpaginasi beserta total baris yang cocok filter.
 func (r *ServiceRepository) List(ctx context.Context, filter ServiceFilter) ([]ServiceRecord, int, error) {
-	where := make([]string, 0, 5)
-	args := make([]any, 0, 7)
+	where := make([]string, 0, 6)
+	args := make([]any, 0, 8)
 
 	if q := strings.TrimSpace(filter.Search); q != "" {
 		args = append(args, "%"+q+"%")
 		idx := len(args)
 		where = append(where, fmt.Sprintf(
-			"(name ILIKE $%d OR COALESCE(acronym, '') ILIKE $%d OR COALESCE(url, '') ILIKE $%d OR opd_name ILIKE $%d)",
+			"(s.name ILIKE $%d OR COALESCE(s.acronym, '') ILIKE $%d OR COALESCE(s.url, '') ILIKE $%d OR s.opd_name ILIKE $%d)",
 			idx, idx, idx, idx,
 		))
 	}
 	if filter.Category != "" {
 		args = append(args, filter.Category)
-		where = append(where, fmt.Sprintf("category = $%d", len(args)))
+		where = append(where, fmt.Sprintf("s.category = $%d", len(args)))
 	}
 	if filter.OPDName != "" {
 		args = append(args, filter.OPDName)
-		where = append(where, fmt.Sprintf("opd_name = $%d", len(args)))
+		where = append(where, fmt.Sprintf("s.opd_name = $%d", len(args)))
 	}
 	if filter.LifecycleStatus != "" {
 		args = append(args, filter.LifecycleStatus)
-		where = append(where, fmt.Sprintf("lifecycle_status = $%d", len(args)))
+		where = append(where, fmt.Sprintf("s.lifecycle_status = $%d", len(args)))
 	} else if !filter.IncludeArchived {
-		where = append(where, "lifecycle_status <> 'diarsipkan'")
+		where = append(where, "s.lifecycle_status <> 'diarsipkan'")
+	}
+	if filter.HealthStatus != "" {
+		if filter.HealthStatus == "unchecked" {
+			where = append(where, "s.last_health_status IS NULL")
+		} else {
+			args = append(args, filter.HealthStatus)
+			where = append(where, fmt.Sprintf("s.last_health_status = $%d", len(args)))
+		}
 	}
 
 	clause := ""
@@ -129,7 +175,7 @@ func (r *ServiceRepository) List(ctx context.Context, filter ServiceFilter) ([]S
 		clause = "WHERE " + strings.Join(where, " AND ")
 	}
 
-	countQuery := "SELECT COUNT(*) FROM services " + clause
+	countQuery := "SELECT COUNT(*) FROM services s " + clause
 	var total int
 	if err := r.pool.QueryRow(ctx, countQuery, args...).Scan(&total); err != nil {
 		return nil, 0, err
@@ -138,8 +184,8 @@ func (r *ServiceRepository) List(ctx context.Context, filter ServiceFilter) ([]S
 	offset := (filter.Page - 1) * filter.PerPage
 	args = append(args, filter.PerPage, offset)
 	listQuery := fmt.Sprintf(
-		"SELECT %s FROM services %s ORDER BY id DESC LIMIT $%d OFFSET $%d",
-		serviceColumns, clause, len(args)-1, len(args),
+		"SELECT %s FROM services s %s %s ORDER BY s.id DESC LIMIT $%d OFFSET $%d",
+		serviceColumnsAliased, latestHealthJoin, clause, len(args)-1, len(args),
 	)
 
 	rows, err := r.pool.Query(ctx, listQuery, args...)
@@ -150,7 +196,7 @@ func (r *ServiceRepository) List(ctx context.Context, filter ServiceFilter) ([]S
 
 	items := make([]ServiceRecord, 0)
 	for rows.Next() {
-		item, err := scanService(rows)
+		item, err := scanServiceWithHealth(rows)
 		if err != nil {
 			return nil, 0, err
 		}
@@ -182,10 +228,10 @@ func (r *ServiceRepository) ListOPDs(ctx context.Context) ([]string, error) {
 	return opds, rows.Err()
 }
 
-// GetByID mengambil satu layanan berdasarkan id.
+// GetByID mengambil satu layanan berdasarkan id beserta ringkasan hasil health check terakhir.
 func (r *ServiceRepository) GetByID(ctx context.Context, id int64) (ServiceRecord, error) {
-	q := "SELECT " + serviceColumns + " FROM services WHERE id = $1"
-	item, err := scanService(r.pool.QueryRow(ctx, q, id))
+	q := "SELECT " + serviceColumnsAliased + " FROM services s " + latestHealthJoin + " WHERE s.id = $1"
+	item, err := scanServiceWithHealth(r.pool.QueryRow(ctx, q, id))
 	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
 			return ServiceRecord{}, ErrServiceNotFound

@@ -14,7 +14,7 @@ dikembangkan untuk Diskominfosantik Kabupaten Bekasi.
 |---------------|-----------|--------|
 | Tahap 1 — Pondasi | Skema PostgreSQL (6 tabel inti), REST API `/health`, CORS, layout SPA & API client | Selesai |
 | Tahap 2 — Auth RBAC & Katalog Layanan | Login/Logout/Me JWT `HttpOnly` cookie (`bcrypt`), RBAC 3 role, seeder CLI, CRUD `/services`, Import CSV Pemdigi | Selesai |
-| Pilar 1 — External Health Check | Worker pool Go: status HTTP, latensi, sisa masa aktif SSL, deteksi anomali judul/kata terlarang, proteksi Anti-SSRF | Tahap berikutnya |
+| Tahap 3 — Pilar 1: External Health Check | Worker pool Go terbatas + scheduler opsional, HTTP/TLS & SSL expiry check, deteksi anomali judul/kata terlarang (batas 256 KB), proteksi Anti-SSRF, dashboard KPI nyata & halaman detail layanan | Selesai |
 | Pilar 2 — Data Hygiene Audit | Entri duplikat, URL mati/kosong, PIC kosong, metadata tidak sesuai | Tahap berikutnya |
 | Pilar 3 — Penyaring Kemiripan Fungsi | TF-IDF + Cosine & Jaccard murni Go, stopword pemerintahan, review manusia | Tahap berikutnya |
 | Pilar 4 — Tiket & Eskalasi PIC OPD | Open → In Progress → Resolved → Closed, eskalasi BEKASIKAB-CSIRT, audit trail | Tahap berikutnya |
@@ -39,7 +39,8 @@ handler, sampai UI sebelum lanjut ke fitur berikutnya.
 PRIMA_KabBekasi/
 ├── README.md                       # Dokumen arsitektur & panduan lokal
 ├── migrations/
-│   └── 001_init_schema.sql         # Skema awal 6 tabel inti (dijalankan manual via psql)
+│   ├── 001_init_schema.sql         # Skema awal 6 tabel inti (dijalankan manual via psql)
+│   └── 002_health_checks_metadata.sql # Kolom final_url & ssl_issuer pada tabel health_checks
 ├── backend/
 │   ├── .env.example                # Template konfigurasi (salin ke .env)
 │   ├── go.mod
@@ -59,10 +60,11 @@ PRIMA_KabBekasi/
 │       │   ├── logging.go          # Access log terstruktur (slog)
 │       │   ├── recoverer.go        # Tangkap panic → response JSON 500
 │       │   └── security_headers.go # Header keamanan dasar
+│       ├── monitor/                # Anti-SSRF DialContext (net/netip), HTTP/TLS checker, <title> & deteksi anomali
 │       ├── router/router.go        # Rakit middleware + daftarkan route /api/v1
-│       ├── handler/                # HTTP layer: health, auth, services
-│       ├── service/                # Logika bisnis + validasi + parser Import CSV
-│       └── repository/             # Akses data PostgreSQL (health, users, services)
+│       ├── handler/                # HTTP layer: health, auth, services, monitoring
+│       ├── service/                # Logika bisnis, Import CSV, worker pool & scheduler monitoring
+│       └── repository/             # Akses data PostgreSQL (health, users, services, health_checks)
 └── frontend/
     ├── .env.example                # VITE_API_BASE_URL
     ├── index.html
@@ -76,9 +78,10 @@ PRIMA_KabBekasi/
         ├── features/
         │   ├── auth/               # AuthContext, ProtectedRoute, login/logout/me API
         │   ├── health/             # Slice "health": tipe, pemanggil API, hook
+        │   ├── monitoring/         # Slice "monitoring": API, HealthStatusBadge, LatencyChart
         │   └── services/           # Slice "services": API, ServiceFormModal, ImportCsvModal
         ├── components/layout/      # AppLayout, Sidebar, Header (info user & tombol Logout)
-        └── pages/                  # LoginPage, DashboardPage, ServicesPage, ModulePlaceholderPage, NotFoundPage
+        └── pages/                  # LoginPage, DashboardPage, ServicesPage, ServiceDetailPage, ModulePlaceholderPage, NotFoundPage
 ```
 
 Aturan lapisan backend: `handler` → `service` → `repository`. Handler tidak menyentuh database,
@@ -107,13 +110,14 @@ Semua endpoint di bawah `/api/v1` wajib memakai envelope berikut (lihat `interna
 | `UNAUTHORIZED` | 401 | Belum login / token tidak valid |
 | `FORBIDDEN` | 403 | Role tidak berhak |
 | `NOT_FOUND` | 404 | Resource / route tidak ada |
+| `CONFLICT` | 409 | Proses bentrok (mis. pengecekan massal sedang berjalan) |
 | `METHOD_NOT_ALLOWED` | 405 | Method HTTP salah |
 | `DATABASE_UNAVAILABLE` | 503 | PostgreSQL tidak dapat dihubungi |
 | `INTERNAL_ERROR` | 500 | Kesalahan tak terduga (detail hanya di log server) |
 
 Pesan error internal (stack trace, pesan driver DB) **tidak pernah** dikirim ke klien, hanya ditulis ke log.
 
-### Endpoint Aktif (Tahap 1–2)
+### Endpoint Aktif (Tahap 1–3)
 
 | Method & Path | Akses | Fungsi |
 |---------------|-------|--------|
@@ -121,13 +125,18 @@ Pesan error internal (stack trace, pesan driver DB) **tidak pernah** dikirim ke 
 | `POST /api/v1/auth/login` | Publik | Verifikasi `bcrypt` & set cookie JWT `HttpOnly` (`prima_session`) |
 | `POST /api/v1/auth/logout` | Publik | Hapus cookie sesi |
 | `GET /api/v1/auth/me` | `RequireAuth` | Ambil profil user yang sedang login |
-| `GET /api/v1/services` | `RequireAuth` | Daftar layanan berpaginasi (`page`, `per_page`, `search`, `category`, `opd`, `lifecycle_status`, `include_archived`) |
+| `GET /api/v1/services` | `RequireAuth` | Daftar layanan berpaginasi + status/latensi terakhir (`page`, `per_page`, `search`, `category`, `opd`, `lifecycle_status`, `health_status`, `include_archived`) |
 | `GET /api/v1/services/opds` | `RequireAuth` | Daftar unik OPD untuk filter katalog |
-| `GET /api/v1/services/{id}` | `RequireAuth` | Detail satu layanan |
+| `GET /api/v1/services/{id}` | `RequireAuth` | Detail satu layanan beserta ringkasan kesehatan terakhir |
 | `POST /api/v1/services` | `admin_kominfo`, `operator_opd` | Tambah layanan (`operator_opd` dibatasi OPD miliknya) |
 | `PUT /api/v1/services/{id}` | `admin_kominfo`, `operator_opd` | Perbarui layanan (`operator_opd` dibatasi OPD miliknya) |
 | `DELETE /api/v1/services/{id}` | `admin_kominfo`, `operator_opd` | Soft delete / arsip ke `lifecycle_status = 'diarsipkan'` |
 | `POST /api/v1/services/import-csv` | `admin_kominfo` | Impor massal CSV (`multipart/form-data`, field `file`), mengizinkan duplikat nama/URL untuk audit Pilar 2 |
+| `POST /api/v1/services/{id}/check` | `admin_kominfo`, `tim_csirt`, `operator_opd` | Jalankan health check manual untuk satu layanan (`operator_opd` dibatasi OPD miliknya) |
+| `GET /api/v1/services/{id}/health-checks` | `RequireAuth` | Riwayat hasil health check terbaru untuk satu layanan (`page`, `per_page` / `limit`) |
+| `POST /api/v1/health-checks/run-all` | `admin_kominfo`, `tim_csirt` | Picu pengecekan paralel seluruh layanan aktif via worker pool (anti-tumpang tindih, HTTP `202` / `409`) |
+| `GET /api/v1/health-checks/status` | `RequireAuth` | Status & progres pengecekan massal yang sedang/terakhir berjalan |
+| `GET /api/v1/dashboard/summary` | `RequireAuth` | Ringkasan KPI nyata (total aktif, UP/Lambat/DOWN/Belum Dicek, SSL kritis <30 hari, anomali konten, daftar layanan prioritas bermasalah) |
 
 ## 5. Enam Tabel Inti Database
 
@@ -155,7 +164,8 @@ Keputusan desain penting:
 - Auth memakai JWT `HS256` di **HttpOnly cookie** (`SameSite=Lax`, `Secure` otomatis aktif saat `APP_ENV=production`). Frontend mengirim `credentials: "include"`.
 - Otorisasi berbasis role via middleware `RequireAuth` & `RequireRole` (`admin_kominfo`, `tim_csirt`, `operator_opd`).
 - CORS memakai allowlist origin eksplisit dari `CORS_ALLOWED_ORIGINS` dengan `Access-Control-Allow-Credentials: true`. Wildcard `*` ditolak saat startup.
-- Worker HTTP (Pilar 1) wajib memblokir IP privat, loopback, link-local, dan metadata sebelum dial (Anti-SSRF).
+- Worker HTTP (Pilar 1) memblokir IP privat, loopback, link-local/cloud metadata, multicast, unspecified, serta IPv4-mapped IPv6 via `net/netip` sebelum `DialContext` dan pada setiap hop HTTP redirect (maks. 5 redirect, hanya `http`/`https`). Pembacaan body dibatasi maksimal 256 KB.
+- Scheduler monitoring otomatis nonaktif secara default di dev (`MONITOR_ENABLED=false`) dan dapat diaktifkan lewat `.env` (`MONITOR_INTERVAL_MINUTES=30`, `MONITOR_WORKERS=8`, `MONITOR_TIMEOUT_SECONDS=15`, `MONITOR_SLOW_MS=3000`).
 - HTTP server memakai timeout (`ReadHeaderTimeout`, `ReadTimeout`, `WriteTimeout`, `IdleTimeout`).
 
 ## 7. Menjalankan Secara Lokal (Windows / PowerShell)
@@ -165,6 +175,7 @@ Keputusan desain penting:
 psql -U postgres -c "CREATE ROLE prima LOGIN PASSWORD 'ganti_password_ini';"
 psql -U postgres -c "CREATE DATABASE prima_db OWNER prima;"
 psql -U prima -d prima_db -f migrations/001_init_schema.sql
+psql -U prima -d prima_db -f migrations/002_health_checks_metadata.sql
 
 # 2. Backend — konfigurasi, test, seed awal, lalu jalankan API
 cd backend

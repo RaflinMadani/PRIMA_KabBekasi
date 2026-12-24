@@ -105,6 +105,9 @@ func (s *ServiceCatalogService) List(ctx context.Context, filter repository.Serv
 	if filter.LifecycleStatus != "" && !isValidLifecycleStatus(filter.LifecycleStatus) {
 		return ServiceListResult{}, fmt.Errorf("%w: status siklus hidup tidak valid", ErrValidation)
 	}
+	if filter.HealthStatus != "" && !isValidHealthStatusFilter(filter.HealthStatus) {
+		return ServiceListResult{}, fmt.Errorf("%w: filter status kesehatan tidak valid", ErrValidation)
+	}
 
 	items, total, err := s.store.List(ctx, filter)
 	if err != nil {
@@ -587,4 +590,13 @@ func isValidLifecycleStatus(v string) bool {
 
 func isValidCatalogSource(v string) bool {
 	return v == "pemdigi" || v == "inventaris_internal"
+}
+
+func isValidHealthStatusFilter(v string) bool {
+	switch v {
+	case "up", "degraded", "down", "anomaly", "error", "skipped", "unchecked":
+		return true
+	default:
+		return false
+	}
 }

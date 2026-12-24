@@ -22,6 +22,10 @@ export interface ServiceItem {
   monitoring_enabled: boolean;
   last_health_status: string | null;
   last_checked_at: string | null;
+  last_latency_ms: number | null;
+  last_http_status: number | null;
+  last_ssl_days_remaining: number | null;
+  last_anomaly_count: number;
   created_by: number | null;
   created_at: string;
   updated_at: string;
@@ -41,6 +45,7 @@ export interface ServiceListQuery {
   category?: string;
   opd?: string;
   lifecycle_status?: string;
+  health_status?: string;
   include_archived?: boolean;
 }
 

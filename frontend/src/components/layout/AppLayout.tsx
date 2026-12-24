@@ -5,7 +5,15 @@ import Header from './Header';
 import Sidebar from './Sidebar';
 
 function findActiveItem(pathname: string) {
-  return allNavItems.find((item) => item.path === pathname);
+  const exact = allNavItems.find((item) => item.path === pathname);
+  if (exact) return exact;
+  if (/^\/services\/\d+$/.test(pathname)) {
+    return {
+      label: 'Detail Layanan',
+      description: 'Status kesehatan, sertifikat SSL, tren latensi, dan riwayat monitoring layanan.',
+    };
+  }
+  return undefined;
 }
 
 export default function AppLayout() {

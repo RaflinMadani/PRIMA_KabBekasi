@@ -55,6 +55,7 @@ func (h *ServiceHandler) List(w http.ResponseWriter, r *http.Request) {
 		Category:        strings.TrimSpace(q.Get("category")),
 		OPDName:         strings.TrimSpace(q.Get("opd")),
 		LifecycleStatus: strings.TrimSpace(q.Get("lifecycle_status")),
+		HealthStatus:    strings.TrimSpace(q.Get("health_status")),
 		IncludeArchived: includeArchived,
 		Page:            page,
 		PerPage:         perPage,

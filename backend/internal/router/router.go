@@ -16,10 +16,11 @@ import (
 
 // Handlers mengelompokkan semua handler yang didaftarkan ke router.
 type Handlers struct {
-	Health   *handler.HealthHandler
-	Auth     *handler.AuthHandler
-	Services *handler.ServiceHandler
-	Tokens   *auth.TokenManager
+	Health     *handler.HealthHandler
+	Auth       *handler.AuthHandler
+	Services   *handler.ServiceHandler
+	Monitoring *handler.MonitoringHandler
+	Tokens     *auth.TokenManager
 }
 
 // New membuat http.Handler utama aplikasi.
@@ -54,11 +55,24 @@ func New(logger *slog.Logger, allowedOrigins []string, h Handlers) http.Handler 
 		r.Group(func(r chi.Router) {
 			r.Use(middleware.RequireAuth(h.Tokens))
 
+			r.Get("/dashboard/summary", h.Monitoring.DashboardSummary)
+
+			r.Route("/health-checks", func(r chi.Router) {
+				r.Get("/status", h.Monitoring.RunStatus)
+				r.With(middleware.RequireRole(auth.RoleAdminKominfo, auth.RoleTimCSIRT)).
+					Post("/run-all", h.Monitoring.RunAll)
+			})
+
 			r.Route("/services", func(r chi.Router) {
-				// Semua role terautentikasi dapat melihat katalog.
+				// Semua role terautentikasi dapat melihat katalog dan riwayat health check.
 				r.Get("/", h.Services.List)
 				r.Get("/opds", h.Services.ListOPDs)
 				r.Get("/{id}", h.Services.Get)
+				r.Get("/{id}/health-checks", h.Monitoring.ListServiceHealthChecks)
+
+				// Cek satu layanan secara manual (admin_kominfo, tim_csirt, atau operator_opd untuk OPD miliknya).
+				r.With(middleware.RequireRole(auth.RoleAdminKominfo, auth.RoleTimCSIRT, auth.RoleOperatorOPD)).
+					Post("/{id}/check", h.Monitoring.CheckService)
 
 				// Impor massal CSV khusus admin_kominfo.
 				r.With(middleware.RequireRole(auth.RoleAdminKominfo)).
