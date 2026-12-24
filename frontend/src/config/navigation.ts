@@ -38,13 +38,13 @@ export const pillarNavItems: NavItem[] = [
     icon: Activity,
   },
   {
-    path: '/data-hygiene',
+    path: '/hygiene',
     label: 'Data Hygiene Audit',
     description: 'Deteksi entri duplikat, URL mati/kosong, PIC kosong, dan metadata yang tidak sesuai.',
     icon: ClipboardCheck,
   },
   {
-    path: '/rasionalisasi',
+    path: '/similarity',
     label: 'Rasionalisasi SPBE',
     description: 'Penyaring kemiripan fungsi (TF-IDF, Cosine & Jaccard) dengan alur review manusia.',
     icon: GitCompareArrows,

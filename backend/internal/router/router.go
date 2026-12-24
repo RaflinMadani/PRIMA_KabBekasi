@@ -20,6 +20,8 @@ type Handlers struct {
 	Auth       *handler.AuthHandler
 	Services   *handler.ServiceHandler
 	Monitoring *handler.MonitoringHandler
+	Hygiene    *handler.HygieneHandler
+	Similarity *handler.SimilarityHandler
 	Tokens     *auth.TokenManager
 }
 
@@ -61,6 +63,21 @@ func New(logger *slog.Logger, allowedOrigins []string, h Handlers) http.Handler 
 				r.Get("/status", h.Monitoring.RunStatus)
 				r.With(middleware.RequireRole(auth.RoleAdminKominfo, auth.RoleTimCSIRT)).
 					Post("/run-all", h.Monitoring.RunAll)
+			})
+
+			// Pilar 2 — Data Hygiene Audit (operator_opd dibatasi ke OPD miliknya di service layer)
+			r.Route("/hygiene", func(r chi.Router) {
+				r.Get("/summary", h.Hygiene.Summary)
+				r.Get("/issues", h.Hygiene.Issues)
+			})
+
+			// Pilar 3 — Penyaring Kemiripan Fungsi (TF-IDF + Cosine/Jaccard)
+			r.Route("/similarity", func(r chi.Router) {
+				r.Get("/pairs", h.Similarity.ListPairs)
+				r.With(middleware.RequireRole(auth.RoleAdminKominfo)).Group(func(r chi.Router) {
+					r.Post("/run", h.Similarity.Run)
+					r.Patch("/pairs/{id}/review", h.Similarity.ReviewPair)
+				})
 			})
 
 			r.Route("/services", func(r chi.Router) {

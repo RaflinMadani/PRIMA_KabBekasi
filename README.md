@@ -15,9 +15,9 @@ dikembangkan untuk Diskominfosantik Kabupaten Bekasi.
 | Tahap 1 — Pondasi | Skema PostgreSQL (6 tabel inti), REST API `/health`, CORS, layout SPA & API client | Selesai |
 | Tahap 2 — Auth RBAC & Katalog Layanan | Login/Logout/Me JWT `HttpOnly` cookie (`bcrypt`), RBAC 3 role, seeder CLI, CRUD `/services`, Import CSV Pemdigi | Selesai |
 | Tahap 3 — Pilar 1: External Health Check | Worker pool Go terbatas + scheduler opsional, HTTP/TLS & SSL expiry check, deteksi anomali judul/kata terlarang (batas 256 KB), proteksi Anti-SSRF, dashboard KPI nyata & halaman detail layanan | Selesai |
-| Pilar 2 — Data Hygiene Audit | Entri duplikat, URL mati/kosong, PIC kosong, metadata tidak sesuai | Tahap berikutnya |
-| Pilar 3 — Penyaring Kemiripan Fungsi | TF-IDF + Cosine & Jaccard murni Go, stopword pemerintahan, review manusia | Tahap berikutnya |
-| Pilar 4 — Tiket & Eskalasi PIC OPD | Open → In Progress → Resolved → Closed, eskalasi BEKASIKAB-CSIRT, audit trail | Tahap berikutnya |
+| Tahap 4 — Pilar 2: Data Hygiene Audit | Engine audit deterministik (URL kosong/tidak valid, duplikat URL/nama ternormalisasi, PIC kosong, deskripsi pendek/kosong, URL mati, metadata mismatch), Data Hygiene Score (0–100) keseluruhan & per OPD, halaman `/hygiene` & KPI Dashboard | Selesai |
+| Tahap 4 — Pilar 3: Penyaring Kemiripan Fungsi | Engine teks murni Go (stopword pemerintahan & Pemkab Bekasi, TF-IDF + Cosine & Jaccard, `shared_keywords`, klasifikasi duplikat/copy-paste/irisan), UPSERT mempertahankan review manusia, halaman `/similarity` | Selesai |
+| Tahap 5 — Pilar 4: Tiket & Eskalasi PIC OPD | Open → In Progress → Resolved → Closed, eskalasi BEKASIKAB-CSIRT, audit trail | Tahap berikutnya |
 
 Pengerjaan dilakukan per **vertical slice**, yaitu satu fitur utuh dari migrasi, repository, service,
 handler, sampai UI sebelum lanjut ke fitur berikutnya.
@@ -39,49 +39,54 @@ handler, sampai UI sebelum lanjut ke fitur berikutnya.
 PRIMA_KabBekasi/
 ├── README.md                       # Dokumen arsitektur & panduan lokal
 ├── migrations/
-│   ├── 001_init_schema.sql         # Skema awal 6 tabel inti (dijalankan manual via psql)
-│   └── 002_health_checks_metadata.sql # Kolom final_url & ssl_issuer pada tabel health_checks
+│   ├── 001_init_schema.sql            # Skema awal 6 tabel inti (dijalankan manual via psql)
+│   ├── 002_health_checks_metadata.sql # Kolom final_url & ssl_issuer pada tabel health_checks
+│   └── 003_similarity_metadata.sql    # Kolom category, shared_keywords, description_cosine, same_url & status review similarity_pairs
 ├── backend/
-│   ├── .env.example                # Template konfigurasi (salin ke .env)
+│   ├── .env.example                   # Template konfigurasi (salin ke .env)
 │   ├── go.mod
 │   ├── seed/
-│   │   └── pemdigi_katalog.csv     # 102 katalog layanan Pemdigi lintas 21 OPD (untuk seeder/impor)
+│   │   └── pemdigi_katalog.csv        # 102 katalog layanan Pemdigi lintas 21 OPD (untuk seeder/impor)
 │   ├── cmd/
-│   │   ├── api/main.go             # Entry point server HTTP (graceful shutdown)
-│   │   └── seed/main.go            # CLI seeder akun admin_kominfo awal & impor CSV opsional
+│   │   ├── api/main.go                # Entry point server HTTP (graceful shutdown)
+│   │   └── seed/main.go               # CLI seeder akun admin_kominfo awal & impor CSV opsional
 │   └── internal/
-│       ├── auth/                   # Konstanta role, JWT HS256 manager, & context identity
-│       ├── config/config.go        # Load & validasi .env / environment variable
-│       ├── database/postgres.go    # Pembuatan pgxpool + batas pool & timeout
-│       ├── httpx/response.go       # Helper response JSON standar (sukses / gagal) + kode error
+│       ├── auth/                      # Konstanta role, JWT HS256 manager, & context identity
+│       ├── config/config.go           # Load & validasi .env / environment variable
+│       ├── database/postgres.go       # Pembuatan pgxpool + batas pool & timeout
+│       ├── httpx/response.go          # Helper response JSON standar (sukses / gagal) + kode error
+│       ├── hygiene/                   # Engine audit deterministik Data Hygiene (Pilar 2) + normalisasi URL & skor
 │       ├── middleware/
-│       │   ├── auth.go             # RequireAuth (HttpOnly cookie JWT) & RequireRole
-│       │   ├── cors.go             # CORS allowlist origin eksplisit + AllowCredentials
-│       │   ├── logging.go          # Access log terstruktur (slog)
-│       │   ├── recoverer.go        # Tangkap panic → response JSON 500
-│       │   └── security_headers.go # Header keamanan dasar
-│       ├── monitor/                # Anti-SSRF DialContext (net/netip), HTTP/TLS checker, <title> & deteksi anomali
-│       ├── router/router.go        # Rakit middleware + daftarkan route /api/v1
-│       ├── handler/                # HTTP layer: health, auth, services, monitoring
-│       ├── service/                # Logika bisnis, Import CSV, worker pool & scheduler monitoring
-│       └── repository/             # Akses data PostgreSQL (health, users, services, health_checks)
+│       │   ├── auth.go                # RequireAuth (HttpOnly cookie JWT) & RequireRole
+│       │   ├── cors.go                # CORS allowlist origin eksplisit + AllowCredentials
+│       │   ├── logging.go             # Access log terstruktur (slog)
+│       │   ├── recoverer.go           # Tangkap panic → response JSON 500
+│       │   └── security_headers.go    # Header keamanan dasar
+│       ├── monitor/                   # Anti-SSRF DialContext (net/netip), HTTP/TLS checker, <title> & deteksi anomali
+│       ├── similarity/                # Engine teks murni Go: stopword pemerintahan, TF-IDF + Cosine & Jaccard (Pilar 3)
+│       ├── router/router.go           # Rakit middleware + daftarkan route /api/v1
+│       ├── handler/                   # HTTP layer: health, auth, services, monitoring, hygiene, similarity
+│       ├── service/                   # Logika bisnis, Import CSV, worker pool monitoring, audit hygiene & analisis kemiripan
+│       └── repository/                # Akses data PostgreSQL (health, users, services, health_checks, hygiene, similarity)
 └── frontend/
-    ├── .env.example                # VITE_API_BASE_URL
+    ├── .env.example                   # VITE_API_BASE_URL
     ├── index.html
     ├── vite.config.ts
     └── src/
-        ├── main.tsx / App.tsx      # Bootstrap, AuthProvider, ProtectedRoute & definisi route
-        ├── config/env.ts           # Baca & validasi env frontend
-        ├── config/navigation.ts    # Definisi menu sidebar (Dashboard, Katalog Layanan, 4 pilar)
-        ├── lib/api-client.ts       # API client terpusat (JSON & FormData, cookie, ApiError, handler 401)
-        ├── types/api.ts            # Tipe envelope response standar
+        ├── main.tsx / App.tsx         # Bootstrap, AuthProvider, ProtectedRoute & definisi route
+        ├── config/env.ts              # Baca & validasi env frontend
+        ├── config/navigation.ts       # Definisi menu sidebar (Dashboard, Katalog Layanan, 4 pilar)
+        ├── lib/api-client.ts          # API client terpusat (JSON & FormData, cookie, ApiError, handler 401)
+        ├── types/api.ts               # Tipe envelope response standar
         ├── features/
-        │   ├── auth/               # AuthContext, ProtectedRoute, login/logout/me API
-        │   ├── health/             # Slice "health": tipe, pemanggil API, hook
-        │   ├── monitoring/         # Slice "monitoring": API, HealthStatusBadge, LatencyChart
-        │   └── services/           # Slice "services": API, ServiceFormModal, ImportCsvModal
-        ├── components/layout/      # AppLayout, Sidebar, Header (info user & tombol Logout)
-        └── pages/                  # LoginPage, DashboardPage, ServicesPage, ServiceDetailPage, ModulePlaceholderPage, NotFoundPage
+        │   ├── auth/                  # AuthContext, ProtectedRoute, login/logout/me API
+        │   ├── health/                # Slice "health": tipe, pemanggil API, hook
+        │   ├── hygiene/               # Slice "hygiene": tipe & pemanggil API Pilar 2
+        │   ├── monitoring/            # Slice "monitoring": API, HealthStatusBadge, LatencyChart
+        │   ├── services/              # Slice "services": API, ServiceFormModal, ImportCsvModal
+        │   └── similarity/            # Slice "similarity": tipe, API & SimilarityReviewModal Pilar 3
+        ├── components/layout/         # AppLayout, Sidebar, Header (info user & tombol Logout)
+        └── pages/                     # LoginPage, DashboardPage, ServicesPage, ServiceDetailPage, DataHygienePage, SimilarityPage, ModulePlaceholderPage, NotFoundPage
 ```
 
 Aturan lapisan backend: `handler` → `service` → `repository`. Handler tidak menyentuh database,
@@ -117,7 +122,7 @@ Semua endpoint di bawah `/api/v1` wajib memakai envelope berikut (lihat `interna
 
 Pesan error internal (stack trace, pesan driver DB) **tidak pernah** dikirim ke klien, hanya ditulis ke log.
 
-### Endpoint Aktif (Tahap 1–3)
+### Endpoint Aktif (Tahap 1–4)
 
 | Method & Path | Akses | Fungsi |
 |---------------|-------|--------|
@@ -137,6 +142,11 @@ Pesan error internal (stack trace, pesan driver DB) **tidak pernah** dikirim ke 
 | `POST /api/v1/health-checks/run-all` | `admin_kominfo`, `tim_csirt` | Picu pengecekan paralel seluruh layanan aktif via worker pool (anti-tumpang tindih, HTTP `202` / `409`) |
 | `GET /api/v1/health-checks/status` | `RequireAuth` | Status & progres pengecekan massal yang sedang/terakhir berjalan |
 | `GET /api/v1/dashboard/summary` | `RequireAuth` | Ringkasan KPI nyata (total aktif, UP/Lambat/DOWN/Belum Dicek, SSL kritis <30 hari, anomali konten, daftar layanan prioritas bermasalah) |
+| `GET /api/v1/hygiene/summary` | `RequireAuth` | Skor kebersihan katalog (0–100), jumlah temuan per jenis isu, dan peringkat kebersihan per OPD (`operator_opd` dibatasi OPD miliknya) |
+| `GET /api/v1/hygiene/issues` | `RequireAuth` | Daftar temuan Data Hygiene terpaginasi dengan filter `issue_type`, `opd_name`, dan `search` (`operator_opd` dibatasi OPD miliknya) |
+| `POST /api/v1/similarity/run` | `admin_kominfo` | Hitung ulang kemiripan TF-IDF + Cosine & Jaccard seluruh layanan aktif (`UPSERT`, mempertahankan status review manusia) |
+| `GET /api/v1/similarity/pairs` | `RequireAuth` | Daftar pasangan layanan mirip terpaginasi terurut skor tertinggi dengan filter `category`, `review_status`, dan `search` |
+| `PATCH /api/v1/similarity/pairs/{id}/review` | `admin_kominfo` | Perbarui status tinjauan manusia (`perlu_ditinjau`, `duplikat_dikonfirmasi`, `irisan_rekomendasi_integrasi`, `beda_fungsi_abaikan`) beserta catatan |
 
 ## 5. Enam Tabel Inti Database
 
@@ -176,6 +186,7 @@ psql -U postgres -c "CREATE ROLE prima LOGIN PASSWORD 'ganti_password_ini';"
 psql -U postgres -c "CREATE DATABASE prima_db OWNER prima;"
 psql -U prima -d prima_db -f migrations/001_init_schema.sql
 psql -U prima -d prima_db -f migrations/002_health_checks_metadata.sql
+psql -U prima -d prima_db -f migrations/003_similarity_metadata.sql
 
 # 2. Backend — konfigurasi, test, seed awal, lalu jalankan API
 cd backend
