@@ -73,16 +73,27 @@ type PriorityIssueItem struct {
 	IssueTypes       []string   `json:"issue_types"`
 }
 
+// DashboardTicketSummary merangkum jumlah tiket aktif & eskalasi CSIRT untuk dashboard.
+type DashboardTicketSummary struct {
+	Open           int `json:"open"`
+	InProgress     int `json:"in_progress"`
+	ActiveTotal    int `json:"active_total"`
+	Resolved       int `json:"resolved"`
+	Closed         int `json:"closed"`
+	EscalatedCSIRT int `json:"escalated_csirt"`
+}
+
 // DashboardSummary menyimpan ringkasan KPI monitoring nyata dari PostgreSQL.
 type DashboardSummary struct {
-	TotalActiveServices int                 `json:"total_active_services"`
-	MonitorableServices int                 `json:"monitorable_services"`
-	StatusCounts        StatusCounts        `json:"status_counts"`
-	SSLCriticalCount    int                 `json:"ssl_critical_count"`
-	SSLExpiredCount     int                 `json:"ssl_expired_count"`
-	AnomalyCount        int                 `json:"anomaly_count"`
-	LastRunAt           *time.Time          `json:"last_run_at"`
-	PriorityIssues      []PriorityIssueItem `json:"priority_issues"`
+	TotalActiveServices int                    `json:"total_active_services"`
+	MonitorableServices int                    `json:"monitorable_services"`
+	StatusCounts        StatusCounts           `json:"status_counts"`
+	SSLCriticalCount    int                    `json:"ssl_critical_count"`
+	SSLExpiredCount     int                    `json:"ssl_expired_count"`
+	AnomalyCount        int                    `json:"anomaly_count"`
+	LastRunAt           *time.Time             `json:"last_run_at"`
+	PriorityIssues      []PriorityIssueItem    `json:"priority_issues"`
+	TicketSummary       DashboardTicketSummary `json:"ticket_summary"`
 }
 
 // HealthCheckRepository menangani akses data untuk tabel health_checks & ringkasan dashboard.
@@ -228,8 +239,9 @@ func (r *HealthCheckRepository) ListMonitorableServices(ctx context.Context) ([]
 	return items, rows.Err()
 }
 
-// GetDashboardSummary menghitung KPI monitoring nyata dan daftar layanan prioritas bermasalah.
-func (r *HealthCheckRepository) GetDashboardSummary(ctx context.Context) (DashboardSummary, error) {
+// GetDashboardSummary menghitung KPI monitoring nyata, daftar layanan prioritas bermasalah,
+// serta ringkasan tiket aktif (dengan cakupan OPD opsional untuk operator_opd).
+func (r *HealthCheckRepository) GetDashboardSummary(ctx context.Context, scopedOPD string) (DashboardSummary, error) {
 	var summary DashboardSummary
 
 	const kpiQ = `
@@ -360,6 +372,30 @@ func (r *HealthCheckRepository) GetDashboardSummary(ctx context.Context) (Dashbo
 	}
 
 	summary.PriorityIssues = issues
+
+	const ticketSummaryQ = `
+		SELECT
+			COUNT(*) FILTER (WHERE t.status = 'open')::INT AS open_count,
+			COUNT(*) FILTER (WHERE t.status = 'in_progress')::INT AS in_progress_count,
+			COUNT(*) FILTER (WHERE t.status IN ('open', 'in_progress'))::INT AS active_total,
+			COUNT(*) FILTER (WHERE t.status = 'resolved')::INT AS resolved_count,
+			COUNT(*) FILTER (WHERE t.status = 'closed')::INT AS closed_count,
+			COUNT(*) FILTER (WHERE t.status IN ('open', 'in_progress') AND t.escalation_target = 'bekasikab_csirt')::INT AS escalated_csirt_count
+		FROM tickets t
+		JOIN services s ON s.id = t.service_id
+		WHERE ($1 = '' OR lower(btrim(s.opd_name)) = lower(btrim($1)))`
+
+	if err := r.pool.QueryRow(ctx, ticketSummaryQ, scopedOPD).Scan(
+		&summary.TicketSummary.Open,
+		&summary.TicketSummary.InProgress,
+		&summary.TicketSummary.ActiveTotal,
+		&summary.TicketSummary.Resolved,
+		&summary.TicketSummary.Closed,
+		&summary.TicketSummary.EscalatedCSIRT,
+	); err != nil {
+		return DashboardSummary{}, err
+	}
+
 	return summary, nil
 }
 

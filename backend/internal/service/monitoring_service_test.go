@@ -43,7 +43,7 @@ func (f *fakeHealthCheckStore) ListMonitorableServices(_ context.Context) ([]rep
 	return f.targets, nil
 }
 
-func (f *fakeHealthCheckStore) GetDashboardSummary(_ context.Context) (repository.DashboardSummary, error) {
+func (f *fakeHealthCheckStore) GetDashboardSummary(_ context.Context, _ string) (repository.DashboardSummary, error) {
 	return repository.DashboardSummary{}, nil
 }
 

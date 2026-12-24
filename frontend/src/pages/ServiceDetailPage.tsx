@@ -12,6 +12,7 @@ import {
   Play,
   ShieldAlert,
   ShieldCheck,
+  Ticket,
 } from 'lucide-react';
 import { useCallback, useEffect, useState } from 'react';
 import { Link, useParams } from 'react-router';
@@ -30,6 +31,14 @@ import {
   type PaginationMeta,
   type ServiceItem,
 } from '../features/services/types';
+import { fetchTickets } from '../features/tickets/api';
+import CreateTicketModal from '../features/tickets/CreateTicketModal';
+import {
+  EscalationBadge,
+  TicketPriorityBadge,
+  TicketStatusBadge,
+} from '../features/tickets/TicketBadges';
+import type { TicketDetail, TicketItem, TicketPrefill } from '../features/tickets/types';
 import { ApiError } from '../lib/api-client';
 
 function formatDateTime(iso: string | null | undefined) {
@@ -57,6 +66,9 @@ export default function ServiceDetailPage() {
   const [checking, setChecking] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
+  const [createdTicketNotice, setCreatedTicketNotice] = useState<{ id: number; code: string } | null>(null);
+  const [relatedTickets, setRelatedTickets] = useState<TicketItem[]>([]);
+  const [ticketPrefill, setTicketPrefill] = useState<TicketPrefill | null>(null);
 
   const loadService = useCallback(
     async (signal?: AbortSignal) => {
@@ -104,11 +116,30 @@ export default function ServiceDetailPage() {
     return () => controller.abort();
   }, [loadService]);
 
+  const loadRelatedTickets = useCallback(
+    async (signal?: AbortSignal) => {
+      if (!Number.isInteger(serviceId) || serviceId <= 0) return;
+      try {
+        const res = await fetchTickets({ service_id: serviceId, page: 1, per_page: 5 }, signal);
+        setRelatedTickets(res.data);
+      } catch {
+        // opsional jika operator melihat layanan OPD lain
+      }
+    },
+    [serviceId],
+  );
+
   useEffect(() => {
     const controller = new AbortController();
     void loadHistory(page, controller.signal);
     return () => controller.abort();
   }, [loadHistory, page]);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    void loadRelatedTickets(controller.signal);
+    return () => controller.abort();
+  }, [loadRelatedTickets]);
 
   const canCheckNow =
     !!service &&
@@ -164,8 +195,79 @@ export default function ServiceDetailPage() {
     );
   }
 
-  const latest = page === 1 && history.length > 0 ? history[0] : null;
+  const latest = page === 1 && history.length > 0 ? (history[0] ?? null) : null;
   const sslDays = latest?.ssl_days_remaining ?? service.last_ssl_days_remaining;
+  const hasAnomaly =
+    service.last_health_status === 'anomaly' || (latest !== null && latest.anomaly_flags.length > 0);
+  const isDownOrError =
+    service.last_health_status === 'down' || service.last_health_status === 'error';
+  const isSSLCritical = sslDays !== null && sslDays < 30;
+  const hasHealthFinding = hasAnomaly || isDownOrError || isSSLCritical;
+
+  function openCreateTicketFromHealth() {
+    if (!service) return;
+    let category: TicketPrefill['category'] = 'other';
+    let priority: TicketPrefill['priority'] = 'medium';
+    let title = `Tindak lanjut layanan ${service.name}`;
+    let suggestCSIRT = false;
+    const descParts: string[] = [
+      `Layanan: ${service.name} (${service.opd_name})`,
+      service.url ? `URL: ${service.url}` : 'URL: tidak tersedia',
+    ];
+
+    if (hasAnomaly) {
+      category = 'content_anomaly';
+      priority = 'critical';
+      suggestCSIRT = true;
+      const flags = latest?.anomaly_flags.join(', ') || 'anomali konten terdeteksi';
+      title = `[Anomali Konten] Indikasi penyusupan/defacement pada ${service.name}`;
+      descParts.push(`Status Health Check: ANOMALI (${flags})`);
+      if (latest?.page_title) descParts.push(`Judul halaman terakhir: "${latest.page_title}"`);
+      descParts.push('Rekomendasi: Lakukan verifikasi segera dan eskalasi ke BEKASIKAB-CSIRT.');
+    } else if (isDownOrError) {
+      category = 'downtime';
+      priority = 'high';
+      title = `[Downtime] Layanan ${service.name} tidak dapat diakses`;
+      descParts.push(
+        `Status terakhir: ${service.last_health_status?.toUpperCase()}${
+          latest?.http_status_code ? ` (HTTP ${latest.http_status_code})` : ''
+        }`,
+      );
+      if (latest?.error_message) descParts.push(`Detail error: ${latest.error_message}`);
+    } else if (isSSLCritical && sslDays !== null) {
+      category = 'ssl';
+      priority = sslDays < 0 ? 'critical' : 'high';
+      title =
+        sslDays < 0
+          ? `[SSL Kedaluwarsa] Sertifikat HTTPS ${service.name} kedaluwarsa (${Math.abs(sslDays)} hari lalu)`
+          : `[SSL Kritis] Sertifikat HTTPS ${service.name} sisa ${sslDays} hari`;
+      descParts.push(`Sisa masa aktif SSL: ${sslDays} hari`);
+      if (latest?.ssl_issuer) descParts.push(`Penerbit SSL: ${latest.ssl_issuer}`);
+      if (latest?.ssl_expires_at) descParts.push(`Kedaluwarsa pada: ${formatDate(latest.ssl_expires_at)}`);
+    } else if (latest) {
+      descParts.push(`Status terakhir: ${latest.status} (latensi ${latest.latency_ms ?? '—'} ms)`);
+    }
+
+    setTicketPrefill({
+      service_id: service.id,
+      service_label: service.name,
+      service_opd: service.opd_name,
+      health_check_id: latest?.id ?? null,
+      source: 'health_check',
+      category,
+      priority,
+      title,
+      description: descParts.join('\n'),
+      suggest_csirt: suggestCSIRT,
+    });
+  }
+
+  function handleTicketCreated(created: TicketDetail) {
+    setCreatedTicketNotice({ id: created.id, code: created.ticket_code });
+    setNotice(`Tiket ${created.ticket_code} berhasil dibuat dari temuan monitoring.`);
+    void loadRelatedTickets();
+  }
+
   const sslStatusTone =
     sslDays === null
       ? 'text-slate-500'
@@ -215,29 +317,55 @@ export default function ServiceDetailPage() {
           )}
         </div>
 
-        {canCheckNow && (
-          <button
-            type="button"
-            onClick={() => void handleCheckNow()}
-            disabled={checking}
-            className="inline-flex items-center gap-1.5 rounded-lg bg-sky-600 px-4 py-2 text-sm font-semibold text-white shadow-sm hover:bg-sky-700 disabled:cursor-not-allowed disabled:opacity-60"
-          >
-            {checking ? (
-              <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
-            ) : (
-              <Play className="h-4 w-4" aria-hidden="true" />
-            )}
-            {checking ? 'Sedang Mengecek...' : 'Cek Sekarang'}
-          </button>
-        )}
+        <div className="flex flex-wrap items-center gap-2">
+          {canCheckNow && (
+            <button
+              type="button"
+              onClick={openCreateTicketFromHealth}
+              className={`inline-flex items-center gap-1.5 rounded-lg px-3.5 py-2 text-sm font-semibold shadow-sm ${
+                hasAnomaly
+                  ? 'bg-rose-600 text-white hover:bg-rose-700'
+                  : hasHealthFinding
+                    ? 'bg-amber-600 text-white hover:bg-amber-700'
+                    : 'border border-slate-300 bg-white text-slate-700 hover:bg-slate-50'
+              }`}
+            >
+              <Ticket className="h-4 w-4" aria-hidden="true" />
+              {hasAnomaly ? 'Buat Tiket & Eskalasi CSIRT' : 'Buat Tiket'}
+            </button>
+          )}
+          {canCheckNow && (
+            <button
+              type="button"
+              onClick={() => void handleCheckNow()}
+              disabled={checking}
+              className="inline-flex items-center gap-1.5 rounded-lg bg-sky-600 px-4 py-2 text-sm font-semibold text-white shadow-sm hover:bg-sky-700 disabled:cursor-not-allowed disabled:opacity-60"
+            >
+              {checking ? (
+                <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
+              ) : (
+                <Play className="h-4 w-4" aria-hidden="true" />
+              )}
+              {checking ? 'Sedang Mengecek...' : 'Cek Sekarang'}
+            </button>
+          )}
+        </div>
       </div>
 
       {notice && (
         <div
           role="status"
-          className="rounded-lg bg-emerald-50 px-4 py-2.5 text-sm font-medium text-emerald-800 ring-1 ring-emerald-200"
+          className="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-emerald-50 px-4 py-2.5 text-sm font-medium text-emerald-800 ring-1 ring-emerald-200"
         >
-          {notice}
+          <span>{notice}</span>
+          {createdTicketNotice && (
+            <Link
+              to={`/tickets/${createdTicketNotice.id}`}
+              className="rounded-md bg-emerald-700 px-2.5 py-1 text-xs font-semibold text-white hover:bg-emerald-800"
+            >
+              Buka {createdTicketNotice.code}
+            </Link>
+          )}
         </div>
       )}
 
@@ -270,6 +398,18 @@ export default function ServiceDetailPage() {
                   </span>
                 ))}
               </div>
+              {canCheckNow && (
+                <div className="mt-3">
+                  <button
+                    type="button"
+                    onClick={openCreateTicketFromHealth}
+                    className="inline-flex items-center gap-1.5 rounded-lg bg-rose-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-rose-700"
+                  >
+                    <ShieldAlert className="h-3.5 w-3.5" aria-hidden="true" />
+                    Buat Tiket Anomali &amp; Sarankan Eskalasi BEKASIKAB-CSIRT
+                  </button>
+                </div>
+              )}
             </div>
           </div>
         </section>
@@ -441,6 +581,43 @@ export default function ServiceDetailPage() {
         </section>
       </div>
 
+      {/* Tiket Terkait Layanan */}
+      {relatedTickets.length > 0 && (
+        <section className="overflow-hidden rounded-xl border border-slate-200 bg-white shadow-sm">
+          <div className="flex items-center justify-between border-b border-slate-200 px-5 py-3.5">
+            <h3 className="flex items-center gap-2 text-sm font-semibold text-slate-900">
+              <Ticket className="h-4 w-4 text-sky-600" aria-hidden="true" />
+              Tiket Terkait Layanan Ini ({relatedTickets.length})
+            </h3>
+            <Link to="/tickets" className="text-xs font-semibold text-sky-600 hover:underline">
+              Lihat semua tiket
+            </Link>
+          </div>
+          <div className="divide-y divide-slate-100">
+            {relatedTickets.map((t) => (
+              <div key={t.id} className="flex flex-wrap items-center justify-between gap-2 px-5 py-3 text-sm">
+                <div className="min-w-0">
+                  <Link
+                    to={`/tickets/${t.id}`}
+                    className="font-mono text-xs font-bold text-sky-700 hover:underline"
+                  >
+                    {t.ticket_code}
+                  </Link>
+                  <Link to={`/tickets/${t.id}`} className="ml-2 font-medium text-slate-900 hover:underline">
+                    {t.title}
+                  </Link>
+                </div>
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <TicketStatusBadge status={t.status} />
+                  <TicketPriorityBadge priority={t.priority} />
+                  <EscalationBadge target={t.escalation_target} />
+                </div>
+              </div>
+            ))}
+          </div>
+        </section>
+      )}
+
       {/* Grafik Latensi Ringan */}
       <section className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm">
         <h3 className="mb-3 text-sm font-semibold text-slate-900">Tren Latensi Pengecekan</h3>
@@ -564,6 +741,13 @@ export default function ServiceDetailPage() {
           </div>
         </div>
       </section>
+
+      <CreateTicketModal
+        open={ticketPrefill !== null}
+        prefill={ticketPrefill}
+        onClose={() => setTicketPrefill(null)}
+        onCreated={handleTicketCreated}
+      />
     </div>
   );
 }

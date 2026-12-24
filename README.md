@@ -1,25 +1,25 @@
-# PRIMA Kabupaten Bekasi (Tahap 4: Pilar 2 Data Hygiene & Pilar 3 Kemiripan Fungsi)
+# PRIMA Kabupaten Bekasi (Tahap 5: Pilar 4 Tiket, Eskalasi CSIRT & Laporan CSV)
 
 **PRIMA** (*Pemantauan, Rasionalisasi, Inventaris, & Monitoring Aplikasi*) adalah platform tata kelola dan pemantauan layanan digital **Pemerintah Kabupaten Bekasi** untuk **Diskominfosantik**.
 
-Branch `Tahap_4` menambahkan dua mesin analitik deterministik murni Go: **Pilar 2 (Audit Kebersihan Data)** dan **Pilar 3 (Penyaring Kemiripan Fungsi & Rasionalisasi SPBE)**.
+Branch `Tahap_5` melengkapi keempat pilar fungsional dengan **Pilar 4 (Manajemen Tiket Insiden, Eskalasi BEKASIKAB-CSIRT, Audit Trail Append-Only, dan Ekspor Laporan CSV)**.
 
-## Cakupan Fitur hingga Tahap 4
-- **Tahap 1-3:** Pondasi PostgreSQL + Go chi + React SPA, Auth RBAC 3 peran, CRUD Katalog + Import CSV, serta Pilar 1 External Health Check + Anti-SSRF + Dashboard KPI.
-- **Migrasi `003_similarity_metadata.sql`:** Penambahan kolom `category`, `shared_keywords`, `description_cosine`, `same_url`, serta status tinjauan Bahasa Indonesia pada tabel `similarity_pairs`.
-- **Pilar 2 (Audit Kebersihan Data / `/hygiene`):**
-  - 7 aturan audit deterministik (`missing_or_invalid_url`, `duplicate_url`, `duplicate_name`, `missing_pic`, `short_or_missing_description`, `dead_url`, `metadata_mismatch`).
-  - Perhitungan **Skor Kebersihan Data (0-100)** keseluruhan dan peringkat kepatuhan per OPD, lengkap dengan cakupan `operator_opd` yang tetap mendeteksi duplikat lintas-OPD.
-- **Pilar 3 (Kemiripan Fungsi & Rasionalisasi SPBE / `/similarity`):**
-  - Engine teks murni Go: stopword pemerintahan/Pemkab Bekasi, pembobotan TF-IDF Cosine + Jaccard, klasifikasi 3 kategori (`duplikat_entri`, `indikasi_copy_paste`, `potensi_irisan_fungsi`), serta bukti `shared_keywords`.
-  - Mekanisme `UPSERT` yang mempertahankan keputusan tinjauan manusia (`PATCH /api/v1/similarity/pairs/{id}/review`).
+## Cakupan Fitur hingga Tahap 5
+- **Tahap 1-4:** Pondasi Go/PostgreSQL/React, Auth RBAC 3 peran, Katalog Layanan + Import CSV, Pilar 1 External Health Check + Anti-SSRF, Pilar 2 Audit Data Hygiene, dan Pilar 3 Kemiripan Fungsi TF-IDF Cosine + Jaccard.
+- **Migrasi `004_tickets_metadata.sql`:** Sequence kode tiket `seq_ticket_code` (`INC-YYYY-0001`), kolom integrasi lintas pilar (`source`, `similarity_pair_id`, `hygiene_issue_type`, `escalated_at`), serta *partial unique index* `uq_tickets_active_service_category`.
+- **Pilar 4 (Tiket, Eskalasi CSIRT, & Audit Trail):**
+  - *State machine* terkendali (`open -> in_progress -> resolved -> closed`), catatan wajib saat eskalasi atau penyelesaian, dan riwayat aktivitas permanen *append-only* (`ticket_logs`).
+  - Integrasi 1-klik pembuatan tiket dari temuan Pilar 1, Pilar 2, dan Pilar 3, dengan proteksi anti-duplikasi tiket aktif (`409 Conflict`).
+  - Penegakan cakupan RBAC khusus untuk `admin_kominfo`, `tim_csirt` (tiket keamanan/eskalasi BEKASIKAB-CSIRT), dan `operator_opd` (hanya tiket OPD sendiri hingga `resolved`).
+- **Ekspor Laporan CSV UTF-8 BOM (`/api/v1/reports/*.csv`):** Ekspor layanan, pasangan kemiripan, dan daftar tiket siap buka di Microsoft Excel dengan sanitasi *CSV formula injection* serta dukungan cetak laporan eksekutif.
 
 ## Menjalankan Secara Lokal (Windows PowerShell)
 ```powershell
-# 1. Jalankan migrasi 001-003
+# 1. Jalankan migrasi 001-004
 psql -U prima -d prima_db -f migrations/001_init_schema.sql
 psql -U prima -d prima_db -f migrations/002_health_checks_metadata.sql
 psql -U prima -d prima_db -f migrations/003_similarity_metadata.sql
+psql -U prima -d prima_db -f migrations/004_tickets_metadata.sql
 
 # 2. Backend
 cd backend

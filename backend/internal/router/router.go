@@ -22,6 +22,8 @@ type Handlers struct {
 	Monitoring *handler.MonitoringHandler
 	Hygiene    *handler.HygieneHandler
 	Similarity *handler.SimilarityHandler
+	Tickets    *handler.TicketHandler
+	Reports    *handler.ReportHandler
 	Tokens     *auth.TokenManager
 }
 
@@ -78,6 +80,25 @@ func New(logger *slog.Logger, allowedOrigins []string, h Handlers) http.Handler 
 					r.Post("/run", h.Similarity.Run)
 					r.Patch("/pairs/{id}/review", h.Similarity.ReviewPair)
 				})
+			})
+
+			// Pilar 4 — Manajemen Tiket, Eskalasi BEKASIKAB-CSIRT, & Audit Trail Append-Only
+			r.Route("/tickets", func(r chi.Router) {
+				r.Get("/", h.Tickets.List)
+				r.With(middleware.RequireRole(auth.RoleAdminKominfo, auth.RoleTimCSIRT)).
+					Get("/assignees", h.Tickets.ListAssignees)
+				r.Post("/", h.Tickets.Create)
+				r.Get("/{id}", h.Tickets.Get)
+				r.Patch("/{id}/status", h.Tickets.UpdateStatus)
+				r.Post("/{id}/comments", h.Tickets.AddComment)
+			})
+
+			// Ekspor Laporan Eksekutif (CSV UTF-8 BOM)
+			r.Route("/reports", func(r chi.Router) {
+				r.Get("/services.csv", h.Reports.ServicesCSV)
+				r.With(middleware.RequireRole(auth.RoleAdminKominfo, auth.RoleTimCSIRT)).
+					Get("/similarity.csv", h.Reports.SimilarityCSV)
+				r.Get("/tickets.csv", h.Reports.TicketsCSV)
 			})
 
 			r.Route("/services", func(r chi.Router) {

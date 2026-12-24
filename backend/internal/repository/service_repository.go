@@ -208,6 +208,69 @@ func (r *ServiceRepository) List(ctx context.Context, filter ServiceFilter) ([]S
 	return items, total, nil
 }
 
+// ListAllForExport mengembalikan seluruh layanan yang cocok filter beserta ringkasan health check terakhir untuk ekspor CSV.
+func (r *ServiceRepository) ListAllForExport(ctx context.Context, filter ServiceFilter) ([]ServiceRecord, error) {
+	where := make([]string, 0, 6)
+	args := make([]any, 0, 6)
+
+	if q := strings.TrimSpace(filter.Search); q != "" {
+		args = append(args, "%"+q+"%")
+		idx := len(args)
+		where = append(where, fmt.Sprintf(
+			"(s.name ILIKE $%d OR COALESCE(s.acronym, '') ILIKE $%d OR COALESCE(s.url, '') ILIKE $%d OR s.opd_name ILIKE $%d)",
+			idx, idx, idx, idx,
+		))
+	}
+	if filter.Category != "" {
+		args = append(args, filter.Category)
+		where = append(where, fmt.Sprintf("s.category = $%d", len(args)))
+	}
+	if filter.OPDName != "" {
+		args = append(args, filter.OPDName)
+		where = append(where, fmt.Sprintf("lower(btrim(s.opd_name)) = lower(btrim($%d))", len(args)))
+	}
+	if filter.LifecycleStatus != "" {
+		args = append(args, filter.LifecycleStatus)
+		where = append(where, fmt.Sprintf("s.lifecycle_status = $%d", len(args)))
+	} else if !filter.IncludeArchived {
+		where = append(where, "s.lifecycle_status <> 'diarsipkan'")
+	}
+	if filter.HealthStatus != "" {
+		if filter.HealthStatus == "unchecked" {
+			where = append(where, "s.last_health_status IS NULL")
+		} else {
+			args = append(args, filter.HealthStatus)
+			where = append(where, fmt.Sprintf("s.last_health_status = $%d", len(args)))
+		}
+	}
+
+	clause := ""
+	if len(where) > 0 {
+		clause = "WHERE " + strings.Join(where, " AND ")
+	}
+
+	q := fmt.Sprintf(
+		"SELECT %s FROM services s %s %s ORDER BY s.opd_name ASC, s.name ASC, s.id ASC",
+		serviceColumnsAliased, latestHealthJoin, clause,
+	)
+
+	rows, err := r.pool.Query(ctx, q, args...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	items := make([]ServiceRecord, 0)
+	for rows.Next() {
+		item, err := scanServiceWithHealth(rows)
+		if err != nil {
+			return nil, err
+		}
+		items = append(items, item)
+	}
+	return items, rows.Err()
+}
+
 // ListOPDs mengembalikan daftar unik nama OPD yang ada di katalog layanan.
 func (r *ServiceRepository) ListOPDs(ctx context.Context) ([]string, error) {
 	const q = `SELECT DISTINCT opd_name FROM services ORDER BY opd_name ASC`

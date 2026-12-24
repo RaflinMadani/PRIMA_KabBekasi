@@ -87,6 +87,46 @@ func (r *UserRepository) UpdateLastLogin(ctx context.Context, userID int64) erro
 	return err
 }
 
+// AssigneeOption adalah ringkasan akun pengguna aktif yang dapat ditugaskan menangani tiket.
+type AssigneeOption struct {
+	ID       int64   `json:"id"`
+	Username string  `json:"username"`
+	FullName string  `json:"full_name"`
+	Role     string  `json:"role"`
+	OPDName  *string `json:"opd_name"`
+}
+
+// ListActiveAssignees mengembalikan daftar pengguna aktif untuk pilihan penanggung jawab tiket.
+func (r *UserRepository) ListActiveAssignees(ctx context.Context) ([]AssigneeOption, error) {
+	const q = `
+		SELECT id, username, full_name, role, opd_name
+		FROM users
+		WHERE is_active = TRUE
+		ORDER BY
+			CASE role
+				WHEN 'admin_kominfo' THEN 1
+				WHEN 'tim_csirt' THEN 2
+				ELSE 3
+			END ASC,
+			full_name ASC`
+
+	rows, err := r.pool.Query(ctx, q)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	items := make([]AssigneeOption, 0)
+	for rows.Next() {
+		var item AssigneeOption
+		if err := rows.Scan(&item.ID, &item.Username, &item.FullName, &item.Role, &item.OPDName); err != nil {
+			return nil, err
+		}
+		items = append(items, item)
+	}
+	return items, rows.Err()
+}
+
 // EnsureAdmin membuat akun admin awal bila username belum terdaftar.
 // Mengembalikan (userID, created, error).
 func (r *UserRepository) EnsureAdmin(ctx context.Context, username, passwordHash, fullName string) (int64, bool, error) {

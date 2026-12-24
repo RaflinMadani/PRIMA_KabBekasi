@@ -11,8 +11,10 @@ import NotFoundPage from './pages/NotFoundPage';
 import ServiceDetailPage from './pages/ServiceDetailPage';
 import ServicesPage from './pages/ServicesPage';
 import SimilarityPage from './pages/SimilarityPage';
+import TicketDetailPage from './pages/TicketDetailPage';
+import TicketsPage from './pages/TicketsPage';
 
-const IMPLEMENTED_PILLAR_PATHS = new Set(['/monitoring', '/hygiene', '/similarity']);
+const IMPLEMENTED_PILLAR_PATHS = new Set(['/monitoring', '/hygiene', '/similarity', '/tickets']);
 
 export default function App() {
   return (
@@ -27,9 +29,12 @@ export default function App() {
             <Route path="/monitoring" element={<DashboardPage />} />
             <Route path="/hygiene" element={<DataHygienePage />} />
             <Route path="/similarity" element={<SimilarityPage />} />
-            {/* Redirect path lama ke rute resmi Tahap 4 */}
+            <Route path="/tickets" element={<TicketsPage />} />
+            <Route path="/tickets/:id" element={<TicketDetailPage />} />
+            {/* Redirect path lama ke rute resmi */}
             <Route path="/data-hygiene" element={<Navigate to="/hygiene" replace />} />
             <Route path="/rasionalisasi" element={<Navigate to="/similarity" replace />} />
+            <Route path="/tiket" element={<Navigate to="/tickets" replace />} />
             {pillarNavItems
               .filter((item) => !IMPLEMENTED_PILLAR_PATHS.has(item.path))
               .map((item) => (

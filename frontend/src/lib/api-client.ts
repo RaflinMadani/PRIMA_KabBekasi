@@ -22,12 +22,14 @@ export const ClientErrorCode = {
 export class ApiError extends Error {
   readonly code: string;
   readonly status: number;
+  readonly details?: Record<string, unknown>;
 
-  constructor(code: string, message: string, status: number) {
+  constructor(code: string, message: string, status: number, details?: Record<string, unknown>) {
     super(message);
     this.name = 'ApiError';
     this.code = code;
     this.status = status;
+    this.details = details;
   }
 }
 
@@ -89,7 +91,7 @@ async function request<T, M = unknown>(
     if (response.status === 401 && !isAuthEndpoint && onUnauthorizedHandler) {
       onUnauthorizedHandler();
     }
-    throw new ApiError(payload.error.code, payload.error.message, response.status);
+    throw new ApiError(payload.error.code, payload.error.message, response.status, payload.error.details);
   }
   return payload as ApiSuccess<T, M>;
 }
