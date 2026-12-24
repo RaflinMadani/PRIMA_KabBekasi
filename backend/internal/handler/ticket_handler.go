@@ -178,11 +178,16 @@ func (h *TicketHandler) writeError(w http.ResponseWriter, r *http.Request, logMs
 	var dupErr *repository.DuplicateActiveTicketError
 	switch {
 	case errors.As(err, &dupErr):
-		httpx.ErrorWithDetails(w, http.StatusConflict, httpx.CodeConflict, dupErr.Error(), map[string]any{
-			"existing_ticket_id":     dupErr.ExistingTicketID,
-			"existing_ticket_code":   dupErr.ExistingTicketCode,
-			"existing_ticket_status": dupErr.ExistingTicketStatus,
-		})
+		details := map[string]any{}
+		if dupErr.ExistingTicketID > 0 {
+			details["existing_ticket_id"] = dupErr.ExistingTicketID
+		}
+		if dupErr.ExistingTicketCode != "" {
+			details["existing_ticket_code"] = dupErr.ExistingTicketCode
+		}
+		httpx.ErrorWithDetails(w, http.StatusConflict, httpx.CodeConflict, repository.ErrMsgDuplicateActiveTicket, details)
+	case repository.IsDuplicateActiveTicketPgError(err):
+		httpx.ErrorWithDetails(w, http.StatusConflict, httpx.CodeConflict, repository.ErrMsgDuplicateActiveTicket, map[string]any{})
 	case errors.Is(err, service.ErrValidation):
 		msg := strings.TrimPrefix(err.Error(), service.ErrValidation.Error()+": ")
 		httpx.Error(w, http.StatusUnprocessableEntity, httpx.CodeValidation, msg)

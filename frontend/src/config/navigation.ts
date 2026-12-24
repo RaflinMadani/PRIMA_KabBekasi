@@ -18,41 +18,41 @@ export interface NavItem {
 export const dashboardNavItem: NavItem = {
   path: '/',
   label: 'Dashboard',
-  description: 'Ringkasan status sistem PRIMA',
+  description: 'Ringkasan kesehatan dan tata kelola layanan digital.',
   icon: LayoutDashboard,
 };
 
 export const catalogNavItem: NavItem = {
   path: '/services',
   label: 'Katalog Layanan',
-  description: 'Inventaris layanan digital Pemdigi & internal lintas OPD Kabupaten Bekasi.',
+  description: 'Daftar layanan digital lintas OPD Kabupaten Bekasi.',
   icon: Database,
 };
 
-/** Empat pilar PRIMA. Urutan di sini menentukan urutan menu sidebar. */
+/** Menu modul utama PRIMA. Urutan di sini menentukan urutan menu sidebar. */
 export const pillarNavItems: NavItem[] = [
   {
     path: '/monitoring',
-    label: 'External Health Check',
-    description: 'Status HTTP, latensi, masa aktif SSL, dan deteksi dini anomali konten layanan publik.',
+    label: 'Pemantauan Layanan',
+    description: 'Pantau ketersediaan, latensi, masa aktif SSL, dan anomali konten.',
     icon: Activity,
   },
   {
     path: '/hygiene',
-    label: 'Data Hygiene Audit',
-    description: 'Deteksi entri duplikat, URL mati/kosong, PIC kosong, dan metadata yang tidak sesuai.',
+    label: 'Audit Kebersihan Data',
+    description: 'Temukan URL bermasalah, data duplikat, kontak PIC kosong, dan metadata tidak sesuai.',
     icon: ClipboardCheck,
   },
   {
     path: '/similarity',
-    label: 'Rasionalisasi SPBE',
-    description: 'Penyaring kemiripan fungsi (TF-IDF, Cosine & Jaccard) dengan alur review manusia.',
+    label: 'Kemiripan & Rasionalisasi',
+    description: 'Bandingkan layanan dengan fungsi serupa untuk tinjauan konsolidasi.',
     icon: GitCompareArrows,
   },
   {
     path: '/tickets',
     label: 'Tiket & Eskalasi',
-    description: 'Alur Open → In Progress → Resolved → Closed, eskalasi PIC OPD & BEKASIKAB-CSIRT.',
+    description: 'Kelola tindak lanjut insiden dan eskalasi ke PIC OPD atau CSIRT.',
     icon: Ticket,
   },
 ];

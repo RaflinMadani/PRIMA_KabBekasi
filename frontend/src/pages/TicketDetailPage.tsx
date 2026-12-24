@@ -21,7 +21,7 @@ import {
 import { useCallback, useEffect, useState } from 'react';
 import { Link, useParams } from 'react-router';
 import { useAuth } from '../features/auth/AuthContext';
-import { ROLE_LABELS } from '../features/auth/types';
+import { formatUserIdentity } from '../features/auth/types';
 import { HYGIENE_ISSUE_LABELS } from '../features/hygiene/types';
 import {
   addTicketComment,
@@ -48,11 +48,7 @@ import {
   type TicketStatus,
 } from '../features/tickets/types';
 import { ApiError } from '../lib/api-client';
-
-function formatDateTime(iso: string | null | undefined) {
-  if (!iso) return '—';
-  return new Date(iso).toLocaleString('id-ID', { dateStyle: 'medium', timeStyle: 'medium' });
-}
+import { formatDateTimeWIB } from '../lib/format-date';
 
 const LOG_ICON_STYLE: Record<TicketLogAction, string> = {
   created: 'bg-sky-100 text-sky-700 ring-sky-200',
@@ -134,7 +130,7 @@ export default function TicketDetailPage() {
     return (
       <div className="mx-auto flex max-w-6xl items-center justify-center py-20 text-sm text-slate-500">
         <Loader2 className="mr-2 h-5 w-5 animate-spin text-sky-600" aria-hidden="true" />
-        Memuat detail tiket &amp; Audit Trail...
+        Memuat detail tiket...
       </div>
     );
   }
@@ -195,7 +191,7 @@ export default function TicketDetailPage() {
       });
       setTicket(res.data);
       setStatusNote('');
-      showSuccess(`Status tiket berhasil diubah ke ${TICKET_STATUS_LABELS[nextStatus]} dan dicatat di Audit Trail.`);
+      showSuccess(`Status tiket berhasil diubah ke ${TICKET_STATUS_LABELS[nextStatus]}.`);
     } catch (err) {
       setError(err instanceof ApiError ? err.message : 'Gagal memperbarui status tiket.');
     } finally {
@@ -221,7 +217,7 @@ export default function TicketDetailPage() {
       setTicket(res.data);
       setEscalateNote('');
       setShowEscalateBox(false);
-      showSuccess('Tiket berhasil dieskalasi ke BEKASIKAB-CSIRT dan dicatat di Audit Trail.');
+      showSuccess('Tiket berhasil dieskalasi ke BEKASIKAB-CSIRT.');
     } catch (err) {
       setError(err instanceof ApiError ? err.message : 'Gagal mengeskalasi tiket ke BEKASIKAB-CSIRT.');
     } finally {
@@ -268,7 +264,7 @@ export default function TicketDetailPage() {
       const res = await addTicketComment(ticket.id, { note: commentNote.trim() });
       setTicket((cur) => (cur ? { ...cur, logs: [...cur.logs, res.data] } : cur));
       setCommentNote('');
-      showSuccess('Catatan tindak lanjut berhasil ditambahkan ke Audit Trail.');
+      showSuccess('Catatan tindak lanjut berhasil ditambahkan.');
     } catch (err) {
       setError(err instanceof ApiError ? err.message : 'Gagal menambahkan catatan tindak lanjut.');
     } finally {
@@ -341,8 +337,7 @@ export default function TicketDetailPage() {
             <div className="min-w-0 flex-1">
               <h3 className="text-sm font-bold text-rose-900">Konfirmasi Eskalasi ke BEKASIKAB-CSIRT</h3>
               <p className="mt-1 text-xs text-rose-800">
-                Eskalasi akan mengalihkan tiket ke jalur penanganan insiden keamanan siber Tim BEKASIKAB-CSIRT dan
-                mencatat jejak audit permanen.
+                Tiket akan diteruskan ke Tim BEKASIKAB-CSIRT untuk penanganan insiden keamanan.
               </p>
               <form onSubmit={(e) => void handleEscalateCSIRT(e)} className="mt-3 space-y-3">
                 <div>
@@ -456,7 +451,7 @@ export default function TicketDetailPage() {
             {isClosed ? (
               <div className="mt-4 flex items-center gap-2 rounded-lg bg-slate-100 p-3 text-xs text-slate-600">
                 <Lock className="h-4 w-4 shrink-0 text-slate-500" aria-hidden="true" />
-                Tiket ini telah berstatus <strong>Closed</strong> pada {formatDateTime(ticket.closed_at)} dan bersifat
+                Tiket ini telah berstatus <strong>Closed</strong> pada {formatDateTimeWIB(ticket.closed_at)} dan bersifat
                 arsip baca-saja.
               </div>
             ) : !canActOnTicket ? (
@@ -570,21 +565,21 @@ export default function TicketDetailPage() {
             </section>
           )}
 
-          {/* Timeline Kronologis Audit Trail (Append-Only) */}
+          {/* Riwayat Aktivitas */}
           <section className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm">
             <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 pb-3">
               <h3 className="flex items-center gap-2 text-sm font-semibold text-slate-900">
                 <History className="h-4 w-4 text-sky-600" aria-hidden="true" />
-                Audit Trail Kronologis ({ticket.logs.length})
+                Riwayat Aktivitas ({ticket.logs.length})
               </h3>
               <span className="inline-flex items-center gap-1 rounded-full bg-slate-100 px-2.5 py-0.5 text-[11px] font-semibold text-slate-600">
                 <ShieldCheck className="h-3.5 w-3.5 text-emerald-600" aria-hidden="true" />
-                Append-Only · Tidak Dapat Diubah
+                Tercatat Permanen
               </span>
             </div>
 
             {ticket.logs.length === 0 ? (
-              <p className="py-6 text-center text-xs text-slate-400">Belum ada catatan audit trail.</p>
+              <p className="py-6 text-center text-xs text-slate-400">Belum ada riwayat aktivitas.</p>
             ) : (
               <ol className="mt-5 space-y-5 border-l-2 border-slate-200 pl-5">
                 {ticket.logs.map((entry) => (
@@ -611,7 +606,7 @@ export default function TicketDetailPage() {
                           )}
                         </div>
                         <time className="font-mono text-[11px] text-slate-400">
-                          {formatDateTime(entry.created_at)}
+                          {formatDateTimeWIB(entry.created_at)}
                         </time>
                       </div>
 
@@ -622,8 +617,7 @@ export default function TicketDetailPage() {
                       )}
 
                       <p className="mt-2 text-[11px] text-slate-500">
-                        Oleh <span className="font-semibold text-slate-700">{entry.actor_name}</span> (
-                        {ROLE_LABELS[entry.actor_role]})
+                        Oleh <span className="font-semibold text-slate-700">{formatUserIdentity(entry.actor_name, entry.actor_role)}</span>
                       </p>
                     </div>
                   </li>
@@ -720,7 +714,7 @@ export default function TicketDetailPage() {
                     <option value="">— Belum Ditugaskan —</option>
                     {assignees.map((u) => (
                       <option key={u.id} value={u.id}>
-                        {u.full_name} ({ROLE_LABELS[u.role]})
+                        {formatUserIdentity(u.full_name, u.role)}
                       </option>
                     ))}
                   </select>
@@ -767,21 +761,21 @@ export default function TicketDetailPage() {
               </div>
               <div className="flex items-center justify-between py-2">
                 <dt className="text-slate-500">Dibuat</dt>
-                <dd className="text-right font-mono text-slate-700">{formatDateTime(ticket.created_at)}</dd>
+                <dd className="text-right font-mono text-slate-700">{formatDateTimeWIB(ticket.created_at)}</dd>
               </div>
               {ticket.escalated_at && (
                 <div className="flex items-center justify-between py-2">
                   <dt className="text-rose-600">Eskalasi CSIRT</dt>
-                  <dd className="text-right font-mono text-rose-700">{formatDateTime(ticket.escalated_at)}</dd>
+                  <dd className="text-right font-mono text-rose-700">{formatDateTimeWIB(ticket.escalated_at)}</dd>
                 </div>
               )}
               <div className="flex items-center justify-between py-2">
                 <dt className="text-slate-500">Diselesaikan</dt>
-                <dd className="text-right font-mono text-slate-700">{formatDateTime(ticket.resolved_at)}</dd>
+                <dd className="text-right font-mono text-slate-700">{formatDateTimeWIB(ticket.resolved_at)}</dd>
               </div>
               <div className="flex items-center justify-between py-2">
                 <dt className="text-slate-500">Ditutup</dt>
-                <dd className="text-right font-mono text-slate-700">{formatDateTime(ticket.closed_at)}</dd>
+                <dd className="text-right font-mono text-slate-700">{formatDateTimeWIB(ticket.closed_at)}</dd>
               </div>
             </dl>
           </section>

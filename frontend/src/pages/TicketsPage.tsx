@@ -39,11 +39,7 @@ import {
   type TicketStatus,
 } from '../features/tickets/types';
 import { ApiError } from '../lib/api-client';
-
-function formatTime(iso: string | null | undefined) {
-  if (!iso) return '—';
-  return new Date(iso).toLocaleString('id-ID', { dateStyle: 'medium', timeStyle: 'short' });
-}
+import { formatDateTimeWIB } from '../lib/format-date';
 
 export default function TicketsPage() {
   const { user } = useAuth();
@@ -152,7 +148,7 @@ export default function TicketsPage() {
 
   function handleCreated(created: TicketDetail) {
     setNotice({
-      text: `Tiket ${created.ticket_code} berhasil dibuat dan tercatat di Audit Trail.`,
+      text: `Tiket ${created.ticket_code} berhasil dibuat.`,
       ticketId: created.id,
       ticketCode: created.ticket_code,
     });
@@ -179,18 +175,13 @@ export default function TicketsPage() {
     <div className="mx-auto max-w-7xl space-y-6">
       {/* Header & Aksi */}
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <div>
-          <h2 className="text-base font-semibold text-slate-900">
-            Manajemen Tiket Insiden &amp; Eskalasi BEKASIKAB-CSIRT
-          </h2>
-          <p className="text-xs text-slate-500">
-            Alur terkendali Open &rarr; In Progress &rarr; Resolved &rarr; Closed dengan Audit Trail append-only.
-            {isOperator && user?.opd_name && (
-              <span className="ml-2 inline-flex rounded-full bg-sky-50 px-2 py-0.5 font-medium text-sky-700 ring-1 ring-sky-200">
-                Cakupan OPD: {user.opd_name}
-              </span>
-            )}
-          </p>
+        <div className="flex flex-wrap items-center gap-2">
+          <h2 className="text-base font-semibold text-slate-900">Tiket &amp; Eskalasi</h2>
+          {isOperator && user?.opd_name && (
+            <span className="inline-flex rounded-full bg-sky-50 px-2.5 py-0.5 text-xs font-medium text-sky-700 ring-1 ring-sky-200">
+              Cakupan OPD: {user.opd_name}
+            </span>
+          )}
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
@@ -471,10 +462,10 @@ export default function TicketsPage() {
               className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm outline-none focus:border-sky-500 focus:ring-2 focus:ring-sky-200"
             >
               <option value="">Semua Sumber Temuan</option>
-              <option value="health_check">Pilar 1 · Health Check</option>
-              <option value="data_hygiene">Pilar 2 · Data Hygiene</option>
-              <option value="similarity">Pilar 3 · Kemiripan Fungsi</option>
-              <option value="manual">Input Manual</option>
+              <option value="health_check">Pemantauan Layanan</option>
+              <option value="data_hygiene">Audit Kebersihan Data</option>
+              <option value="similarity">Kemiripan Layanan</option>
+              <option value="manual">Manual</option>
             </select>
           </div>
 
@@ -544,7 +535,7 @@ export default function TicketsPage() {
                   <td colSpan={7} className="px-4 py-12 text-center text-slate-500">
                     {hasActiveFilter
                       ? 'Tidak ada tiket yang cocok dengan filter saat ini.'
-                      : 'Belum ada tiket tercatat. Klik "Buat Tiket Baru" atau buat langsung dari temuan di Pilar 1–3.'}
+                      : 'Belum ada tiket tercatat. Klik "Buat Tiket Baru" untuk membuat tiket.'}
                   </td>
                 </tr>
               ) : (
@@ -597,7 +588,7 @@ export default function TicketsPage() {
                       <p className="mt-0.5 text-[11px] text-slate-400">Pelapor: {ticket.reporter_name}</p>
                     </td>
                     <td className="whitespace-nowrap px-4 py-3 text-xs text-slate-500">
-                      {formatTime(ticket.created_at)}
+                      {formatDateTimeWIB(ticket.created_at)}
                     </td>
                     <td className="whitespace-nowrap px-4 py-3 text-right">
                       <Link

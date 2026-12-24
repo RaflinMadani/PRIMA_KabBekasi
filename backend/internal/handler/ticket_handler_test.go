@@ -11,6 +11,8 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/jackc/pgx/v5/pgconn"
+
 	"github.com/RaflinMadani/PRIMA_KabBekasi/backend/internal/auth"
 	"github.com/RaflinMadani/PRIMA_KabBekasi/backend/internal/repository"
 	"github.com/RaflinMadani/PRIMA_KabBekasi/backend/internal/service"
@@ -78,11 +80,58 @@ func TestTicketHandler_CreateReturns409ConflictWithExistingTicketID(t *testing.T
 	if parsed.Success || parsed.Error.Code != "CONFLICT" {
 		t.Fatalf("envelope error tidak sesuai: %+v", parsed)
 	}
+	if parsed.Error.Message != repository.ErrMsgDuplicateActiveTicket {
+		t.Fatalf("pesan conflict diharapkan %q, dapat %q", repository.ErrMsgDuplicateActiveTicket, parsed.Error.Message)
+	}
 	if gotID, ok := parsed.Error.Details["existing_ticket_id"].(float64); !ok || int64(gotID) != 42 {
 		t.Fatalf("existing_ticket_id diharapkan 42, dapat %+v", parsed.Error.Details)
 	}
 	if gotCode, _ := parsed.Error.Details["existing_ticket_code"].(string); gotCode != "INC-2026-0042" {
 		t.Fatalf("existing_ticket_code diharapkan INC-2026-0042, dapat %q", gotCode)
+	}
+}
+
+func TestTicketHandler_CreateReturns409OnPgUniqueViolation23505(t *testing.T) {
+	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
+	h := NewTicketHandler(&stubTicketManager{
+		createErr: &pgconn.PgError{
+			Code:           "23505",
+			ConstraintName: "uq_tickets_active_service_category",
+			Message:        `duplicate key value violates unique constraint "uq_tickets_active_service_category"`,
+		},
+	}, logger)
+
+	body := strings.NewReader(`{"service_id":10,"title":"SSL Kritis","category":"ssl"}`)
+	req := httptest.NewRequest(http.MethodPost, "/api/v1/tickets", body)
+	req = req.WithContext(auth.WithIdentity(req.Context(), auth.Identity{
+		UserID:   1,
+		Username: "admin",
+		Role:     auth.RoleAdminKominfo,
+	}))
+	rr := httptest.NewRecorder()
+
+	h.Create(rr, req)
+
+	if rr.Code != http.StatusConflict {
+		t.Fatalf("status HTTP diharapkan 409, dapat %d (%s)", rr.Code, rr.Body.String())
+	}
+
+	var parsed struct {
+		Success bool `json:"success"`
+		Error   struct {
+			Code    string         `json:"code"`
+			Message string         `json:"message"`
+			Details map[string]any `json:"details"`
+		} `json:"error"`
+	}
+	if err := json.Unmarshal(rr.Body.Bytes(), &parsed); err != nil {
+		t.Fatalf("gagal decode response 409: %v", err)
+	}
+	if parsed.Success || parsed.Error.Code != "CONFLICT" {
+		t.Fatalf("envelope error tidak sesuai: %+v", parsed)
+	}
+	if parsed.Error.Message != repository.ErrMsgDuplicateActiveTicket {
+		t.Fatalf("pesan conflict diharapkan %q, dapat %q", repository.ErrMsgDuplicateActiveTicket, parsed.Error.Message)
 	}
 }
 

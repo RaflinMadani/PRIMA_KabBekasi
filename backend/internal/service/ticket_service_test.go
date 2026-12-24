@@ -336,10 +336,11 @@ func TestTicketService_DuplicateActiveTicketProtection(t *testing.T) {
 	}
 
 	// Duplikat aktif (service_id=10, category=ssl) harus mengembalikan DuplicateActiveTicketError beserta ID tiket eksisting.
+	// Sekaligus pastikan pencocokan kategori konsisten meski memiliki spasi atau huruf kapital.
 	_, err = svc.Create(ctx, admin, CreateTicketPayload{
 		ServiceID: 10,
 		Title:     "SSL kedaluwarsa lagi",
-		Category:  TicketCategorySSL,
+		Category:  " SSL ",
 		Priority:  TicketPriorityCritical,
 	})
 	var dupErr *repository.DuplicateActiveTicketError
@@ -349,6 +350,9 @@ func TestTicketService_DuplicateActiveTicketProtection(t *testing.T) {
 	if dupErr.ExistingTicketID != first.ID || dupErr.ExistingTicketCode != first.TicketCode {
 		t.Fatalf("detail duplikat tidak cocok: got id=%d code=%s, want id=%d code=%s",
 			dupErr.ExistingTicketID, dupErr.ExistingTicketCode, first.ID, first.TicketCode)
+	}
+	if dupErr.Error() != repository.ErrMsgDuplicateActiveTicket {
+		t.Fatalf("pesan DuplicateActiveTicketError tidak sesuai: got %q, want %q", dupErr.Error(), repository.ErrMsgDuplicateActiveTicket)
 	}
 
 	// Kategori berbeda untuk layanan yang sama tetap diizinkan.

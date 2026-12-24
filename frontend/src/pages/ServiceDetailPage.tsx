@@ -40,16 +40,7 @@ import {
 } from '../features/tickets/TicketBadges';
 import type { TicketDetail, TicketItem, TicketPrefill } from '../features/tickets/types';
 import { ApiError } from '../lib/api-client';
-
-function formatDateTime(iso: string | null | undefined) {
-  if (!iso) return '—';
-  return new Date(iso).toLocaleString('id-ID', { dateStyle: 'medium', timeStyle: 'medium' });
-}
-
-function formatDate(iso: string | null | undefined) {
-  if (!iso) return '—';
-  return new Date(iso).toLocaleDateString('id-ID', { dateStyle: 'long' });
-}
+import { formatDateTimeWIB, formatDateWIB, formatObservationTime } from '../lib/format-date';
 
 export default function ServiceDetailPage() {
   const { id } = useParams();
@@ -243,9 +234,11 @@ export default function ServiceDetailPage() {
           : `[SSL Kritis] Sertifikat HTTPS ${service.name} sisa ${sslDays} hari`;
       descParts.push(`Sisa masa aktif SSL: ${sslDays} hari`);
       if (latest?.ssl_issuer) descParts.push(`Penerbit SSL: ${latest.ssl_issuer}`);
-      if (latest?.ssl_expires_at) descParts.push(`Kedaluwarsa pada: ${formatDate(latest.ssl_expires_at)}`);
+      if (latest?.ssl_expires_at) descParts.push(`Kedaluwarsa pada: ${formatDateWIB(latest.ssl_expires_at)}`);
     } else if (latest) {
-      descParts.push(`Status terakhir: ${latest.status} (latensi ${latest.latency_ms ?? '—'} ms)`);
+      descParts.push(
+        `Status terakhir: ${HEALTH_STATUS_LABELS[latest.status]} (latensi ${latest.latency_ms ?? '—'} ms)`,
+      );
     }
 
     setTicketPrefill({
@@ -301,6 +294,7 @@ export default function ServiceDetailPage() {
             />
           </div>
           <p className="text-sm text-slate-600">{service.opd_name}</p>
+          <p className="text-xs text-slate-500">{formatObservationTime(service.last_checked_at)}</p>
           {service.url ? (
             <a
               href={service.url}
@@ -406,7 +400,7 @@ export default function ServiceDetailPage() {
                     className="inline-flex items-center gap-1.5 rounded-lg bg-rose-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-rose-700"
                   >
                     <ShieldAlert className="h-3.5 w-3.5" aria-hidden="true" />
-                    Buat Tiket Anomali &amp; Sarankan Eskalasi BEKASIKAB-CSIRT
+                    Buat Tiket &amp; Eskalasi CSIRT
                   </button>
                 </div>
               )}
@@ -448,15 +442,15 @@ export default function ServiceDetailPage() {
               </dd>
             </div>
             <div className="flex items-center justify-between gap-3 py-2">
-              <dt className="shrink-0 text-slate-500">Final URL</dt>
+              <dt className="shrink-0 text-slate-500">URL Akhir</dt>
               <dd className="truncate text-right font-mono text-xs text-slate-700" title={latest?.final_url ?? ''}>
                 {latest?.final_url ?? '—'}
               </dd>
             </div>
             <div className="flex items-center justify-between py-2">
-              <dt className="text-slate-500">Waktu Cek</dt>
+              <dt className="text-slate-500">Waktu Pengamatan</dt>
               <dd className="text-right text-xs font-medium text-slate-700">
-                {formatDateTime(service.last_checked_at)}
+                {formatDateTimeWIB(service.last_checked_at)}
               </dd>
             </div>
           </dl>
@@ -505,7 +499,7 @@ export default function ServiceDetailPage() {
                 </div>
                 <div className="flex items-center justify-between py-2">
                   <dt className="text-slate-500">Berlaku Hingga</dt>
-                  <dd className="font-medium text-slate-800">{formatDate(latest?.ssl_expires_at)}</dd>
+                  <dd className="font-medium text-slate-800">{formatDateWIB(latest?.ssl_expires_at)}</dd>
                 </div>
                 <div className="flex items-center justify-between py-2">
                   <dt className="text-slate-500">Sisa Masa Aktif</dt>
@@ -635,7 +629,7 @@ export default function ServiceDetailPage() {
           <table className="min-w-full divide-y divide-slate-200 text-left text-sm">
             <thead className="bg-slate-50 text-xs font-semibold uppercase tracking-wide text-slate-500">
               <tr>
-                <th className="px-4 py-3">Waktu Cek</th>
+                <th className="px-4 py-3">Waktu Pengamatan</th>
                 <th className="px-4 py-3">Status</th>
                 <th className="px-4 py-3">HTTP</th>
                 <th className="px-4 py-3">Latensi</th>
@@ -655,7 +649,7 @@ export default function ServiceDetailPage() {
                 history.map((row) => (
                   <tr key={row.id} className="hover:bg-slate-50/80">
                     <td className="whitespace-nowrap px-4 py-3 text-xs text-slate-700">
-                      {formatDateTime(row.checked_at)}
+                      {formatDateTimeWIB(row.checked_at)}
                     </td>
                     <td className="whitespace-nowrap px-4 py-3">
                       <HealthStatusBadge status={row.status} showLatency={false} />
@@ -703,8 +697,8 @@ export default function ServiceDetailPage() {
                         <span className="text-slate-400">—</span>
                       )}
                     </td>
-                    <td className="whitespace-nowrap px-4 py-3 text-xs capitalize text-slate-500">
-                      {row.trigger_source}
+                    <td className="whitespace-nowrap px-4 py-3 text-xs text-slate-500">
+                      {row.trigger_source === 'scheduler' ? 'Otomatis' : 'Manual'}
                     </td>
                   </tr>
                 ))

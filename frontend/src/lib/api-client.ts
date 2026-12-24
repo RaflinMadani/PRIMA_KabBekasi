@@ -91,7 +91,12 @@ async function request<T, M = unknown>(
     if (response.status === 401 && !isAuthEndpoint && onUnauthorizedHandler) {
       onUnauthorizedHandler();
     }
-    throw new ApiError(payload.error.code, payload.error.message, response.status, payload.error.details);
+    const rawDetails = payload.error.details;
+    const details =
+      typeof rawDetails === 'object' && rawDetails !== null && !Array.isArray(rawDetails)
+        ? (rawDetails as Record<string, unknown>)
+        : undefined;
+    throw new ApiError(payload.error.code, payload.error.message, response.status, details);
   }
   return payload as ApiSuccess<T, M>;
 }

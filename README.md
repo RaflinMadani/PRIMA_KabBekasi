@@ -1,17 +1,13 @@
-# PRIMA Kabupaten Bekasi (Tahap 5: Pilar 4 Tiket, Eskalasi CSIRT & Laporan CSV)
+# PRIMA Kabupaten Bekasi (Tahap 6: Konsistensi 409 Tiket, Waktu WIB & Polish Konsol)
 
-**PRIMA** (*Pemantauan, Rasionalisasi, Inventaris, & Monitoring Aplikasi*) adalah platform tata kelola dan pemantauan layanan digital **Pemerintah Kabupaten Bekasi** untuk **Diskominfosantik**.
+**PRIMA** (*Pemantauan, Rasionalisasi, Inventaris, & Monitoring Aplikasi*) adalah platform tata kelola, audit kualitas data, rasionalisasi aplikasi SPBE, dan pemantauan kesehatan layanan digital **Pemerintah Kabupaten Bekasi** untuk **Diskominfosantik**.
 
-Branch `Tahap_5` melengkapi keempat pilar fungsional dengan **Pilar 4 (Manajemen Tiket Insiden, Eskalasi BEKASIKAB-CSIRT, Audit Trail Append-Only, dan Ekspor Laporan CSV)**.
+Branch `Tahap_6` berfokus pada penyempurnaan konsistensi respons API anti-duplikasi tiket, standardisasi waktu pengamatan WIB, serta penyempurnaan antarmuka konsol operasional lintas seluruh modul.
 
-## Cakupan Fitur hingga Tahap 5
-- **Tahap 1-4:** Pondasi Go/PostgreSQL/React, Auth RBAC 3 peran, Katalog Layanan + Import CSV, Pilar 1 External Health Check + Anti-SSRF, Pilar 2 Audit Data Hygiene, dan Pilar 3 Kemiripan Fungsi TF-IDF Cosine + Jaccard.
-- **Migrasi `004_tickets_metadata.sql`:** Sequence kode tiket `seq_ticket_code` (`INC-YYYY-0001`), kolom integrasi lintas pilar (`source`, `similarity_pair_id`, `hygiene_issue_type`, `escalated_at`), serta *partial unique index* `uq_tickets_active_service_category`.
-- **Pilar 4 (Tiket, Eskalasi CSIRT, & Audit Trail):**
-  - *State machine* terkendali (`open -> in_progress -> resolved -> closed`), catatan wajib saat eskalasi atau penyelesaian, dan riwayat aktivitas permanen *append-only* (`ticket_logs`).
-  - Integrasi 1-klik pembuatan tiket dari temuan Pilar 1, Pilar 2, dan Pilar 3, dengan proteksi anti-duplikasi tiket aktif (`409 Conflict`).
-  - Penegakan cakupan RBAC khusus untuk `admin_kominfo`, `tim_csirt` (tiket keamanan/eskalasi BEKASIKAB-CSIRT), dan `operator_opd` (hanya tiket OPD sendiri hingga `resolved`).
-- **Ekspor Laporan CSV UTF-8 BOM (`/api/v1/reports/*.csv`):** Ekspor layanan, pasangan kemiripan, dan daftar tiket siap buka di Microsoft Excel dengan sanitasi *CSV formula injection* serta dukungan cetak laporan eksekutif.
+## Cakupan Fitur hingga Tahap 6
+- **Seluruh 4 Pilar Lengkap (Tahap 1-5):** Auth RBAC 3 peran, Katalog Layanan + Import CSV, Pilar 1 External Health Check + Anti-SSRF, Pilar 2 Data Hygiene Audit, Pilar 3 Kemiripan Fungsi TF-IDF Cosine + Jaccard, serta Pilar 4 Tiket, Eskalasi BEKASIKAB-CSIRT, Audit Trail *append-only*, dan Ekspor CSV UTF-8 BOM.
+- **Konsistensi `409 Conflict` Anti-Duplikasi Tiket:** Pengecekan pra-insert dan fallback PostgreSQL `SQLSTATE 23505` sama-sama mengembalikan `error.details.existing_ticket_id` dan `existing_ticket_code`, dilengkapi *auto-scroll* ke banner peringatan dan tombol langsung **"Buka Tiket yang Ada"** pada `CreateTicketModal`.
+- **Standardisasi Waktu WIB & Polish UI:** Formatter waktu WIB terpusat (`src/lib/format-date.ts`), pembersihan istilah teknis `snake_case` pada tampilan pengguna, sidebar tetap setinggi layar (`select-none`) dengan logo Diskominfosantik, serta judul tab dan favicon konsol `PRIMA KABUPATEN BEKASI`.
 
 ## Menjalankan Secara Lokal (Windows PowerShell)
 ```powershell
@@ -32,5 +28,6 @@ go run ./cmd/api
 cd frontend
 Copy-Item .env.example .env
 npm install
+npm run typecheck
 npm run dev
 ```
