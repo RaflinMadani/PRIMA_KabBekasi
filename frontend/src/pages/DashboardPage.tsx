@@ -20,10 +20,8 @@ import {
 } from 'lucide-react';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router';
-import { env } from '../config/env';
 import { pillarNavItems } from '../config/navigation';
 import { useAuth } from '../features/auth/AuthContext';
-import { ROLE_LABELS } from '../features/auth/types';
 import { useHealth } from '../features/health/useHealth';
 import { fetchHygieneSummary } from '../features/hygiene/api';
 import type { HygieneSummary } from '../features/hygiene/types';
@@ -44,11 +42,7 @@ import {
   downloadTicketsReportCsv,
 } from '../features/reports/api';
 import { ApiError } from '../lib/api-client';
-
-function formatTime(value: Date | string | null | undefined) {
-  if (!value) return '—';
-  return new Date(value).toLocaleString('id-ID', { dateStyle: 'medium', timeStyle: 'short' });
-}
+import { formatDateTimeWIB, formatObservationTime } from '../lib/format-date';
 
 interface KPICardProps {
   label: string;
@@ -86,21 +80,21 @@ function SystemHealthStrip() {
     badge = (
       <span className="inline-flex items-center gap-1.5 text-xs font-medium text-emerald-700">
         <CheckCircle2 className="h-4 w-4 text-emerald-600" />
-        API v{state.report.version} &amp; PostgreSQL terhubung ({state.report.database.latency_ms.toFixed(1)} ms)
+        Server terhubung normal ({state.report.database.latency_ms.toFixed(0)} ms)
       </span>
     );
   } else if (state.status === 'success') {
     badge = (
       <span className="inline-flex items-center gap-1.5 text-xs font-medium text-amber-700">
         <AlertTriangle className="h-4 w-4 text-amber-500" />
-        Terhubung, tabel belum lengkap: {state.report.database.missing_tables.join(', ')}
+        Koneksi tersedia, konfigurasi data belum lengkap
       </span>
     );
   } else if (state.status === 'error') {
     badge = (
       <span className="inline-flex items-center gap-1.5 text-xs font-medium text-red-700">
         <XCircle className="h-4 w-4 text-red-600" />
-        {state.error.code} — {state.error.message}
+        {state.error.message}
       </span>
     );
   }
@@ -112,23 +106,20 @@ function SystemHealthStrip() {
     >
       <div className="flex flex-wrap items-center gap-3">
         <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-slate-600">
-          <Server className="h-3.5 w-3.5 text-slate-400" /> Status Sistem
+          <Server className="h-3.5 w-3.5 text-slate-400" /> Status Server
         </span>
         <span className="hidden text-slate-300 sm:inline">|</span>
         {badge}
       </div>
-      <div className="flex items-center gap-3">
-        <code className="hidden text-[11px] text-slate-400 md:inline">GET {env.apiBaseUrl}/health</code>
-        <button
-          type="button"
-          onClick={() => void refresh()}
-          disabled={state.status === 'loading'}
-          className="inline-flex items-center gap-1 rounded-md border border-slate-200 px-2.5 py-1 text-xs font-medium text-slate-600 hover:bg-slate-50 disabled:opacity-50"
-        >
-          <RefreshCw className={`h-3.5 w-3.5 ${state.status === 'loading' ? 'animate-spin' : ''}`} />
-          Cek DB
-        </button>
-      </div>
+      <button
+        type="button"
+        onClick={() => void refresh()}
+        disabled={state.status === 'loading'}
+        className="inline-flex items-center gap-1 rounded-md border border-slate-200 px-2.5 py-1 text-xs font-medium text-slate-600 hover:bg-slate-50 disabled:opacity-50"
+      >
+        <RefreshCw className={`h-3.5 w-3.5 ${state.status === 'loading' ? 'animate-spin' : ''}`} />
+        Periksa Ulang
+      </button>
     </section>
   );
 }
@@ -252,12 +243,8 @@ export default function DashboardPage() {
             </h1>
           </div>
           <div className="text-right text-xs text-slate-600">
-            <p>Dicetak: {formatTime(new Date())}</p>
-            {user && (
-              <p>
-                Oleh: {user.full_name} ({ROLE_LABELS[user.role]})
-              </p>
-            )}
+            <p>Dicetak: {formatDateTimeWIB(new Date())}</p>
+            {user && <p>Oleh: {user.full_name}</p>}
           </div>
         </div>
       </section>
@@ -265,23 +252,11 @@ export default function DashboardPage() {
       {/* Header aksi monitoring */}
       <div className="flex flex-wrap items-center justify-between gap-3 print:hidden">
         <div>
-          <h2 className="text-base font-semibold text-slate-900">Ringkasan Kesehatan Layanan Digital</h2>
-          <p className="text-xs text-slate-500">
-            Data agregasi langsung dari PostgreSQL · Pengecekan terakhir:{' '}
-            <span className="font-medium text-slate-700">{formatTime(summary?.last_run_at)}</span>
-          </p>
+          <h2 className="text-base font-semibold text-slate-900">Ringkasan Kesehatan Layanan</h2>
+          <p className="text-xs text-slate-500">{formatObservationTime(summary?.last_run_at)}</p>
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
-          <button
-            type="button"
-            onClick={() => window.print()}
-            className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50"
-          >
-            <Printer className="h-4 w-4" aria-hidden="true" />
-            Cetak Laporan Eksekutif
-          </button>
-
           <button
             type="button"
             onClick={() => {
@@ -313,12 +288,9 @@ export default function DashboardPage() {
         </div>
       </div>
 
-      {/* Bar cepat Ekspor Laporan CSV (UTF-8 BOM untuk Excel Windows) */}
+      {/* Bar cepat Ekspor Laporan */}
       <section className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-200 bg-white px-4 py-3 shadow-sm print:hidden">
-        <div className="text-xs text-slate-600">
-          <span className="font-semibold text-slate-800">Ekspor Laporan Eksekutif (CSV Excel UTF-8 BOM):</span>{' '}
-          Unduh rekap langsung sesuai hak akses role &amp; cakupan OPD.
-        </div>
+        <span className="text-xs font-semibold text-slate-800">Ekspor Laporan</span>
         <div className="flex flex-wrap items-center gap-2">
           <button
             type="button"
@@ -331,7 +303,7 @@ export default function DashboardPage() {
             ) : (
               <Download className="h-3.5 w-3.5" />
             )}
-            Katalog &amp; Kesehatan (.csv)
+            Katalog (CSV)
           </button>
           {canRunAll && (
             <button
@@ -345,7 +317,7 @@ export default function DashboardPage() {
               ) : (
                 <Download className="h-3.5 w-3.5" />
               )}
-              Kemiripan Fungsi (.csv)
+              Kemiripan (CSV)
             </button>
           )}
           <button
@@ -359,7 +331,15 @@ export default function DashboardPage() {
             ) : (
               <Download className="h-3.5 w-3.5" />
             )}
-            Tiket &amp; CSIRT (.csv)
+            Tiket (CSV)
+          </button>
+          <button
+            type="button"
+            onClick={() => window.print()}
+            className="inline-flex items-center gap-1.5 rounded-md border border-slate-200 bg-slate-50 px-2.5 py-1.5 text-xs font-medium text-slate-700 hover:border-sky-300 hover:bg-sky-50 hover:text-sky-700"
+          >
+            <Printer className="h-3.5 w-3.5" aria-hidden="true" />
+            Cetak PDF
           </button>
         </div>
       </section>
@@ -374,7 +354,7 @@ export default function DashboardPage() {
           <div className="flex flex-wrap items-center justify-between gap-2 text-sm">
             <span className="inline-flex items-center gap-2 font-semibold text-sky-900">
               <Loader2 className="h-4 w-4 animate-spin text-sky-600" aria-hidden="true" />
-              Worker pool sedang memeriksa layanan aktif ({batch.completed} / {batch.total})
+              Sedang memeriksa layanan aktif ({batch.completed} / {batch.total})
             </span>
             <span className="font-mono text-xs font-semibold text-sky-800">{progressPct}%</span>
           </div>
@@ -421,12 +401,12 @@ export default function DashboardPage() {
             to="/services"
           />
           <KPICard
-            label="Data Hygiene Score"
+            label="Skor Kebersihan Data"
             value={hygieneSummary ? `${hygieneSummary.hygiene_score.toFixed(1)}` : '—'}
             sublabel={
               hygieneSummary
                 ? `${hygieneSummary.total_issues} temuan · ${hygieneSummary.clean_services}/${hygieneSummary.total_services} bersih`
-                : 'Skor kebersihan katalog (0–100)'
+                : 'Skala 0–100'
             }
             icon={<ClipboardCheck className="h-4 w-4 text-teal-600" aria-hidden="true" />}
             tone={
@@ -443,7 +423,7 @@ export default function DashboardPage() {
           <KPICard
             label="Tiket Aktif"
             value={ticketSum?.active_total ?? 0}
-            sublabel={`${ticketSum?.open ?? 0} open · ${ticketSum?.in_progress ?? 0} in progress`}
+            sublabel={`${ticketSum?.open ?? 0} terbuka · ${ticketSum?.in_progress ?? 0} diproses`}
             icon={<Ticket className="h-4 w-4 text-indigo-600" aria-hidden="true" />}
             tone={(ticketSum?.active_total ?? 0) > 0 ? 'border-indigo-200' : 'border-slate-200'}
             to="/tickets?status=active"
@@ -467,7 +447,7 @@ export default function DashboardPage() {
           <KPICard
             label="Lambat"
             value={summary?.status_counts.degraded ?? 0}
-            sublabel="Degraded / 4xx"
+            sublabel="Respons lambat"
             icon={<Clock className="h-4 w-4 text-amber-500" aria-hidden="true" />}
             tone="border-amber-200"
             to="/services"
@@ -477,7 +457,7 @@ export default function DashboardPage() {
             value={downAndErrorCount}
             sublabel={
               summary && summary.status_counts.error > 0
-                ? `${summary.status_counts.down} down, ${summary.status_counts.error} error`
+                ? `${summary.status_counts.down} mati, ${summary.status_counts.error} error`
                 : 'Tidak dapat diakses'
             }
             icon={<XCircle className="h-4 w-4 text-red-600" aria-hidden="true" />}
@@ -539,7 +519,7 @@ export default function DashboardPage() {
                 <th className="px-4 py-3">OPD</th>
                 <th className="px-4 py-3">Status &amp; Latensi</th>
                 <th className="px-4 py-3">Temuan / Detail</th>
-                <th className="px-4 py-3">Dicek Pada</th>
+                <th className="px-4 py-3">Waktu Pengamatan</th>
                 <th className="px-4 py-3 text-right">Detail</th>
               </tr>
             </thead>
@@ -614,7 +594,7 @@ export default function DashboardPage() {
                       </div>
                       {issue.anomaly_flags.length > 0 && (
                         <p className="mt-1 truncate text-xs font-medium text-rose-700">
-                          Flag: {issue.anomaly_flags.join(', ')}
+                          Kata kunci: {issue.anomaly_flags.join(', ')}
                         </p>
                       )}
                       {issue.error_message && (
@@ -624,7 +604,7 @@ export default function DashboardPage() {
                       )}
                     </td>
                     <td className="whitespace-nowrap px-4 py-3 text-xs text-slate-500">
-                      {formatTime(issue.checked_at)}
+                      {formatDateTimeWIB(issue.checked_at)}
                     </td>
                     <td className="whitespace-nowrap px-4 py-3 text-right">
                       <Link
@@ -643,9 +623,9 @@ export default function DashboardPage() {
         </div>
       </section>
 
-      {/* Ringkasan 4 Pilar PRIMA */}
+      {/* Menu Cepat */}
       <section className="print:hidden">
-        <h3 className="mb-3 text-xs font-semibold uppercase tracking-wider text-slate-500">4 Pilar PRIMA</h3>
+        <h3 className="mb-3 text-xs font-semibold uppercase tracking-wider text-slate-500">Menu Cepat</h3>
         <div className="grid gap-4 sm:grid-cols-2">
           {pillarNavItems.map((item) => {
             const Icon = item.icon;
@@ -656,18 +636,13 @@ export default function DashboardPage() {
                 to={targetPath}
                 className="group rounded-xl border border-slate-200 bg-white p-4 shadow-sm transition hover:border-sky-300 hover:shadow"
               >
-                <div className="flex items-center justify-between">
-                  <div className="flex items-center gap-3">
-                    <span className="rounded-lg bg-sky-50 p-2 text-sky-700">
-                      <Icon className="h-5 w-5" aria-hidden="true" />
-                    </span>
-                    <h4 className="font-semibold text-slate-900 group-hover:text-sky-700">{item.label}</h4>
-                  </div>
-                  <span className="rounded-full bg-emerald-50 px-2 py-0.5 text-[11px] font-medium text-emerald-700 ring-1 ring-emerald-200">
-                    Aktif
+                <div className="flex items-center gap-3">
+                  <span className="rounded-lg bg-sky-50 p-2 text-sky-700">
+                    <Icon className="h-5 w-5" aria-hidden="true" />
                   </span>
+                  <h4 className="font-semibold text-slate-900 group-hover:text-sky-700">{item.label}</h4>
                 </div>
-                <p className="mt-2.5 text-sm text-slate-600">{item.description}</p>
+                <p className="mt-2 text-sm text-slate-600">{item.description}</p>
               </Link>
             );
           })}

@@ -73,7 +73,7 @@ export const HYGIENE_ISSUE_LABELS: Record<HygieneIssueType, string> = {
   missing_or_invalid_url: 'URL Kosong / Tidak Valid',
   duplicate_url: 'URL Duplikat',
   duplicate_name: 'Nama Duplikat',
-  missing_pic: 'PIC OPD Kosong',
+  missing_pic: 'PIC Belum Diisi',
   short_or_missing_description: 'Deskripsi Kosong / Pendek',
   dead_url: 'URL Mati / Error',
   metadata_mismatch: 'Metadata Tidak Sesuai',

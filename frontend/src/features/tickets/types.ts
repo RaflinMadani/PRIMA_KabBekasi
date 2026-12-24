@@ -173,16 +173,16 @@ export const TICKET_CATEGORY_LABELS: Record<TicketCategory, string> = {
   downtime: 'Downtime / Gangguan',
   ssl: 'Sertifikat SSL/TLS',
   content_anomaly: 'Anomali Konten / Keamanan',
-  data_hygiene: 'Kebersihan Data (Hygiene)',
+  data_hygiene: 'Kebersihan Data',
   rationalization: 'Rasionalisasi / Kemiripan',
   other: 'Lainnya',
 };
 
 export const TICKET_SOURCE_LABELS: Record<TicketSource, string> = {
-  manual: 'Input Manual',
-  health_check: 'Pilar 1 · Health Check',
-  data_hygiene: 'Pilar 2 · Data Hygiene',
-  similarity: 'Pilar 3 · Kemiripan Fungsi',
+  manual: 'Manual',
+  health_check: 'Pemantauan Layanan',
+  data_hygiene: 'Audit Kebersihan Data',
+  similarity: 'Kemiripan Layanan',
 };
 
 export const ESCALATION_TARGET_LABELS: Record<TicketEscalationTarget, string> = {

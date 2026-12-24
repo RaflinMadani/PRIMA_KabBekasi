@@ -1,3 +1,4 @@
+import { formatDateTimeWIB } from '../../lib/format-date';
 import { HEALTH_STATUS_LABELS, type HealthCheckRecord, type HealthCheckStatus } from './types';
 
 interface LatencyChartProps {
@@ -14,12 +15,7 @@ const DOT_COLORS: Record<HealthCheckStatus, string> = {
 };
 
 function formatShortTime(iso: string) {
-  return new Date(iso).toLocaleString('id-ID', {
-    day: '2-digit',
-    month: 'short',
-    hour: '2-digit',
-    minute: '2-digit',
-  });
+  return formatDateTimeWIB(iso);
 }
 
 export default function LatencyChart({ records }: LatencyChartProps) {

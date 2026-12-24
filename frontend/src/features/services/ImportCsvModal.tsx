@@ -88,7 +88,7 @@ export default function ImportCsvModal({ open, onClose, onImported }: ImportCsvM
               pic_name, pic_contact, release_year, catalog_source, monitoring_enabled
             </p>
             <p className="mt-1.5 text-slate-500">
-              Nama atau URL duplikat tetap diperbolehkan masuk agar dapat diaudit pada Pilar 2 (Data Hygiene Audit).
+              Nama atau URL duplikat tetap diperbolehkan masuk agar dapat ditinjau di Audit Kebersihan Data.
               Maksimal ukuran file 5 MB.
             </p>
           </div>

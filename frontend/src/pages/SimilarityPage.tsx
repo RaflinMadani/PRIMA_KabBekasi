@@ -42,11 +42,7 @@ import {
 import CreateTicketModal from '../features/tickets/CreateTicketModal';
 import type { TicketDetail, TicketPrefill } from '../features/tickets/types';
 import { ApiError } from '../lib/api-client';
-
-function formatTime(iso: string | null | undefined) {
-  if (!iso) return 'Belum pernah dijalankan';
-  return new Date(iso).toLocaleString('id-ID', { dateStyle: 'medium', timeStyle: 'short' });
-}
+import { formatDateTimeWIB, formatObservationTime } from '../lib/format-date';
 
 function formatPct(score: number) {
   return `${(score * 100).toFixed(1)}%`;
@@ -194,9 +190,9 @@ export default function SimilarityPage() {
       const res = await runSimilarityAnalysis();
       const d = res.data;
       setNotice(
-        `Analisis selesai (${d.services_analyzed} layanan dianalisis): ditemukan ${d.pairs_detected} pasangan mirip ` +
+        `Analisis selesai (${d.services_analyzed} layanan): ditemukan ${d.pairs_detected} pasangan mirip ` +
           `(${d.category_counts.duplikat_entri} duplikat entri, ${d.category_counts.indikasi_copy_paste} copy-paste, ` +
-          `${d.category_counts.potensi_irisan_fungsi} potensi irisan). Keputusan review sebelumnya tetap dipertahankan.`,
+          `${d.category_counts.potensi_irisan_fungsi} potensi irisan).`,
       );
       setPage(1);
       await loadPairs();
@@ -260,11 +256,11 @@ export default function SimilarityPage() {
       title: `[Rasionalisasi] ${SIMILARITY_CATEGORY_LABELS[pair.category]}: ${pair.service_a.name} ↔ ${pair.service_b.name}`,
       description: [
         `Kategori temuan: ${SIMILARITY_CATEGORY_LABELS[pair.category]}`,
-        `Skor Gabungan: ${formatPct(pair.combined_score)} (Cosine ${formatPct(pair.cosine_score)}, Jaccard ${formatPct(pair.jaccard_score)})`,
+        `Tingkat kemiripan: ${formatPct(pair.combined_score)}`,
         `Layanan A: ${pair.service_a.name} (${pair.service_a.opd_name})${pair.service_a.url ? ` — ${pair.service_a.url}` : ''}`,
         `Layanan B: ${pair.service_b.name} (${pair.service_b.opd_name})${pair.service_b.url ? ` — ${pair.service_b.url}` : ''}`,
         pair.shared_keywords.length > 0 ? `Kata kunci beririsan: ${pair.shared_keywords.join(', ')}` : 'URL terdeteksi identik.',
-        pair.review_note ? `Catatan review: ${pair.review_note}` : 'Mohon lakukan verifikasi tumpang tindih / rencana konsolidasi SPBE.',
+        pair.review_note ? `Catatan tinjauan: ${pair.review_note}` : 'Mohon lakukan verifikasi tumpang tindih atau rencana konsolidasi.',
       ].join('\n'),
     });
   }
@@ -290,12 +286,9 @@ export default function SimilarityPage() {
       {/* Header aksi */}
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h2 className="text-base font-semibold text-slate-900">
-            Penyaring Kemiripan Fungsi Layanan (TF-IDF + Cosine &amp; Jaccard)
-          </h2>
+          <h2 className="text-base font-semibold text-slate-900">Kemiripan &amp; Rasionalisasi Layanan</h2>
           <p className="text-xs text-slate-500">
-            Analisis teks murni Go dengan penyaringan stopword pemerintahan &amp; Pemkab Bekasi · Analisis terakhir:{' '}
-            <span className="font-medium text-slate-700">{formatTime(summary?.last_computed_at)}</span>
+            {formatObservationTime(summary?.last_computed_at, 'Belum pernah dijalankan')}
           </p>
         </div>
 
@@ -595,16 +588,10 @@ export default function SimilarityPage() {
                   </span>
                 </div>
 
-                {/* Skor Cosine, Jaccard, Gabungan */}
+                {/* Skor kemiripan */}
                 <div className="flex flex-wrap items-center gap-2 text-xs">
                   <span className="rounded-lg bg-slate-900 px-2.5 py-1 font-mono font-bold text-white">
-                    Gabungan {formatPct(pair.combined_score)}
-                  </span>
-                  <span className="rounded-lg bg-white px-2.5 py-1 font-mono font-semibold text-slate-700 ring-1 ring-slate-200">
-                    Cosine {formatPct(pair.cosine_score)}
-                  </span>
-                  <span className="rounded-lg bg-white px-2.5 py-1 font-mono font-semibold text-slate-700 ring-1 ring-slate-200">
-                    Jaccard {formatPct(pair.jaccard_score)}
+                    Kemiripan {formatPct(pair.combined_score)}
                   </span>
                   {pair.description_cosine >= 0.85 && (
                     <span className="rounded-lg bg-amber-50 px-2.5 py-1 font-mono font-semibold text-amber-800 ring-1 ring-amber-200">
@@ -657,7 +644,7 @@ export default function SimilarityPage() {
                   {pair.reviewed_at && (
                     <p className="mt-0.5 text-[11px] text-slate-400">
                       Ditinjau oleh <span className="font-medium text-slate-600">{pair.reviewed_by_name ?? 'Admin'}</span>{' '}
-                      pada {formatTime(pair.reviewed_at)}
+                      pada {formatDateTimeWIB(pair.reviewed_at)}
                     </p>
                   )}
                 </div>

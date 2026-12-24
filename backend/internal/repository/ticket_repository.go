@@ -15,6 +15,9 @@ import (
 // ErrTicketNotFound dikembalikan bila tiket dengan ID tertentu tidak ditemukan.
 var ErrTicketNotFound = errors.New("tiket tidak ditemukan")
 
+// ErrMsgDuplicateActiveTicket adalah pesan standar HTTP 409 untuk duplikasi tiket aktif.
+const ErrMsgDuplicateActiveTicket = "Tiket aktif untuk layanan dan kategori ini sudah ada"
+
 // DuplicateActiveTicketError dikembalikan bila layanan & kategori yang sama sudah memiliki tiket aktif (open / in_progress).
 type DuplicateActiveTicketError struct {
 	ExistingTicketID     int64
@@ -23,7 +26,18 @@ type DuplicateActiveTicketError struct {
 }
 
 func (e *DuplicateActiveTicketError) Error() string {
-	return fmt.Sprintf("layanan ini sudah memiliki tiket aktif (%s) dengan kategori masalah yang sama", e.ExistingTicketCode)
+	return ErrMsgDuplicateActiveTicket
+}
+
+// IsDuplicateActiveTicketPgError memeriksa apakah error berasal dari pelanggaran
+// unique index PostgreSQL (SQLSTATE 23505) pada uq_tickets_active_service_category.
+func IsDuplicateActiveTicketPgError(err error) bool {
+	var pgErr *pgconn.PgError
+	if !errors.As(err, &pgErr) || pgErr.Code != "23505" {
+		return false
+	}
+	return pgErr.ConstraintName == "uq_tickets_active_service_category" ||
+		strings.Contains(pgErr.Message, "uq_tickets_active_service_category")
 }
 
 // TicketRecord merepresentasikan satu baris tiket lengkap beserta metadata layanan & pelapor/assignee.
@@ -481,8 +495,10 @@ func (r *TicketRepository) Create(ctx context.Context, in CreateTicketInput) (Ti
 	}
 	defer func() { _ = tx.Rollback(ctx) }()
 
+	category := strings.ToLower(strings.TrimSpace(in.Category))
+
 	// Cek anti-duplikasi tiket aktif (open / in_progress) untuk layanan & kategori yang sama.
-	if dup, err := findActiveDuplicate(ctx, tx, in.ServiceID, in.Category); err != nil {
+	if dup, err := findActiveDuplicate(ctx, tx, in.ServiceID, category); err != nil {
 		return TicketDetail{}, err
 	} else if dup != nil {
 		return TicketDetail{}, dup
@@ -528,7 +544,7 @@ func (r *TicketRepository) Create(ctx context.Context, in CreateTicketInput) (Ti
 		in.Source,
 		in.Title,
 		in.Description,
-		in.Category,
+		category,
 		in.Priority,
 		in.EscalationTarget,
 		in.EscalatedAt,
@@ -536,12 +552,12 @@ func (r *TicketRepository) Create(ctx context.Context, in CreateTicketInput) (Ti
 		in.AssigneeID,
 	).Scan(&ticketID)
 	if err != nil {
-		var pgErr *pgconn.PgError
-		if errors.As(err, &pgErr) && pgErr.Code == "23505" && pgErr.ConstraintName == "uq_tickets_active_service_category" {
+		if IsDuplicateActiveTicketPgError(err) {
 			_ = tx.Rollback(ctx)
-			if dup, lookupErr := findActiveDuplicate(ctx, r.pool, in.ServiceID, in.Category); lookupErr == nil && dup != nil {
+			if dup, lookupErr := findActiveDuplicate(ctx, r.pool, in.ServiceID, category); lookupErr == nil && dup != nil {
 				return TicketDetail{}, dup
 			}
+			return TicketDetail{}, &DuplicateActiveTicketError{}
 		}
 		return TicketDetail{}, err
 	}
@@ -688,7 +704,7 @@ func findActiveDuplicate(ctx context.Context, runner queryRowRunner, serviceID i
 		SELECT id, ticket_code, status
 		FROM tickets
 		WHERE service_id = $1
-		  AND category = $2
+		  AND lower(btrim(category)) = lower(btrim($2))
 		  AND status IN ('open', 'in_progress')
 		ORDER BY created_at DESC
 		LIMIT 1`

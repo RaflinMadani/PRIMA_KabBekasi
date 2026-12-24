@@ -5,11 +5,10 @@ import { ROLE_LABELS } from '../../features/auth/types';
 
 interface HeaderProps {
   title: string;
-  subtitle?: string;
   onToggleSidebar: () => void;
 }
 
-export default function Header({ title, subtitle, onToggleSidebar }: HeaderProps) {
+export default function Header({ title, onToggleSidebar }: HeaderProps) {
   const { user, logout } = useAuth();
   const navigate = useNavigate();
 
@@ -19,11 +18,11 @@ export default function Header({ title, subtitle, onToggleSidebar }: HeaderProps
   }
 
   return (
-    <header className="sticky top-0 z-20 flex h-16 items-center gap-4 border-b border-slate-200 bg-white/90 px-4 backdrop-blur sm:px-6 lg:px-8 print:hidden">
+    <header className="z-20 flex h-16 shrink-0 items-center gap-4 border-b border-slate-200 bg-white/90 px-4 backdrop-blur sm:px-6 lg:px-8 print:hidden">
       <button
         type="button"
         onClick={onToggleSidebar}
-        className="rounded-md p-1.5 text-slate-600 hover:bg-slate-100 lg:hidden"
+        className="cursor-pointer rounded-md p-1.5 text-slate-600 hover:bg-slate-100 lg:hidden"
         aria-label="Buka navigasi"
       >
         <Menu className="h-5 w-5" />
@@ -31,17 +30,15 @@ export default function Header({ title, subtitle, onToggleSidebar }: HeaderProps
 
       <div className="min-w-0 flex-1">
         <h1 className="truncate text-lg font-semibold text-slate-900">{title}</h1>
-        {subtitle && <p className="hidden truncate text-xs text-slate-500 sm:block">{subtitle}</p>}
       </div>
 
       {user && (
         <div className="flex items-center gap-3">
           <div className="hidden items-center gap-2 text-right sm:flex">
-            <UserCircle2 className="h-6 w-6 text-slate-400" aria-hidden="true" />
-            <div className="leading-tight">
-              <p className="text-xs font-semibold text-slate-800">{user.full_name}</p>
-              <p className="text-[11px] text-slate-500">{ROLE_LABELS[user.role]}</p>
-            </div>
+            <UserCircle2 className="h-5 w-5 text-slate-400" aria-hidden="true" />
+            <p className="text-xs font-semibold text-slate-800">
+              {user.full_name.trim() || ROLE_LABELS[user.role]}
+            </p>
           </div>
 
           <button

@@ -1,4 +1,4 @@
-import { AlertCircle, Loader2, Lock, ShieldCheck, User } from 'lucide-react';
+import { AlertCircle, Loader2, Lock, Radar, User } from 'lucide-react';
 import { useState, type FormEvent } from 'react';
 import { Navigate, useLocation, useNavigate } from 'react-router';
 import { useAuth } from '../features/auth/AuthContext';
@@ -64,7 +64,9 @@ export default function LoginPage() {
     <div className="flex min-h-screen items-center justify-center bg-gradient-to-br from-slate-900 via-slate-800 to-sky-900 p-4">
       <div className="w-full max-w-md">
         <div className="mb-6 text-center text-white">
-          <ShieldCheck className="mx-auto mb-3 h-12 w-12 text-sky-400" aria-hidden="true" />
+          <span className="mx-auto mb-3 inline-flex h-14 w-14 items-center justify-center rounded-2xl bg-sky-500/15 ring-1 ring-sky-400/30">
+            <Radar className="h-8 w-8 text-sky-400" aria-hidden="true" />
+          </span>
           <h1 className="text-2xl font-bold tracking-wide">PRIMA</h1>
           <p className="mt-1 text-sm text-slate-300">
             Pemantauan, Rasionalisasi, Inventaris, &amp; Monitoring Aplikasi

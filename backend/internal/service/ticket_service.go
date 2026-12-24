@@ -186,22 +186,22 @@ func (s *TicketService) List(ctx context.Context, actor auth.Identity, filter re
 		filter.PerPage = 100
 	}
 
-	filter.Status = strings.TrimSpace(filter.Status)
+	filter.Status = strings.ToLower(strings.TrimSpace(filter.Status))
 	if filter.Status != "" && filter.Status != "active" && !isValidTicketStatus(filter.Status) {
 		return TicketListResult{}, fmt.Errorf("%w: filter status tiket tidak valid", ErrValidation)
 	}
 
-	filter.Priority = strings.TrimSpace(filter.Priority)
+	filter.Priority = strings.ToLower(strings.TrimSpace(filter.Priority))
 	if filter.Priority != "" && !isValidTicketPriority(filter.Priority) {
 		return TicketListResult{}, fmt.Errorf("%w: filter prioritas tiket tidak valid", ErrValidation)
 	}
 
-	filter.Category = strings.TrimSpace(filter.Category)
+	filter.Category = strings.ToLower(strings.TrimSpace(filter.Category))
 	if filter.Category != "" && !isValidTicketCategory(filter.Category) {
 		return TicketListResult{}, fmt.Errorf("%w: filter kategori tiket tidak valid", ErrValidation)
 	}
 
-	filter.Source = strings.TrimSpace(filter.Source)
+	filter.Source = strings.ToLower(strings.TrimSpace(filter.Source))
 	if filter.Source != "" && !isValidTicketSource(filter.Source) {
 		return TicketListResult{}, fmt.Errorf("%w: filter sumber tiket tidak valid", ErrValidation)
 	}
@@ -281,7 +281,7 @@ func (s *TicketService) Create(ctx context.Context, actor auth.Identity, payload
 		return repository.TicketDetail{}, fmt.Errorf("%w: deskripsi tiket maksimal 5000 karakter", ErrValidation)
 	}
 
-	category := strings.TrimSpace(payload.Category)
+	category := strings.ToLower(strings.TrimSpace(payload.Category))
 	if !isValidTicketCategory(category) {
 		return repository.TicketDetail{}, fmt.Errorf(
 			"%w: kategori tiket harus salah satu dari downtime, ssl, content_anomaly, data_hygiene, rationalization, atau other",
@@ -289,7 +289,7 @@ func (s *TicketService) Create(ctx context.Context, actor auth.Identity, payload
 		)
 	}
 
-	source := strings.TrimSpace(payload.Source)
+	source := strings.ToLower(strings.TrimSpace(payload.Source))
 	if source == "" {
 		switch {
 		case payload.HealthCheckID != nil:
@@ -308,14 +308,14 @@ func (s *TicketService) Create(ctx context.Context, actor auth.Identity, payload
 
 	var hygieneIssueType *string
 	if payload.HygieneIssueType != nil && strings.TrimSpace(*payload.HygieneIssueType) != "" {
-		t := strings.TrimSpace(*payload.HygieneIssueType)
+		t := strings.ToLower(strings.TrimSpace(*payload.HygieneIssueType))
 		if !hygiene.ValidIssueTypes[t] {
 			return repository.TicketDetail{}, fmt.Errorf("%w: jenis isu data hygiene tidak valid", ErrValidation)
 		}
 		hygieneIssueType = &t
 	}
 
-	escalationTarget := strings.TrimSpace(payload.EscalationTarget)
+	escalationTarget := strings.ToLower(strings.TrimSpace(payload.EscalationTarget))
 	if payload.EscalateCSIRT {
 		escalationTarget = EscalationBekasikabCSIRT
 	} else if escalationTarget == "" {
@@ -329,7 +329,7 @@ func (s *TicketService) Create(ctx context.Context, actor auth.Identity, payload
 		return repository.TicketDetail{}, fmt.Errorf("%w: target eskalasi harus pic_opd, admin_pemdigi, atau bekasikab_csirt", ErrValidation)
 	}
 
-	priority := strings.TrimSpace(payload.Priority)
+	priority := strings.ToLower(strings.TrimSpace(payload.Priority))
 	if priority == "" {
 		if escalationTarget == EscalationBekasikabCSIRT || category == TicketCategoryContentAnomaly {
 			priority = TicketPriorityCritical
@@ -385,7 +385,7 @@ func (s *TicketService) Create(ctx context.Context, actor auth.Identity, payload
 	now := time.Now().UTC()
 	var escalatedAt *time.Time
 	openStatus := TicketStatusOpen
-	createNote := fmt.Sprintf("Tiket dibuat untuk layanan %s (%s) — kategori %s, prioritas %s.", svc.Name, svc.OPDName, category, priority)
+	createNote := fmt.Sprintf("Tiket dibuat untuk layanan %s (%s) — kategori %s, prioritas %s.", svc.Name, svc.OPDName, ticketCategoryLabel(category), ticketPriorityLabel(priority))
 
 	logs := []repository.TicketLogInput{
 		{
@@ -625,9 +625,9 @@ func (s *TicketService) UpdateStatus(
 		if escalatingToCSIRT {
 			escNote = fmt.Sprintf("Eskalasi ke BEKASIKAB-CSIRT: %s", note)
 		} else if escNote == "" {
-			escNote = fmt.Sprintf("Target eskalasi diubah dari %s menjadi %s.", existing.EscalationTarget, targetEscalation)
+			escNote = fmt.Sprintf("Target eskalasi diubah dari %s menjadi %s.", escalationTargetLabel(existing.EscalationTarget), escalationTargetLabel(targetEscalation))
 		} else {
-			escNote = fmt.Sprintf("Target eskalasi diubah ke %s: %s", targetEscalation, note)
+			escNote = fmt.Sprintf("Target eskalasi diubah ke %s: %s", escalationTargetLabel(targetEscalation), note)
 		}
 		curSt := existing.Status
 		logs = append(logs, repository.TicketLogInput{
@@ -650,7 +650,7 @@ func (s *TicketService) UpdateStatus(
 	}
 
 	if priorityChanged {
-		pNote := fmt.Sprintf("Prioritas diubah dari %s menjadi %s.", existing.Priority, targetPriority)
+		pNote := fmt.Sprintf("Prioritas diubah dari %s menjadi %s.", ticketPriorityLabel(existing.Priority), ticketPriorityLabel(targetPriority))
 		if !statusChanged && !escalationChanged && note != "" {
 			pNote += " Catatan: " + note
 		}
@@ -817,5 +817,52 @@ func isValidEscalationTarget(v string) bool {
 		return true
 	default:
 		return false
+	}
+}
+
+func ticketCategoryLabel(v string) string {
+	switch v {
+	case TicketCategoryDowntime:
+		return "Downtime / Gangguan"
+	case TicketCategorySSL:
+		return "Sertifikat SSL/TLS"
+	case TicketCategoryContentAnomaly:
+		return "Anomali Konten / Keamanan"
+	case TicketCategoryDataHygiene:
+		return "Kebersihan Data"
+	case TicketCategoryRationalization:
+		return "Rasionalisasi / Kemiripan"
+	case TicketCategoryOther:
+		return "Lainnya"
+	default:
+		return v
+	}
+}
+
+func ticketPriorityLabel(v string) string {
+	switch v {
+	case TicketPriorityLow:
+		return "Rendah"
+	case TicketPriorityMedium:
+		return "Sedang"
+	case TicketPriorityHigh:
+		return "Tinggi"
+	case TicketPriorityCritical:
+		return "Kritis"
+	default:
+		return v
+	}
+}
+
+func escalationTargetLabel(v string) string {
+	switch v {
+	case EscalationPICOPD:
+		return "PIC OPD"
+	case EscalationAdminPemdigi:
+		return "Admin Pemdigi"
+	case EscalationBekasikabCSIRT:
+		return "BEKASIKAB-CSIRT"
+	default:
+		return v
 	}
 }

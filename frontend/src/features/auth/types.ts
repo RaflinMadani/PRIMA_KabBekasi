@@ -19,3 +19,18 @@ export const ROLE_LABELS: Record<UserRole, string> = {
   tim_csirt: 'Tim CSIRT',
   operator_opd: 'Operator OPD',
 };
+
+/** Menampilkan nama pengguna yang bersih tanpa duplikasi label peran (mis. Administrator Diskominfosantik + Admin Kominfo). */
+export function formatUserIdentity(fullName: string, role: UserRole): string {
+  const cleanName = fullName.trim();
+  const roleLabel = ROLE_LABELS[role];
+  if (!cleanName) return roleLabel;
+  const lower = cleanName.toLowerCase();
+  if (role === 'admin_kominfo' && (lower.includes('admin') || lower.includes('kominfo'))) {
+    return cleanName;
+  }
+  if (lower.includes(roleLabel.toLowerCase())) {
+    return cleanName;
+  }
+  return `${cleanName} · ${roleLabel}`;
+}

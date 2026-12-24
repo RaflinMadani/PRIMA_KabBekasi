@@ -75,8 +75,7 @@ export default function SimilarityReviewModal({ pair, onClose, onSubmit }: Simil
               Keputusan Tinjauan Kemiripan Layanan
             </h2>
             <p className="mt-0.5 text-xs text-slate-500">
-              {SIMILARITY_CATEGORY_LABELS[pair.category]} · Gabungan {formatPct(pair.combined_score)} (Cosine{' '}
-              {formatPct(pair.cosine_score)}, Jaccard {formatPct(pair.jaccard_score)})
+              {SIMILARITY_CATEGORY_LABELS[pair.category]} · Kemiripan {formatPct(pair.combined_score)}
             </p>
           </div>
           <button

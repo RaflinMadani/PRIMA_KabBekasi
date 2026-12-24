@@ -342,7 +342,7 @@ export default function ServicesPage() {
               }}
               className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm outline-none focus:border-sky-500 focus:ring-2 focus:ring-sky-200"
             >
-              <option value="">Status Aktif (Non-Arsip)</option>
+              <option value="">Semua Status Aktif</option>
               <option value="aktif">Aktif</option>
               <option value="perlu_evaluasi">Perlu Evaluasi</option>
               <option value="kaji_konsolidasi">Kaji Konsolidasi</option>
@@ -473,10 +473,10 @@ export default function ServicesPage() {
                         <Link
                           to={`/services/${item.id}`}
                           title="Detail & riwayat monitoring"
+                          aria-label="Detail"
                           className="rounded-md p-1.5 text-slate-500 hover:bg-sky-50 hover:text-sky-700"
                         >
                           <Eye className="h-4 w-4" aria-hidden="true" />
-                          <span className="sr-only">Detail</span>
                         </Link>
                         {canMutate(item) && (
                           <>
@@ -488,10 +488,10 @@ export default function ServicesPage() {
                                 setFormOpen(true);
                               }}
                               title="Edit layanan"
+                              aria-label="Edit"
                               className="rounded-md p-1.5 text-slate-500 hover:bg-sky-50 hover:text-sky-700"
                             >
                               <Pencil className="h-4 w-4" aria-hidden="true" />
-                              <span className="sr-only">Edit</span>
                             </button>
                             {item.lifecycle_status !== 'diarsipkan' && (
                               <button
@@ -499,6 +499,7 @@ export default function ServicesPage() {
                                 disabled={archivingId === item.id}
                                 onClick={() => void handleArchive(item)}
                                 title="Arsipkan layanan"
+                                aria-label="Arsipkan"
                                 className="rounded-md p-1.5 text-slate-500 hover:bg-red-50 hover:text-red-700 disabled:opacity-50"
                               >
                                 {archivingId === item.id ? (
@@ -506,7 +507,6 @@ export default function ServicesPage() {
                                 ) : (
                                   <Archive className="h-4 w-4" aria-hidden="true" />
                                 )}
-                                <span className="sr-only">Arsipkan</span>
                               </button>
                             )}
                           </>

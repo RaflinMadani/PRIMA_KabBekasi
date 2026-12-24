@@ -380,7 +380,7 @@ export default function ServiceFormModal({
               onChange={(e) => setForm((prev) => ({ ...prev, monitoring_enabled: e.target.checked }))}
               className="h-4 w-4 rounded border-slate-300 text-sky-600 focus:ring-sky-500"
             />
-            Aktifkan pemantauan health check eksternal
+            Aktifkan pemantauan otomatis
           </label>
 
           <div className="flex items-center justify-end gap-2 border-t border-slate-200 pt-4">

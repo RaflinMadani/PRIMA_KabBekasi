@@ -18,6 +18,7 @@ dikembangkan untuk Diskominfosantik Kabupaten Bekasi.
 | Tahap 4 — Pilar 2: Data Hygiene Audit | Engine audit deterministik (URL kosong/tidak valid, duplikat URL/nama ternormalisasi, PIC kosong, deskripsi pendek/kosong, URL mati, metadata mismatch), Data Hygiene Score (0–100) keseluruhan & per OPD, halaman `/hygiene` & KPI Dashboard | Selesai |
 | Tahap 4 — Pilar 3: Penyaring Kemiripan Fungsi | Engine teks murni Go (stopword pemerintahan & Pemkab Bekasi, TF-IDF + Cosine & Jaccard, `shared_keywords`, klasifikasi duplikat/copy-paste/irisan), UPSERT mempertahankan review manusia, halaman `/similarity` | Selesai |
 | Tahap 5 — Pilar 4: Tiket, Eskalasi CSIRT, Audit Trail & Laporan | State machine `open → in_progress → resolved → closed`, eskalasi BEKASIKAB-CSIRT, audit trail append-only (`ticket_logs`), anti-duplikasi tiket aktif (`409 Conflict`), RBAC 3 role, integrasi 1-klik antar pilar, ekspor CSV UTF-8 BOM & Cetak Laporan Eksekutif | Selesai |
+| Tahap 6 — Perbaikan 409 Conflict Tiket, Pembersihan UI & Polish UX | Konsistensi respons `409 Conflict` (`existing_ticket_id` & `existing_ticket_code`) pada pengecekan awal maupun unique violation PostgreSQL `23505`, modal buat tiket dengan auto-scroll ke banner error/conflict & tombol navigasi **"Buka Tiket yang Ada"**, penghapusan jargon teknis/duplikasi identitas/kode mentah `snake_case`, penyederhanaan Ekspor Laporan, standardisasi waktu pengamatan WIB (`Pengamatan : DD Mmm YYYY, HH.mm`), sidebar tetap setinggi layar (`select-none`) dengan logo Diskominfosantik, serta favicon & judul tab `PRIMA KABUPATEN BEKASI` | Selesai |
 
 Pengerjaan dilakukan per **vertical slice**, yaitu satu fitur utuh dari migrasi, repository, service,
 handler, sampai UI sebelum lanjut ke fitur berikutnya.
@@ -71,13 +72,15 @@ PRIMA_KabBekasi/
 │       └── repository/                # Akses data PostgreSQL (health, users, services, health_checks, hygiene, similarity, tickets)
 └── frontend/
     ├── .env.example                   # VITE_API_BASE_URL
-    ├── index.html
+    ├── index.html                     # Judul tab PRIMA KABUPATEN BEKASI & favicon /logo-diskominfo.png
+    ├── public/logo-diskominfo.png     # Aset logo Diskominfosantik Kabupaten Bekasi (favicon & footer sidebar)
     ├── vite.config.ts
     └── src/
         ├── main.tsx / App.tsx         # Bootstrap, AuthProvider, ProtectedRoute & definisi route
         ├── config/env.ts              # Baca & validasi env frontend
         ├── config/navigation.ts       # Definisi menu sidebar (Dashboard, Katalog Layanan, 4 pilar)
         ├── lib/api-client.ts          # API client terpusat (JSON & FormData, cookie, ApiError + details, handler 401)
+        ├── lib/format-date.ts         # Helper terpusat format tanggal & waktu pengamatan WIB (DD Mmm YYYY, HH.mm)
         ├── types/api.ts               # Tipe envelope response standar
         ├── features/
         │   ├── auth/                  # AuthContext, ProtectedRoute, login/logout/me API
@@ -125,7 +128,7 @@ Semua endpoint di bawah `/api/v1` wajib memakai envelope berikut (lihat `interna
 
 Pesan error internal (stack trace, pesan driver DB) **tidak pernah** dikirim ke klien, hanya ditulis ke log.
 
-### Endpoint Aktif (Tahap 1–5)
+### Endpoint Aktif (Tahap 1–6)
 
 | Method & Path | Akses | Fungsi |
 |---------------|-------|--------|
