@@ -4,6 +4,7 @@ import {
   AlertTriangle,
   ArrowRight,
   CheckCircle2,
+  ClipboardCheck,
   Clock,
   Database,
   HelpCircle,
@@ -20,6 +21,8 @@ import { env } from '../config/env';
 import { pillarNavItems } from '../config/navigation';
 import { useAuth } from '../features/auth/AuthContext';
 import { useHealth } from '../features/health/useHealth';
+import { fetchHygieneSummary } from '../features/hygiene/api';
+import type { HygieneSummary } from '../features/hygiene/types';
 import {
   fetchBatchRunStatus,
   fetchDashboardSummary,
@@ -40,7 +43,7 @@ function formatTime(value: Date | string | null | undefined) {
 
 interface KPICardProps {
   label: string;
-  value: number;
+  value: number | string;
   sublabel?: string;
   icon: React.ReactNode;
   tone: string;
@@ -126,6 +129,7 @@ export default function DashboardPage() {
   const canRunAll = user?.role === 'admin_kominfo' || user?.role === 'tim_csirt';
 
   const [summary, setSummary] = useState<DashboardSummary | null>(null);
+  const [hygieneSummary, setHygieneSummary] = useState<HygieneSummary | null>(null);
   const [batch, setBatch] = useState<BatchRunStatus | null>(null);
   const [loading, setLoading] = useState(true);
   const [triggering, setTriggering] = useState(false);
@@ -137,10 +141,16 @@ export default function DashboardPage() {
   const loadSummary = useCallback(async (signal?: AbortSignal) => {
     setError(null);
     try {
-      const res = await fetchDashboardSummary(signal);
-      setSummary(res.data);
-      setBatch(res.data.batch_status);
-      wasRunningRef.current = res.data.batch_status.running;
+      const [dashRes, hygieneRes] = await Promise.all([
+        fetchDashboardSummary(signal),
+        fetchHygieneSummary(signal).catch(() => null),
+      ]);
+      setSummary(dashRes.data);
+      setBatch(dashRes.data.batch_status);
+      wasRunningRef.current = dashRes.data.batch_status.running;
+      if (hygieneRes) {
+        setHygieneSummary(hygieneRes.data);
+      }
     } catch (err) {
       if (signal?.aborted) return;
       setError(err instanceof ApiError ? err.message : 'Gagal memuat ringkasan dashboard monitoring.');
@@ -294,7 +304,7 @@ export default function DashboardPage() {
 
       {/* Kartu KPI utama */}
       <section aria-label="Ringkasan KPI Monitoring">
-        <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4 xl:grid-cols-7">
+        <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
           <KPICard
             label="Layanan Aktif"
             value={summary?.total_active_services ?? 0}
@@ -302,6 +312,26 @@ export default function DashboardPage() {
             icon={<Database className="h-4 w-4 text-sky-600" aria-hidden="true" />}
             tone="border-slate-200"
             to="/services"
+          />
+          <KPICard
+            label="Data Hygiene Score"
+            value={hygieneSummary ? `${hygieneSummary.hygiene_score.toFixed(1)}` : '—'}
+            sublabel={
+              hygieneSummary
+                ? `${hygieneSummary.total_issues} temuan · ${hygieneSummary.clean_services}/${hygieneSummary.total_services} bersih`
+                : 'Skor kebersihan katalog (0–100)'
+            }
+            icon={<ClipboardCheck className="h-4 w-4 text-teal-600" aria-hidden="true" />}
+            tone={
+              !hygieneSummary
+                ? 'border-slate-200'
+                : hygieneSummary.hygiene_score >= 85
+                  ? 'border-emerald-200'
+                  : hygieneSummary.hygiene_score >= 65
+                    ? 'border-amber-200'
+                    : 'border-red-200'
+            }
+            to="/hygiene"
           />
           <KPICard
             label="UP"
@@ -496,11 +526,13 @@ export default function DashboardPage() {
         <div className="grid gap-4 sm:grid-cols-2">
           {pillarNavItems.map((item) => {
             const Icon = item.icon;
-            const isReady = item.path === '/monitoring';
+            const isReady =
+              item.path === '/monitoring' || item.path === '/hygiene' || item.path === '/similarity';
+            const targetPath = item.path === '/monitoring' ? '/services' : item.path;
             return (
               <Link
                 key={item.path}
-                to={isReady ? '/services' : item.path}
+                to={targetPath}
                 className="group rounded-xl border border-slate-200 bg-white p-4 shadow-sm transition hover:border-sky-300 hover:shadow"
               >
                 <div className="flex items-center justify-between">

@@ -1,25 +1,27 @@
-# PRIMA Kabupaten Bekasi (Tahap 3: Pilar 1 - External Health Check & Dashboard)
+# PRIMA Kabupaten Bekasi (Tahap 4: Pilar 2 Data Hygiene & Pilar 3 Kemiripan Fungsi)
 
 **PRIMA** (*Pemantauan, Rasionalisasi, Inventaris, & Monitoring Aplikasi*) adalah platform tata kelola dan pemantauan layanan digital **Pemerintah Kabupaten Bekasi** untuk **Diskominfosantik**.
 
-Branch `Tahap_3` menambahkan **Pilar 1 (External Health Check)**, proteksi Anti-SSRF berlapis, ekstraksi sertifikat SSL/TLS, deteksi anomali konten, serta Dashboard KPI pemantauan nyata.
+Branch `Tahap_4` menambahkan dua mesin analitik deterministik murni Go: **Pilar 2 (Audit Kebersihan Data)** dan **Pilar 3 (Penyaring Kemiripan Fungsi & Rasionalisasi SPBE)**.
 
-## Cakupan Fitur hingga Tahap 3
-- **Pondasi & Katalog (Tahap 1-2):** PostgreSQL 6 tabel inti, JWT `HttpOnly` RBAC 3 peran, CRUD katalog layanan, CLI seeder, dan impor CSV Pemdigi.
-- **Migrasi `002_health_checks_metadata.sql`:** Penambahan kolom `final_url` dan `ssl_issuer` pada tabel `health_checks`.
-- **Pilar 1 (External Health Check):**
-  - *Worker pool* Go terbatas (`MONITOR_WORKERS`) dengan proteksi anti-tumpang tindih (`409 Conflict`) dan scheduler berkala opsional (`MONITOR_ENABLED`).
-  - Pemeriksaan HTTP status, latensi respons, masa aktif sertifikat TLS/SSL (`ssl_days_remaining`), ekstraksi `<title>`, dan deteksi anomali konten (`judol`/`defacement`, batas baca body 256 KB).
-  - Proteksi Anti-SSRF berlapis via `net/netip` (memblokir loopback, IP privat, link-local/metadata, multicast, IPv4-mapped IPv6, serta batas maksimal 5 hop redirect).
-- **Dashboard & Detail Layanan:** Ringkasan KPI monitoring nyata (`GET /api/v1/dashboard/summary`), daftar layanan prioritas bermasalah, pengecekan manual 1 layanan (`POST /api/v1/services/{id}/check`), serta halaman detail layanan dengan grafik riwayat latensi SVG.
+## Cakupan Fitur hingga Tahap 4
+- **Tahap 1-3:** Pondasi PostgreSQL + Go chi + React SPA, Auth RBAC 3 peran, CRUD Katalog + Import CSV, serta Pilar 1 External Health Check + Anti-SSRF + Dashboard KPI.
+- **Migrasi `003_similarity_metadata.sql`:** Penambahan kolom `category`, `shared_keywords`, `description_cosine`, `same_url`, serta status tinjauan Bahasa Indonesia pada tabel `similarity_pairs`.
+- **Pilar 2 (Audit Kebersihan Data / `/hygiene`):**
+  - 7 aturan audit deterministik (`missing_or_invalid_url`, `duplicate_url`, `duplicate_name`, `missing_pic`, `short_or_missing_description`, `dead_url`, `metadata_mismatch`).
+  - Perhitungan **Skor Kebersihan Data (0-100)** keseluruhan dan peringkat kepatuhan per OPD, lengkap dengan cakupan `operator_opd` yang tetap mendeteksi duplikat lintas-OPD.
+- **Pilar 3 (Kemiripan Fungsi & Rasionalisasi SPBE / `/similarity`):**
+  - Engine teks murni Go: stopword pemerintahan/Pemkab Bekasi, pembobotan TF-IDF Cosine + Jaccard, klasifikasi 3 kategori (`duplikat_entri`, `indikasi_copy_paste`, `potensi_irisan_fungsi`), serta bukti `shared_keywords`.
+  - Mekanisme `UPSERT` yang mempertahankan keputusan tinjauan manusia (`PATCH /api/v1/similarity/pairs/{id}/review`).
 
 ## Menjalankan Secara Lokal (Windows PowerShell)
 ```powershell
-# 1. Database & migrasi 001-002
+# 1. Jalankan migrasi 001-003
 psql -U prima -d prima_db -f migrations/001_init_schema.sql
 psql -U prima -d prima_db -f migrations/002_health_checks_metadata.sql
+psql -U prima -d prima_db -f migrations/003_similarity_metadata.sql
 
-# 2. Backend: seed & jalankan API
+# 2. Backend
 cd backend
 Copy-Item .env.example .env
 go test ./...

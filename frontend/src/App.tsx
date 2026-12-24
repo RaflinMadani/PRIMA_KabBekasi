@@ -1,14 +1,18 @@
-import { Route, Routes } from 'react-router';
+import { Navigate, Route, Routes } from 'react-router';
 import AppLayout from './components/layout/AppLayout';
 import { pillarNavItems } from './config/navigation';
 import { AuthProvider } from './features/auth/AuthContext';
 import ProtectedRoute from './features/auth/ProtectedRoute';
 import DashboardPage from './pages/DashboardPage';
+import DataHygienePage from './pages/DataHygienePage';
 import LoginPage from './pages/LoginPage';
 import ModulePlaceholderPage from './pages/ModulePlaceholderPage';
 import NotFoundPage from './pages/NotFoundPage';
 import ServiceDetailPage from './pages/ServiceDetailPage';
 import ServicesPage from './pages/ServicesPage';
+import SimilarityPage from './pages/SimilarityPage';
+
+const IMPLEMENTED_PILLAR_PATHS = new Set(['/monitoring', '/hygiene', '/similarity']);
 
 export default function App() {
   return (
@@ -21,8 +25,13 @@ export default function App() {
             <Route path="/services" element={<ServicesPage />} />
             <Route path="/services/:id" element={<ServiceDetailPage />} />
             <Route path="/monitoring" element={<DashboardPage />} />
+            <Route path="/hygiene" element={<DataHygienePage />} />
+            <Route path="/similarity" element={<SimilarityPage />} />
+            {/* Redirect path lama ke rute resmi Tahap 4 */}
+            <Route path="/data-hygiene" element={<Navigate to="/hygiene" replace />} />
+            <Route path="/rasionalisasi" element={<Navigate to="/similarity" replace />} />
             {pillarNavItems
-              .filter((item) => item.path !== '/monitoring')
+              .filter((item) => !IMPLEMENTED_PILLAR_PATHS.has(item.path))
               .map((item) => (
                 <Route key={item.path} path={item.path} element={<ModulePlaceholderPage item={item} />} />
               ))}
