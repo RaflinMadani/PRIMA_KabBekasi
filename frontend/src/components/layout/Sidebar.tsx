@@ -32,13 +32,13 @@ export default function Sidebar({ open, onClose }: SidebarProps) {
     <>
       {/* Overlay untuk layar kecil */}
       <div
-        className={`fixed inset-0 z-30 bg-slate-900/50 lg:hidden ${open ? 'block' : 'hidden'}`}
+        className={`fixed inset-0 z-30 bg-slate-900/50 lg:hidden print:hidden ${open ? 'block' : 'hidden'}`}
         onClick={onClose}
         aria-hidden="true"
       />
       <aside
         className={[
-          'fixed inset-y-0 left-0 z-40 flex w-64 flex-col bg-slate-900 transition-transform lg:static lg:translate-x-0',
+          'fixed inset-y-0 left-0 z-40 flex w-64 flex-col bg-slate-900 transition-transform lg:static lg:translate-x-0 print:hidden',
           open ? 'translate-x-0' : '-translate-x-full',
         ].join(' ')}
         aria-label="Navigasi utama"

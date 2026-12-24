@@ -50,7 +50,7 @@ export const pillarNavItems: NavItem[] = [
     icon: GitCompareArrows,
   },
   {
-    path: '/tiket',
+    path: '/tickets',
     label: 'Tiket & Eskalasi',
     description: 'Alur Open → In Progress → Resolved → Closed, eskalasi PIC OPD & BEKASIKAB-CSIRT.',
     icon: Ticket,

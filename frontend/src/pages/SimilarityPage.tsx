@@ -4,6 +4,7 @@ import {
   ChevronRight,
   ClipboardEdit,
   Copy,
+  Download,
   ExternalLink,
   GitCompareArrows,
   Layers,
@@ -14,11 +15,13 @@ import {
   Search,
   Sparkles,
   Tag,
+  Ticket,
   X,
 } from 'lucide-react';
 import { useCallback, useEffect, useState } from 'react';
 import { Link } from 'react-router';
 import { useAuth } from '../features/auth/AuthContext';
+import { downloadSimilarityReportCsv } from '../features/reports/api';
 import { LIFECYCLE_LABELS } from '../features/services/types';
 import {
   fetchSimilarityPairs,
@@ -36,6 +39,8 @@ import {
   type SimilarityReviewStatus,
   type SimilarityServiceSnapshot,
 } from '../features/similarity/types';
+import CreateTicketModal from '../features/tickets/CreateTicketModal';
+import type { TicketDetail, TicketPrefill } from '../features/tickets/types';
 import { ApiError } from '../lib/api-client';
 
 function formatTime(iso: string | null | undefined) {
@@ -118,6 +123,8 @@ function ServiceColumn({
 export default function SimilarityPage() {
   const { user } = useAuth();
   const isAdmin = user?.role === 'admin_kominfo';
+  const isOperator = user?.role === 'operator_opd';
+  const canExportCSV = user?.role === 'admin_kominfo' || user?.role === 'tim_csirt';
 
   const [pairs, setPairs] = useState<SimilarityPair[]>([]);
   const [meta, setMeta] = useState<SimilarityListMeta | null>(null);
@@ -130,10 +137,13 @@ export default function SimilarityPage() {
 
   const [loading, setLoading] = useState(true);
   const [running, setRunning] = useState(false);
+  const [exportingCsv, setExportingCsv] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
+  const [createdTicketNotice, setCreatedTicketNotice] = useState<{ id: number; code: string } | null>(null);
 
   const [reviewingPair, setReviewingPair] = useState<SimilarityPair | null>(null);
+  const [ticketPrefill, setTicketPrefill] = useState<TicketPrefill | null>(null);
 
   useEffect(() => {
     const timer = window.setTimeout(() => {
@@ -204,6 +214,66 @@ export default function SimilarityPage() {
     await loadPairs();
   }
 
+  async function handleExportCSV() {
+    setExportingCsv(true);
+    setError(null);
+    try {
+      await downloadSimilarityReportCsv({
+        category,
+        review_status: reviewStatus,
+        search,
+      });
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : 'Gagal mengekspor laporan CSV kemiripan layanan.');
+    } finally {
+      setExportingCsv(false);
+    }
+  }
+
+  function getEligibleChoicesForPair(pair: SimilarityPair) {
+    const all = [
+      { id: pair.service_a.id, name: pair.service_a.name, opd_name: pair.service_a.opd_name },
+      { id: pair.service_b.id, name: pair.service_b.name, opd_name: pair.service_b.opd_name },
+    ];
+    if (isAdmin) return all;
+    if (isOperator && user?.opd_name) {
+      const own = user.opd_name.trim().toLowerCase();
+      return all.filter((c) => c.opd_name.trim().toLowerCase() === own);
+    }
+    return [];
+  }
+
+  function openTicketForPair(pair: SimilarityPair) {
+    const choices = getEligibleChoicesForPair(pair);
+    const primary = choices[0];
+    if (!primary) return;
+
+    setTicketPrefill({
+      service_id: primary.id,
+      service_label: primary.name,
+      service_opd: primary.opd_name,
+      service_choices: choices,
+      similarity_pair_id: pair.id,
+      source: 'similarity',
+      category: 'rationalization',
+      priority: pair.category === 'duplikat_entri' ? 'high' : 'medium',
+      title: `[Rasionalisasi] ${SIMILARITY_CATEGORY_LABELS[pair.category]}: ${pair.service_a.name} ↔ ${pair.service_b.name}`,
+      description: [
+        `Kategori temuan: ${SIMILARITY_CATEGORY_LABELS[pair.category]}`,
+        `Skor Gabungan: ${formatPct(pair.combined_score)} (Cosine ${formatPct(pair.cosine_score)}, Jaccard ${formatPct(pair.jaccard_score)})`,
+        `Layanan A: ${pair.service_a.name} (${pair.service_a.opd_name})${pair.service_a.url ? ` — ${pair.service_a.url}` : ''}`,
+        `Layanan B: ${pair.service_b.name} (${pair.service_b.opd_name})${pair.service_b.url ? ` — ${pair.service_b.url}` : ''}`,
+        pair.shared_keywords.length > 0 ? `Kata kunci beririsan: ${pair.shared_keywords.join(', ')}` : 'URL terdeteksi identik.',
+        pair.review_note ? `Catatan review: ${pair.review_note}` : 'Mohon lakukan verifikasi tumpang tindih / rencana konsolidasi SPBE.',
+      ].join('\n'),
+    });
+  }
+
+  function handleTicketCreated(created: TicketDetail) {
+    setCreatedTicketNotice({ id: created.id, code: created.ticket_code });
+    setNotice(`Tiket rasionalisasi ${created.ticket_code} berhasil dibuat.`);
+  }
+
   function handleResetFilters() {
     setCategory('');
     setReviewStatus('');
@@ -240,6 +310,22 @@ export default function SimilarityPage() {
             Muat Ulang
           </button>
 
+          {canExportCSV && (
+            <button
+              type="button"
+              onClick={() => void handleExportCSV()}
+              disabled={exportingCsv}
+              className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-50"
+            >
+              {exportingCsv ? (
+                <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
+              ) : (
+                <Download className="h-4 w-4" aria-hidden="true" />
+              )}
+              Ekspor CSV
+            </button>
+          )}
+
           {isAdmin && (
             <button
               type="button"
@@ -261,9 +347,17 @@ export default function SimilarityPage() {
       {notice && (
         <div
           role="status"
-          className="rounded-lg bg-emerald-50 px-4 py-2.5 text-sm font-medium text-emerald-800 ring-1 ring-emerald-200"
+          className="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-emerald-50 px-4 py-2.5 text-sm font-medium text-emerald-800 ring-1 ring-emerald-200"
         >
-          {notice}
+          <span>{notice}</span>
+          {createdTicketNotice && (
+            <Link
+              to={`/tickets/${createdTicketNotice.id}`}
+              className="rounded-md bg-emerald-700 px-2.5 py-1 text-xs font-semibold text-white hover:bg-emerald-800"
+            >
+              Buka {createdTicketNotice.code}
+            </Link>
+          )}
         </div>
       )}
 
@@ -568,16 +662,29 @@ export default function SimilarityPage() {
                   )}
                 </div>
 
-                {isAdmin && (
-                  <button
-                    type="button"
-                    onClick={() => setReviewingPair(pair)}
-                    className="inline-flex shrink-0 items-center gap-1.5 rounded-lg border border-sky-200 bg-white px-3 py-1.5 text-xs font-semibold text-sky-700 shadow-sm hover:bg-sky-50"
-                  >
-                    <ClipboardEdit className="h-3.5 w-3.5" aria-hidden="true" />
-                    {pair.review_status === 'perlu_ditinjau' ? 'Tinjau Keputusan' : 'Ubah Keputusan'}
-                  </button>
-                )}
+                <div className="flex flex-wrap items-center gap-2">
+                  {pair.review_status !== 'beda_fungsi_abaikan' && getEligibleChoicesForPair(pair).length > 0 && (
+                    <button
+                      type="button"
+                      onClick={() => openTicketForPair(pair)}
+                      className="inline-flex shrink-0 items-center gap-1.5 rounded-lg border border-violet-200 bg-violet-50 px-3 py-1.5 text-xs font-semibold text-violet-800 shadow-sm hover:bg-violet-100"
+                    >
+                      <Ticket className="h-3.5 w-3.5" aria-hidden="true" />
+                      Buat Tiket
+                    </button>
+                  )}
+
+                  {isAdmin && (
+                    <button
+                      type="button"
+                      onClick={() => setReviewingPair(pair)}
+                      className="inline-flex shrink-0 items-center gap-1.5 rounded-lg border border-sky-200 bg-white px-3 py-1.5 text-xs font-semibold text-sky-700 shadow-sm hover:bg-sky-50"
+                    >
+                      <ClipboardEdit className="h-3.5 w-3.5" aria-hidden="true" />
+                      {pair.review_status === 'perlu_ditinjau' ? 'Tinjau Keputusan' : 'Ubah Keputusan'}
+                    </button>
+                  )}
+                </div>
               </div>
             </article>
           ))
@@ -619,6 +726,13 @@ export default function SimilarityPage() {
         pair={reviewingPair}
         onClose={() => setReviewingPair(null)}
         onSubmit={handleReviewSubmit}
+      />
+
+      <CreateTicketModal
+        open={ticketPrefill !== null}
+        prefill={ticketPrefill}
+        onClose={() => setTicketPrefill(null)}
+        onCreated={handleTicketCreated}
       />
     </div>
   );

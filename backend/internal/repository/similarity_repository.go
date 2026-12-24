@@ -331,6 +331,55 @@ func (r *SimilarityRepository) ListPairs(ctx context.Context, filter SimilarityP
 	return items, total, summary, nil
 }
 
+// ListAllPairsForExport mengembalikan seluruh pasangan kemiripan yang cocok filter untuk ekspor CSV.
+func (r *SimilarityRepository) ListAllPairsForExport(ctx context.Context, filter SimilarityPairFilter) ([]SimilarityPairRecord, error) {
+	where := make([]string, 0, 3)
+	args := make([]any, 0, 3)
+
+	if filter.Category != "" {
+		args = append(args, filter.Category)
+		where = append(where, fmt.Sprintf("sp.category = $%d", len(args)))
+	}
+	if filter.ReviewStatus != "" {
+		args = append(args, filter.ReviewStatus)
+		where = append(where, fmt.Sprintf("sp.review_status = $%d", len(args)))
+	}
+	if q := strings.TrimSpace(filter.Search); q != "" {
+		args = append(args, "%"+q+"%")
+		idx := len(args)
+		where = append(where, fmt.Sprintf(
+			"(sa.name ILIKE $%d OR sb.name ILIKE $%d OR sa.opd_name ILIKE $%d OR sb.opd_name ILIKE $%d OR COALESCE(sa.url, '') ILIKE $%d OR COALESCE(sb.url, '') ILIKE $%d)",
+			idx, idx, idx, idx, idx, idx,
+		))
+	}
+
+	clause := ""
+	if len(where) > 0 {
+		clause = "WHERE " + strings.Join(where, " AND ")
+	}
+
+	q := fmt.Sprintf(
+		"%s %s ORDER BY sp.combined_score DESC, sp.cosine_score DESC, sp.id ASC",
+		similarityPairSelect, clause,
+	)
+
+	rows, err := r.pool.Query(ctx, q, args...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	items := make([]SimilarityPairRecord, 0)
+	for rows.Next() {
+		rec, err := scanSimilarityPair(rows)
+		if err != nil {
+			return nil, err
+		}
+		items = append(items, rec)
+	}
+	return items, rows.Err()
+}
+
 // GetSummary mengembalikan rekap jumlah pasangan berdasarkan kategori dan status review.
 func (r *SimilarityRepository) GetSummary(ctx context.Context) (SimilaritySummary, error) {
 	const q = `

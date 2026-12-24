@@ -2,6 +2,7 @@ import {
   Archive,
   ChevronLeft,
   ChevronRight,
+  Download,
   ExternalLink,
   Eye,
   Loader2,
@@ -15,6 +16,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { Link } from 'react-router';
 import { useAuth } from '../features/auth/AuthContext';
 import HealthStatusBadge from '../features/monitoring/HealthStatusBadge';
+import { downloadServicesReportCsv } from '../features/reports/api';
 import {
   archiveService,
   createService,
@@ -70,6 +72,7 @@ export default function ServicesPage() {
   const [editing, setEditing] = useState<ServiceItem | null>(null);
   const [csvOpen, setCsvOpen] = useState(false);
   const [archivingId, setArchivingId] = useState<number | null>(null);
+  const [exportingCsv, setExportingCsv] = useState(false);
 
   // Debounce pencarian agar tidak spam request saat mengetik.
   useEffect(() => {
@@ -172,6 +175,25 @@ export default function ServicesPage() {
     }
   }
 
+  async function handleExportCSV() {
+    setExportingCsv(true);
+    setError(null);
+    try {
+      await downloadServicesReportCsv({
+        search,
+        category,
+        opd,
+        lifecycle_status: lifecycleStatus,
+        health_status: healthStatus,
+        include_archived: includeArchived,
+      });
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : 'Gagal mengekspor katalog layanan CSV.');
+    } finally {
+      setExportingCsv(false);
+    }
+  }
+
   return (
     <div className="mx-auto max-w-7xl space-y-5">
       {/* Baris aksi utama */}
@@ -183,6 +205,19 @@ export default function ServicesPage() {
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            disabled={exportingCsv}
+            onClick={() => void handleExportCSV()}
+            className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3.5 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-50"
+          >
+            {exportingCsv ? (
+              <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
+            ) : (
+              <Download className="h-4 w-4" aria-hidden="true" />
+            )}
+            Ekspor CSV
+          </button>
           {isAdmin && (
             <button
               type="button"

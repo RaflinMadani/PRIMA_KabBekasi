@@ -33,6 +33,7 @@ type successBody struct {
 type errorDetail struct {
 	Code    string `json:"code"`
 	Message string `json:"message"`
+	Details any    `json:"details,omitempty"`
 }
 
 type errorBody struct {
@@ -49,6 +50,12 @@ func OK(w http.ResponseWriter, status int, message string, data, meta any) {
 // (jangan pernah memasukkan pesan error internal / driver database).
 func Error(w http.ResponseWriter, status int, code, message string) {
 	writeJSON(w, status, errorBody{Success: false, Error: errorDetail{Code: code, Message: message}})
+}
+
+// ErrorWithDetails menulis response gagal disertai metadata terstruktur yang aman untuk klien
+// (misalnya ID tiket aktif yang sudah ada pada HTTP 409 Conflict).
+func ErrorWithDetails(w http.ResponseWriter, status int, code, message string, details any) {
+	writeJSON(w, status, errorBody{Success: false, Error: errorDetail{Code: code, Message: message, Details: details}})
 }
 
 func writeJSON(w http.ResponseWriter, status int, body any) {

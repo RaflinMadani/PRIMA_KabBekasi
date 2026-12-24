@@ -17,7 +17,7 @@ dikembangkan untuk Diskominfosantik Kabupaten Bekasi.
 | Tahap 3 — Pilar 1: External Health Check | Worker pool Go terbatas + scheduler opsional, HTTP/TLS & SSL expiry check, deteksi anomali judul/kata terlarang (batas 256 KB), proteksi Anti-SSRF, dashboard KPI nyata & halaman detail layanan | Selesai |
 | Tahap 4 — Pilar 2: Data Hygiene Audit | Engine audit deterministik (URL kosong/tidak valid, duplikat URL/nama ternormalisasi, PIC kosong, deskripsi pendek/kosong, URL mati, metadata mismatch), Data Hygiene Score (0–100) keseluruhan & per OPD, halaman `/hygiene` & KPI Dashboard | Selesai |
 | Tahap 4 — Pilar 3: Penyaring Kemiripan Fungsi | Engine teks murni Go (stopword pemerintahan & Pemkab Bekasi, TF-IDF + Cosine & Jaccard, `shared_keywords`, klasifikasi duplikat/copy-paste/irisan), UPSERT mempertahankan review manusia, halaman `/similarity` | Selesai |
-| Tahap 5 — Pilar 4: Tiket & Eskalasi PIC OPD | Open → In Progress → Resolved → Closed, eskalasi BEKASIKAB-CSIRT, audit trail | Tahap berikutnya |
+| Tahap 5 — Pilar 4: Tiket, Eskalasi CSIRT, Audit Trail & Laporan | State machine `open → in_progress → resolved → closed`, eskalasi BEKASIKAB-CSIRT, audit trail append-only (`ticket_logs`), anti-duplikasi tiket aktif (`409 Conflict`), RBAC 3 role, integrasi 1-klik antar pilar, ekspor CSV UTF-8 BOM & Cetak Laporan Eksekutif | Selesai |
 
 Pengerjaan dilakukan per **vertical slice**, yaitu satu fitur utuh dari migrasi, repository, service,
 handler, sampai UI sebelum lanjut ke fitur berikutnya.
@@ -41,7 +41,8 @@ PRIMA_KabBekasi/
 ├── migrations/
 │   ├── 001_init_schema.sql            # Skema awal 6 tabel inti (dijalankan manual via psql)
 │   ├── 002_health_checks_metadata.sql # Kolom final_url & ssl_issuer pada tabel health_checks
-│   └── 003_similarity_metadata.sql    # Kolom category, shared_keywords, description_cosine, same_url & status review similarity_pairs
+│   ├── 003_similarity_metadata.sql    # Kolom category, shared_keywords, description_cosine, same_url & status review similarity_pairs
+│   └── 004_tickets_metadata.sql       # Sequence kode tiket, metadata lintas pilar (source, similarity_pair_id, hygiene_issue_type, escalated_at) & indeks anti-duplikasi tiket aktif
 ├── backend/
 │   ├── .env.example                   # Template konfigurasi (salin ke .env)
 │   ├── go.mod
@@ -65,9 +66,9 @@ PRIMA_KabBekasi/
 │       ├── monitor/                   # Anti-SSRF DialContext (net/netip), HTTP/TLS checker, <title> & deteksi anomali
 │       ├── similarity/                # Engine teks murni Go: stopword pemerintahan, TF-IDF + Cosine & Jaccard (Pilar 3)
 │       ├── router/router.go           # Rakit middleware + daftarkan route /api/v1
-│       ├── handler/                   # HTTP layer: health, auth, services, monitoring, hygiene, similarity
-│       ├── service/                   # Logika bisnis, Import CSV, worker pool monitoring, audit hygiene & analisis kemiripan
-│       └── repository/                # Akses data PostgreSQL (health, users, services, health_checks, hygiene, similarity)
+│       ├── handler/                   # HTTP layer: health, auth, services, monitoring, hygiene, similarity, tickets, reports
+│       ├── service/                   # Logika bisnis, Import CSV, worker pool monitoring, audit hygiene, kemiripan, manajemen tiket & ekspor CSV UTF-8 BOM
+│       └── repository/                # Akses data PostgreSQL (health, users, services, health_checks, hygiene, similarity, tickets)
 └── frontend/
     ├── .env.example                   # VITE_API_BASE_URL
     ├── index.html
@@ -76,17 +77,19 @@ PRIMA_KabBekasi/
         ├── main.tsx / App.tsx         # Bootstrap, AuthProvider, ProtectedRoute & definisi route
         ├── config/env.ts              # Baca & validasi env frontend
         ├── config/navigation.ts       # Definisi menu sidebar (Dashboard, Katalog Layanan, 4 pilar)
-        ├── lib/api-client.ts          # API client terpusat (JSON & FormData, cookie, ApiError, handler 401)
+        ├── lib/api-client.ts          # API client terpusat (JSON & FormData, cookie, ApiError + details, handler 401)
         ├── types/api.ts               # Tipe envelope response standar
         ├── features/
         │   ├── auth/                  # AuthContext, ProtectedRoute, login/logout/me API
         │   ├── health/                # Slice "health": tipe, pemanggil API, hook
         │   ├── hygiene/               # Slice "hygiene": tipe & pemanggil API Pilar 2
         │   ├── monitoring/            # Slice "monitoring": API, HealthStatusBadge, LatencyChart
+        │   ├── reports/               # Helper unduhan CSV UTF-8 BOM (services, similarity, tickets)
         │   ├── services/              # Slice "services": API, ServiceFormModal, ImportCsvModal
-        │   └── similarity/            # Slice "similarity": tipe, API & SimilarityReviewModal Pilar 3
-        ├── components/layout/         # AppLayout, Sidebar, Header (info user & tombol Logout)
-        └── pages/                     # LoginPage, DashboardPage, ServicesPage, ServiceDetailPage, DataHygienePage, SimilarityPage, ModulePlaceholderPage, NotFoundPage
+        │   ├── similarity/            # Slice "similarity": tipe, API & SimilarityReviewModal Pilar 3
+        │   └── tickets/               # Slice "tickets": tipe, API, TicketBadges & CreateTicketModal 1-klik lintas pilar
+        ├── components/layout/         # AppLayout, Sidebar, Header (info user, tombol Logout & dukungan print)
+        └── pages/                     # LoginPage, DashboardPage, ServicesPage, ServiceDetailPage, DataHygienePage, SimilarityPage, TicketsPage, TicketDetailPage, NotFoundPage
 ```
 
 Aturan lapisan backend: `handler` → `service` → `repository`. Handler tidak menyentuh database,
@@ -115,14 +118,14 @@ Semua endpoint di bawah `/api/v1` wajib memakai envelope berikut (lihat `interna
 | `UNAUTHORIZED` | 401 | Belum login / token tidak valid |
 | `FORBIDDEN` | 403 | Role tidak berhak |
 | `NOT_FOUND` | 404 | Resource / route tidak ada |
-| `CONFLICT` | 409 | Proses bentrok (mis. pengecekan massal sedang berjalan) |
+| `CONFLICT` | 409 | Proses bentrok atau duplikasi tiket aktif (menyertakan `error.details.existing_ticket_id` & `existing_ticket_code`) |
 | `METHOD_NOT_ALLOWED` | 405 | Method HTTP salah |
 | `DATABASE_UNAVAILABLE` | 503 | PostgreSQL tidak dapat dihubungi |
 | `INTERNAL_ERROR` | 500 | Kesalahan tak terduga (detail hanya di log server) |
 
 Pesan error internal (stack trace, pesan driver DB) **tidak pernah** dikirim ke klien, hanya ditulis ke log.
 
-### Endpoint Aktif (Tahap 1–4)
+### Endpoint Aktif (Tahap 1–5)
 
 | Method & Path | Akses | Fungsi |
 |---------------|-------|--------|
@@ -141,12 +144,21 @@ Pesan error internal (stack trace, pesan driver DB) **tidak pernah** dikirim ke 
 | `GET /api/v1/services/{id}/health-checks` | `RequireAuth` | Riwayat hasil health check terbaru untuk satu layanan (`page`, `per_page` / `limit`) |
 | `POST /api/v1/health-checks/run-all` | `admin_kominfo`, `tim_csirt` | Picu pengecekan paralel seluruh layanan aktif via worker pool (anti-tumpang tindih, HTTP `202` / `409`) |
 | `GET /api/v1/health-checks/status` | `RequireAuth` | Status & progres pengecekan massal yang sedang/terakhir berjalan |
-| `GET /api/v1/dashboard/summary` | `RequireAuth` | Ringkasan KPI nyata (total aktif, UP/Lambat/DOWN/Belum Dicek, SSL kritis <30 hari, anomali konten, daftar layanan prioritas bermasalah) |
+| `GET /api/v1/dashboard/summary` | `RequireAuth` | Ringkasan KPI nyata (total aktif, UP/Lambat/DOWN/Belum Dicek, SSL kritis <30 hari, anomali konten, ringkasan tiket aktif & eskalasi CSIRT sesuai cakupan OPD, daftar layanan prioritas bermasalah) |
 | `GET /api/v1/hygiene/summary` | `RequireAuth` | Skor kebersihan katalog (0–100), jumlah temuan per jenis isu, dan peringkat kebersihan per OPD (`operator_opd` dibatasi OPD miliknya) |
 | `GET /api/v1/hygiene/issues` | `RequireAuth` | Daftar temuan Data Hygiene terpaginasi dengan filter `issue_type`, `opd_name`, dan `search` (`operator_opd` dibatasi OPD miliknya) |
 | `POST /api/v1/similarity/run` | `admin_kominfo` | Hitung ulang kemiripan TF-IDF + Cosine & Jaccard seluruh layanan aktif (`UPSERT`, mempertahankan status review manusia) |
 | `GET /api/v1/similarity/pairs` | `RequireAuth` | Daftar pasangan layanan mirip terpaginasi terurut skor tertinggi dengan filter `category`, `review_status`, dan `search` |
 | `PATCH /api/v1/similarity/pairs/{id}/review` | `admin_kominfo` | Perbarui status tinjauan manusia (`perlu_ditinjau`, `duplikat_dikonfirmasi`, `irisan_rekomendasi_integrasi`, `beda_fungsi_abaikan`) beserta catatan |
+| `GET /api/v1/tickets` | `RequireAuth` | Daftar tiket terpaginasi + ringkasan status dengan filter `status`, `priority`, `category`, `source`, `escalated_csirt`, `opd_name`, `service_id`, `search` (`operator_opd` dibatasi OPD miliknya) |
+| `GET /api/v1/tickets/assignees` | `admin_kominfo`, `tim_csirt` | Daftar akun aktif yang dapat ditugaskan menangani tiket |
+| `GET /api/v1/tickets/{id}` | `RequireAuth` | Detail satu tiket lengkap beserta kronologi Audit Trail append-only (`ticket_logs`) |
+| `POST /api/v1/tickets` | `RequireAuth` | Buat tiket manual atau 1-klik dari temuan Pilar 1–3; proteksi anti-duplikasi tiket aktif (`409 Conflict` + ID tiket eksisting) & catat `ticket_logs` secara atomik |
+| `PATCH /api/v1/tickets/{id}/status` | `RequireAuth` | Transisi status terkendali (`open → in_progress → resolved → closed`), eskalasi ke `bekasikab_csirt`, perubahan prioritas/assignee (catatan wajib saat eskalasi atau resolve) & audit trail atomik |
+| `POST /api/v1/tickets/{id}/comments` | `RequireAuth` | Tambah catatan tindak lanjut / bukti perbaikan ke `ticket_logs` (append-only) |
+| `GET /api/v1/reports/services.csv` | `RequireAuth` | Ekspor CSV UTF-8 BOM rekap katalog layanan, OPD, status kesehatan terakhir, latensi, dan sisa masa aktif SSL (`operator_opd` dibatasi OPD miliknya) |
+| `GET /api/v1/reports/similarity.csv` | `admin_kominfo`, `tim_csirt` | Ekspor CSV UTF-8 BOM rekap pasangan kemiripan, skor Cosine/Jaccard, kategori, status review manusia, dan catatan |
+| `GET /api/v1/reports/tickets.csv` | `RequireAuth` | Ekspor CSV UTF-8 BOM rekap daftar tiket, layanan terdampak, OPD, status, eskalasi CSIRT, dan waktu pembuatan/penyelesaian (`operator_opd` dibatasi OPD miliknya) |
 
 ## 5. Enam Tabel Inti Database
 
@@ -177,6 +189,8 @@ Keputusan desain penting:
 - Worker HTTP (Pilar 1) memblokir IP privat, loopback, link-local/cloud metadata, multicast, unspecified, serta IPv4-mapped IPv6 via `net/netip` sebelum `DialContext` dan pada setiap hop HTTP redirect (maks. 5 redirect, hanya `http`/`https`). Pembacaan body dibatasi maksimal 256 KB.
 - Scheduler monitoring otomatis nonaktif secara default di dev (`MONITOR_ENABLED=false`) dan dapat diaktifkan lewat `.env` (`MONITOR_INTERVAL_MINUTES=30`, `MONITOR_WORKERS=8`, `MONITOR_TIMEOUT_SECONDS=15`, `MONITOR_SLOW_MS=3000`).
 - HTTP server memakai timeout (`ReadHeaderTimeout`, `ReadTimeout`, `WriteTimeout`, `IdleTimeout`).
+- Audit trail `ticket_logs` dilindungi trigger PostgreSQL `trg_ticket_logs_append_only` (menolak `UPDATE`/`DELETE`) dan constraint `ON DELETE RESTRICT`. Duplikasi tiket aktif pada `(service_id, category)` dijaga di aplikasi sekaligus partial unique index `uq_tickets_active_service_category`.
+- Ekspor CSV memakai `encoding/csv` murni Go dengan prefix UTF-8 BOM (`\xEF\xBB\xBF`) untuk Microsoft Excel Windows serta sanitasi teks terhadap CSV formula injection.
 
 ## 7. Menjalankan Secara Lokal (Windows / PowerShell)
 
@@ -187,6 +201,7 @@ psql -U postgres -c "CREATE DATABASE prima_db OWNER prima;"
 psql -U prima -d prima_db -f migrations/001_init_schema.sql
 psql -U prima -d prima_db -f migrations/002_health_checks_metadata.sql
 psql -U prima -d prima_db -f migrations/003_similarity_metadata.sql
+psql -U prima -d prima_db -f migrations/004_tickets_metadata.sql
 
 # 2. Backend — konfigurasi, test, seed awal, lalu jalankan API
 cd backend

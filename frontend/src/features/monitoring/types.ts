@@ -56,6 +56,15 @@ export interface PriorityIssueItem {
   issue_types: string[];
 }
 
+export interface DashboardTicketSummary {
+  open: number;
+  in_progress: number;
+  active_total: number;
+  resolved: number;
+  closed: number;
+  escalated_csirt: number;
+}
+
 export interface DashboardSummary {
   total_active_services: number;
   monitorable_services: number;
@@ -65,6 +74,7 @@ export interface DashboardSummary {
   anomaly_count: number;
   last_run_at: string | null;
   priority_issues: PriorityIssueItem[];
+  ticket_summary: DashboardTicketSummary;
   batch_status: BatchRunStatus;
 }
 

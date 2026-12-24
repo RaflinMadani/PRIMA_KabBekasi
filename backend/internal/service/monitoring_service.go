@@ -22,7 +22,7 @@ type HealthCheckStore interface {
 	RecordCheck(ctx context.Context, in repository.HealthCheckInput) (repository.HealthCheckRecord, error)
 	ListByService(ctx context.Context, serviceID int64, page, perPage int) ([]repository.HealthCheckRecord, int, error)
 	ListMonitorableServices(ctx context.Context) ([]repository.ServiceRecord, error)
-	GetDashboardSummary(ctx context.Context) (repository.DashboardSummary, error)
+	GetDashboardSummary(ctx context.Context, scopedOPD string) (repository.DashboardSummary, error)
 }
 
 // ServiceLookup adalah kontrak minimal untuk mencari satu layanan berdasarkan ID.
@@ -246,8 +246,13 @@ func (s *MonitoringService) ListHistory(ctx context.Context, serviceID int64, pa
 }
 
 // GetDashboardSummary mengambil ringkasan KPI nyata dari PostgreSQL + status batch run-all terkini.
-func (s *MonitoringService) GetDashboardSummary(ctx context.Context) (DashboardSummaryResponse, error) {
-	summary, err := s.checks.GetDashboardSummary(ctx)
+// Untuk operator_opd, ringkasan tiket dibatasi ke OPD miliknya agar konsisten dengan halaman Tiket.
+func (s *MonitoringService) GetDashboardSummary(ctx context.Context, actor auth.Identity) (DashboardSummaryResponse, error) {
+	scopedOPD, err := resolveScopedOPD(actor)
+	if err != nil {
+		return DashboardSummaryResponse{}, err
+	}
+	summary, err := s.checks.GetDashboardSummary(ctx, scopedOPD)
 	if err != nil {
 		return DashboardSummaryResponse{}, err
 	}

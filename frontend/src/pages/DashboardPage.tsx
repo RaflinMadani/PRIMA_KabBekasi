@@ -7,12 +7,15 @@ import {
   ClipboardCheck,
   Clock,
   Database,
+  Download,
   HelpCircle,
   Loader2,
   Play,
+  Printer,
   RefreshCw,
   Server,
   ShieldAlert,
+  Ticket,
   XCircle,
 } from 'lucide-react';
 import { useCallback, useEffect, useRef, useState } from 'react';
@@ -20,6 +23,7 @@ import { Link } from 'react-router';
 import { env } from '../config/env';
 import { pillarNavItems } from '../config/navigation';
 import { useAuth } from '../features/auth/AuthContext';
+import { ROLE_LABELS } from '../features/auth/types';
 import { useHealth } from '../features/health/useHealth';
 import { fetchHygieneSummary } from '../features/hygiene/api';
 import type { HygieneSummary } from '../features/hygiene/types';
@@ -34,6 +38,11 @@ import {
   type BatchRunStatus,
   type DashboardSummary,
 } from '../features/monitoring/types';
+import {
+  downloadServicesReportCsv,
+  downloadSimilarityReportCsv,
+  downloadTicketsReportCsv,
+} from '../features/reports/api';
 import { ApiError } from '../lib/api-client';
 
 function formatTime(value: Date | string | null | undefined) {
@@ -98,7 +107,7 @@ function SystemHealthStrip() {
 
   return (
     <section
-      className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-200 bg-white px-4 py-3 shadow-sm"
+      className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-200 bg-white px-4 py-3 shadow-sm print:hidden"
       aria-live="polite"
     >
       <div className="flex flex-wrap items-center gap-3">
@@ -133,6 +142,7 @@ export default function DashboardPage() {
   const [batch, setBatch] = useState<BatchRunStatus | null>(null);
   const [loading, setLoading] = useState(true);
   const [triggering, setTriggering] = useState(false);
+  const [exporting, setExporting] = useState<'services' | 'similarity' | 'tickets' | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
 
@@ -207,16 +217,53 @@ export default function DashboardPage() {
     }
   }
 
+  async function handleExportReport(kind: 'services' | 'similarity' | 'tickets') {
+    setExporting(kind);
+    setError(null);
+    try {
+      if (kind === 'services') await downloadServicesReportCsv();
+      else if (kind === 'similarity') await downloadSimilarityReportCsv();
+      else await downloadTicketsReportCsv();
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : 'Gagal mengekspor laporan CSV.');
+    } finally {
+      setExporting(null);
+    }
+  }
+
   const isRunning = batch?.running ?? false;
   const progressPct =
     batch && batch.total > 0 ? Math.min(100, Math.round((batch.completed / batch.total) * 100)) : 0;
   const downAndErrorCount =
     (summary?.status_counts.down ?? 0) + (summary?.status_counts.error ?? 0);
+  const ticketSum = summary?.ticket_summary;
 
   return (
     <div className="mx-auto max-w-7xl space-y-6">
+      {/* Kop Laporan Eksekutif khusus tampilan Cetak / Save as PDF */}
+      <section className="hidden border-b-2 border-slate-900 pb-4 print:block">
+        <div className="flex items-start justify-between gap-4">
+          <div>
+            <p className="text-xs font-bold uppercase tracking-widest text-slate-500">
+              Pemerintah Kabupaten Bekasi · Dinas Komunikasi, Informatika, Persandian dan Statistik
+            </p>
+            <h1 className="mt-1 text-xl font-extrabold text-slate-900">
+              Laporan Eksekutif PRIMA — Kesehatan, Kebersihan Data &amp; Insiden Layanan Digital
+            </h1>
+          </div>
+          <div className="text-right text-xs text-slate-600">
+            <p>Dicetak: {formatTime(new Date())}</p>
+            {user && (
+              <p>
+                Oleh: {user.full_name} ({ROLE_LABELS[user.role]})
+              </p>
+            )}
+          </div>
+        </div>
+      </section>
+
       {/* Header aksi monitoring */}
-      <div className="flex flex-wrap items-center justify-between gap-3">
+      <div className="flex flex-wrap items-center justify-between gap-3 print:hidden">
         <div>
           <h2 className="text-base font-semibold text-slate-900">Ringkasan Kesehatan Layanan Digital</h2>
           <p className="text-xs text-slate-500">
@@ -226,6 +273,15 @@ export default function DashboardPage() {
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            onClick={() => window.print()}
+            className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50"
+          >
+            <Printer className="h-4 w-4" aria-hidden="true" />
+            Cetak Laporan Eksekutif
+          </button>
+
           <button
             type="button"
             onClick={() => {
@@ -256,6 +312,57 @@ export default function DashboardPage() {
           )}
         </div>
       </div>
+
+      {/* Bar cepat Ekspor Laporan CSV (UTF-8 BOM untuk Excel Windows) */}
+      <section className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-200 bg-white px-4 py-3 shadow-sm print:hidden">
+        <div className="text-xs text-slate-600">
+          <span className="font-semibold text-slate-800">Ekspor Laporan Eksekutif (CSV Excel UTF-8 BOM):</span>{' '}
+          Unduh rekap langsung sesuai hak akses role &amp; cakupan OPD.
+        </div>
+        <div className="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            disabled={exporting !== null}
+            onClick={() => void handleExportReport('services')}
+            className="inline-flex items-center gap-1.5 rounded-md border border-slate-200 bg-slate-50 px-2.5 py-1.5 text-xs font-medium text-slate-700 hover:border-sky-300 hover:bg-sky-50 hover:text-sky-700 disabled:opacity-50"
+          >
+            {exporting === 'services' ? (
+              <Loader2 className="h-3.5 w-3.5 animate-spin" />
+            ) : (
+              <Download className="h-3.5 w-3.5" />
+            )}
+            Katalog &amp; Kesehatan (.csv)
+          </button>
+          {canRunAll && (
+            <button
+              type="button"
+              disabled={exporting !== null}
+              onClick={() => void handleExportReport('similarity')}
+              className="inline-flex items-center gap-1.5 rounded-md border border-slate-200 bg-slate-50 px-2.5 py-1.5 text-xs font-medium text-slate-700 hover:border-sky-300 hover:bg-sky-50 hover:text-sky-700 disabled:opacity-50"
+            >
+              {exporting === 'similarity' ? (
+                <Loader2 className="h-3.5 w-3.5 animate-spin" />
+              ) : (
+                <Download className="h-3.5 w-3.5" />
+              )}
+              Kemiripan Fungsi (.csv)
+            </button>
+          )}
+          <button
+            type="button"
+            disabled={exporting !== null}
+            onClick={() => void handleExportReport('tickets')}
+            className="inline-flex items-center gap-1.5 rounded-md border border-slate-200 bg-slate-50 px-2.5 py-1.5 text-xs font-medium text-slate-700 hover:border-sky-300 hover:bg-sky-50 hover:text-sky-700 disabled:opacity-50"
+          >
+            {exporting === 'tickets' ? (
+              <Loader2 className="h-3.5 w-3.5 animate-spin" />
+            ) : (
+              <Download className="h-3.5 w-3.5" />
+            )}
+            Tiket &amp; CSIRT (.csv)
+          </button>
+        </div>
+      </section>
 
       {/* Indikator progres batch run-all */}
       {isRunning && batch && (
@@ -304,7 +411,7 @@ export default function DashboardPage() {
 
       {/* Kartu KPI utama */}
       <section aria-label="Ringkasan KPI Monitoring">
-        <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+        <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-5">
           <KPICard
             label="Layanan Aktif"
             value={summary?.total_active_services ?? 0}
@@ -332,6 +439,22 @@ export default function DashboardPage() {
                     : 'border-red-200'
             }
             to="/hygiene"
+          />
+          <KPICard
+            label="Tiket Aktif"
+            value={ticketSum?.active_total ?? 0}
+            sublabel={`${ticketSum?.open ?? 0} open · ${ticketSum?.in_progress ?? 0} in progress`}
+            icon={<Ticket className="h-4 w-4 text-indigo-600" aria-hidden="true" />}
+            tone={(ticketSum?.active_total ?? 0) > 0 ? 'border-indigo-200' : 'border-slate-200'}
+            to="/tickets?status=active"
+          />
+          <KPICard
+            label="Eskalasi CSIRT"
+            value={ticketSum?.escalated_csirt ?? 0}
+            sublabel="Tiket keamanan aktif"
+            icon={<ShieldAlert className="h-4 w-4 text-rose-600" aria-hidden="true" />}
+            tone={(ticketSum?.escalated_csirt ?? 0) > 0 ? 'border-rose-300' : 'border-slate-200'}
+            to="/tickets?escalated_csirt=true"
           />
           <KPICard
             label="UP"
@@ -521,13 +644,11 @@ export default function DashboardPage() {
       </section>
 
       {/* Ringkasan 4 Pilar PRIMA */}
-      <section>
+      <section className="print:hidden">
         <h3 className="mb-3 text-xs font-semibold uppercase tracking-wider text-slate-500">4 Pilar PRIMA</h3>
         <div className="grid gap-4 sm:grid-cols-2">
           {pillarNavItems.map((item) => {
             const Icon = item.icon;
-            const isReady =
-              item.path === '/monitoring' || item.path === '/hygiene' || item.path === '/similarity';
             const targetPath = item.path === '/monitoring' ? '/services' : item.path;
             return (
               <Link
@@ -542,14 +663,8 @@ export default function DashboardPage() {
                     </span>
                     <h4 className="font-semibold text-slate-900 group-hover:text-sky-700">{item.label}</h4>
                   </div>
-                  <span
-                    className={`rounded-full px-2 py-0.5 text-[11px] font-medium ${
-                      isReady
-                        ? 'bg-emerald-50 text-emerald-700 ring-1 ring-emerald-200'
-                        : 'bg-slate-100 text-slate-500'
-                    }`}
-                  >
-                    {isReady ? 'Aktif' : 'Tahap berikutnya'}
+                  <span className="rounded-full bg-emerald-50 px-2 py-0.5 text-[11px] font-medium text-emerald-700 ring-1 ring-emerald-200">
+                    Aktif
                   </span>
                 </div>
                 <p className="mt-2.5 text-sm text-slate-600">{item.description}</p>

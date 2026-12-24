@@ -14,6 +14,7 @@ import {
   RefreshCw,
   Search,
   Sparkles,
+  Ticket,
   X,
 } from 'lucide-react';
 import { useCallback, useEffect, useState } from 'react';
@@ -32,6 +33,8 @@ import {
 import { fetchServiceById, updateService } from '../features/services/api';
 import ServiceFormModal from '../features/services/ServiceFormModal';
 import type { PaginationMeta, ServiceItem, ServicePayload } from '../features/services/types';
+import CreateTicketModal from '../features/tickets/CreateTicketModal';
+import type { TicketDetail, TicketPrefill } from '../features/tickets/types';
 import { ApiError } from '../lib/api-client';
 
 function formatTime(iso: string | null | undefined) {
@@ -103,6 +106,8 @@ export default function DataHygienePage() {
   // Modal edit layanan langsung dari daftar temuan
   const [editingService, setEditingService] = useState<ServiceItem | null>(null);
   const [loadingEditId, setLoadingEditId] = useState<number | null>(null);
+  const [ticketPrefill, setTicketPrefill] = useState<TicketPrefill | null>(null);
+  const [createdTicketNotice, setCreatedTicketNotice] = useState<{ id: number; code: string } | null>(null);
 
   useEffect(() => {
     const timer = window.setTimeout(() => {
@@ -193,6 +198,31 @@ export default function DataHygienePage() {
     await Promise.all([loadSummary(), loadIssues()]);
   }
 
+  function openTicketForHygieneIssue(issue: HygieneIssue) {
+    setTicketPrefill({
+      service_id: issue.service_id,
+      service_label: issue.service_name,
+      service_opd: issue.opd_name,
+      hygiene_issue_type: issue.issue_type,
+      source: 'data_hygiene',
+      category: 'data_hygiene',
+      priority: issue.severity,
+      title: `[Data Hygiene] ${HYGIENE_ISSUE_LABELS[issue.issue_type]} — ${issue.service_name}`,
+      description: [
+        `Temuan Audit Data Hygiene: ${issue.title}`,
+        `Detail: ${issue.detail}`,
+        `Layanan: ${issue.service_name} (${issue.opd_name})`,
+        issue.url ? `URL: ${issue.url}` : 'URL: kosong',
+        `Skor kebersihan layanan saat ini: ${issue.service_score}/100`,
+      ].join('\n'),
+    });
+  }
+
+  function handleTicketCreated(created: TicketDetail) {
+    setCreatedTicketNotice({ id: created.id, code: created.ticket_code });
+    setNotice(`Tiket ${created.ticket_code} berhasil dibuat dari temuan Data Hygiene.`);
+  }
+
   function handleResetFilters() {
     setIssueType('');
     setOpdName('');
@@ -243,9 +273,17 @@ export default function DataHygienePage() {
       {notice && (
         <div
           role="status"
-          className="rounded-lg bg-emerald-50 px-4 py-2.5 text-sm font-medium text-emerald-800 ring-1 ring-emerald-200"
+          className="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-emerald-50 px-4 py-2.5 text-sm font-medium text-emerald-800 ring-1 ring-emerald-200"
         >
-          {notice}
+          <span>{notice}</span>
+          {createdTicketNotice && (
+            <Link
+              to={`/tickets/${createdTicketNotice.id}`}
+              className="rounded-md bg-emerald-700 px-2.5 py-1 text-xs font-semibold text-white hover:bg-emerald-800"
+            >
+              Buka {createdTicketNotice.code}
+            </Link>
+          )}
         </div>
       )}
 
@@ -645,20 +683,31 @@ export default function DataHygienePage() {
                           Detail
                         </Link>
                         {canEditService(issue.opd_name) && (
-                          <button
-                            type="button"
-                            disabled={loadingEditId === issue.service_id}
-                            onClick={() => void handleOpenQuickEdit(issue.service_id)}
-                            title="Perbaiki data layanan"
-                            className="inline-flex items-center gap-1 rounded-md border border-sky-200 bg-sky-50 px-2.5 py-1 text-xs font-medium text-sky-700 hover:bg-sky-100 disabled:opacity-50"
-                          >
-                            {loadingEditId === issue.service_id ? (
-                              <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
-                            ) : (
-                              <Pencil className="h-3.5 w-3.5" aria-hidden="true" />
-                            )}
-                            Perbaiki
-                          </button>
+                          <>
+                            <button
+                              type="button"
+                              onClick={() => openTicketForHygieneIssue(issue)}
+                              title="Buat tiket tindak lanjut Data Hygiene"
+                              className="inline-flex items-center gap-1 rounded-md border border-amber-200 bg-amber-50 px-2.5 py-1 text-xs font-medium text-amber-800 hover:bg-amber-100"
+                            >
+                              <Ticket className="h-3.5 w-3.5" aria-hidden="true" />
+                              Buat Tiket
+                            </button>
+                            <button
+                              type="button"
+                              disabled={loadingEditId === issue.service_id}
+                              onClick={() => void handleOpenQuickEdit(issue.service_id)}
+                              title="Perbaiki data layanan"
+                              className="inline-flex items-center gap-1 rounded-md border border-sky-200 bg-sky-50 px-2.5 py-1 text-xs font-medium text-sky-700 hover:bg-sky-100 disabled:opacity-50"
+                            >
+                              {loadingEditId === issue.service_id ? (
+                                <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
+                              ) : (
+                                <Pencil className="h-3.5 w-3.5" aria-hidden="true" />
+                              )}
+                              Perbaiki
+                            </button>
+                          </>
                         )}
                       </div>
                     </td>
@@ -707,6 +756,13 @@ export default function DataHygienePage() {
         lockOPD={isOperator}
         onClose={() => setEditingService(null)}
         onSubmit={handleEditSubmit}
+      />
+
+      <CreateTicketModal
+        open={ticketPrefill !== null}
+        prefill={ticketPrefill}
+        onClose={() => setTicketPrefill(null)}
+        onCreated={handleTicketCreated}
       />
     </div>
   );

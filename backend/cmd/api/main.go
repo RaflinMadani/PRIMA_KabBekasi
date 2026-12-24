@@ -22,7 +22,7 @@ import (
 )
 
 // appVersion adalah versi API. Dapat ditimpa saat build: -ldflags "-X main.appVersion=1.2.3".
-var appVersion = "0.4.0"
+var appVersion = "0.5.0"
 
 func main() {
 	if err := run(); err != nil {
@@ -87,6 +87,11 @@ func run() error {
 	similarityRepo := repository.NewSimilarityRepository(pool)
 	similaritySvc := service.NewSimilarityService(similarityRepo)
 
+	ticketRepo := repository.NewTicketRepository(pool)
+	ticketSvc := service.NewTicketService(ticketRepo, serviceRepo, userRepo)
+
+	reportSvc := service.NewReportService(serviceRepo, similarityRepo, ticketRepo)
+
 	handlers := router.Handlers{
 		Health:     handler.NewHealthHandler(healthSvc, logger),
 		Auth:       handler.NewAuthHandler(authSvc, logger, cfg.IsProduction()),
@@ -94,6 +99,8 @@ func run() error {
 		Monitoring: handler.NewMonitoringHandler(monitoringSvc, ctx, logger),
 		Hygiene:    handler.NewHygieneHandler(hygieneSvc, logger),
 		Similarity: handler.NewSimilarityHandler(similaritySvc, logger),
+		Tickets:    handler.NewTicketHandler(ticketSvc, logger),
+		Reports:    handler.NewReportHandler(reportSvc, logger),
 		Tokens:     tokenManager,
 	}
 

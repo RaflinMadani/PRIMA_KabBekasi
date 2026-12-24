@@ -21,7 +21,7 @@ type MonitoringManager interface {
 	StartRunAll(appCtx context.Context, actor *auth.Identity, triggerSource string) (service.BatchRunStatus, error)
 	GetRunStatus() service.BatchRunStatus
 	ListHistory(ctx context.Context, serviceID int64, page, perPage int) (service.HealthCheckListResult, error)
-	GetDashboardSummary(ctx context.Context) (service.DashboardSummaryResponse, error)
+	GetDashboardSummary(ctx context.Context, actor auth.Identity) (service.DashboardSummaryResponse, error)
 }
 
 // MonitoringHandler melayani endpoint Pilar 1 (health check manual/massal, riwayat, & ringkasan dashboard).
@@ -113,7 +113,13 @@ func (h *MonitoringHandler) ListServiceHealthChecks(w http.ResponseWriter, r *ht
 
 // DashboardSummary menangani GET /api/v1/dashboard/summary.
 func (h *MonitoringHandler) DashboardSummary(w http.ResponseWriter, r *http.Request) {
-	summary, err := h.svc.GetDashboardSummary(r.Context())
+	actor, ok := auth.FromContext(r.Context())
+	if !ok {
+		httpx.Error(w, http.StatusUnauthorized, httpx.CodeUnauthorized, "Silakan login terlebih dahulu")
+		return
+	}
+
+	summary, err := h.svc.GetDashboardSummary(r.Context(), actor)
 	if err != nil {
 		h.writeError(w, r, "gagal memuat ringkasan dashboard monitoring", err)
 		return

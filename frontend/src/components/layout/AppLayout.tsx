@@ -13,6 +13,12 @@ function findActiveItem(pathname: string) {
       description: 'Status kesehatan, sertifikat SSL, tren latensi, dan riwayat monitoring layanan.',
     };
   }
+  if (/^\/tickets\/\d+$/.test(pathname)) {
+    return {
+      label: 'Detail Tiket & Audit Trail',
+      description: 'Tindak lanjut insiden, eskalasi BEKASIKAB-CSIRT, dan kronologi audit trail append-only.',
+    };
+  }
   return undefined;
 }
 
