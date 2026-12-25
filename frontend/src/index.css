@@ -14,11 +14,11 @@
   --color-line: #E7E3DA;
   --color-line-strong: #8A8579;
 
-  /* Teks hangat */
+  /* Teks charcoal hangat */
   --color-ink: #1F2421;
   --color-ink-muted: #5C635E;
 
-  /* Navigasi sidebar gelap hangat (charcoal-forest) */
+  /* Navigasi sidebar charcoal-forest gelap hangat (WCAG AA >= 4.5:1) */
   --color-sidebar: #182320;
   --color-sidebar-surface: #1E2C28;
   --color-sidebar-hover: #22312D;
@@ -30,12 +30,12 @@
   --color-sidebar-accent: #0F9D76;
   --color-sidebar-accent-bright: #34D399;
 
-  /* Aksen primer emerald matang (dikalibrasi >= 4.5:1 WCAG AA dengan teks putih & surface) */
+  /* Aksen primer emerald terkalibrasi WCAG AA (5.24:1 pada putih, 5.16:1 pada surface) */
   --color-brand: #0B7B5E;
-  --color-brand-hover: #08634B;
+  --color-brand-hover: #09654D;
   --color-brand-ink: #0A7257;
-  --color-brand-soft: #EBF5F0;
-  --color-brand-border: #B6DDD0;
+  --color-brand-soft: #ECF7F3;
+  --color-brand-border: #C0E3D7;
 
   /* Semantik status operasional (seluruh pasangan teks/latar >= 4.5:1 WCAG AA) */
   --color-status-up: #15803D;

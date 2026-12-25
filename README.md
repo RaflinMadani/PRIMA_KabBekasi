@@ -26,6 +26,62 @@ PRIMA menyelesaikan masalah tersebut melalui **Manajemen Katalog Terpadu** dan *
 
 ---
 
+## Pratinjau Antarmuka & Skenario
+
+Berikut tangkapan layar tampilan utama aplikasi PRIMA serta lingkungan simulasi Virtual Mock Website pada resolusi desktop (`1440×900`):
+
+### 1. Halaman Login
+Tampilan autentikasi berbasis sesi cookie `HttpOnly` untuk Admin Diskominfo, Tim CSIRT, dan Operator OPD.
+
+![Halaman Login PRIMA](./docs/screenshots/01-login.png)
+
+### 2. Dashboard Utama
+Ringkasan KPI kesehatan 114 layanan aktif, distribusi status pemantauan, indikator tata kelola, serta tabel layanan prioritas bermasalah.
+
+![Dashboard Utama PRIMA](./docs/screenshots/02-dashboard.png)
+
+### 3. Katalog Layanan
+Daftar inventaris layanan digital Pemdigi lintas OPD dengan fitur pencarian, filter multi-kriteria, impor CSV, dan ekspor data.
+
+![Katalog Layanan PRIMA](./docs/screenshots/03-katalog-layanan.png)
+
+### 4. Detail Layanan & Grafik Latensi
+Rincian status kesehatan terakhir, informasi masa aktif sertifikat TLS/SSL, grafik riwayat latensi respons, dan log pengecekan per layanan.
+
+![Detail Layanan PRIMA](./docs/screenshots/04-detail-layanan.png)
+
+### 5. Audit Kebersihan Data (*Data Hygiene*)
+Ringkasan skor kebersihan katalog keseluruhan, kategori pelanggaran 7 aturan audit, peringkat kepatuhan per OPD, dan daftar temuan.
+
+![Audit Kebersihan Data PRIMA](./docs/screenshots/05-audit-hygiene.png)
+
+### 6. Kemiripan & Rasionalisasi Layanan
+Hasil pemindaian TF-IDF Cosine dan Jaccard terhadap pasangan layanan yang beririsan lengkap dengan kata kunci pemicu dan alur tinjauan.
+
+![Kemiripan dan Rasionalisasi Layanan PRIMA](./docs/screenshots/06-kemiripan-rasionalisasi.png)
+
+### 7. Daftar Tiket & Eskalasi
+Daftar tiket penanganan insiden lintas pilar beserta ringkasan status, filter prioritas, dan akses langsung ke rincian tindak lanjut.
+
+![Daftar Tiket dan Eskalasi PRIMA](./docs/screenshots/07-tiket-eskalasi.png)
+
+### 8. Detail Tiket & Audit Trail
+Rincian tiket insiden lengkap dengan stepper transisi status terkendali, catatan penyelesaian, dan kronologi aktivitas *append-only*.
+
+![Detail Tiket dan Audit Trail PRIMA](./docs/screenshots/08-detail-tiket.png)
+
+### 9. Panel Kontrol Virtual Mock Website (Sandbox)
+Antarmuka kendali skenario pengujian lokal (`127.0.0.1:9090/control`) untuk mengubah status HTTP, latensi, dan simulasi anomali secara langsung.
+
+![Panel Kontrol Virtual Mock Website](./docs/screenshots/09-sandbox-control.png)
+
+### 10. Contoh Halaman Target Sandbox (Anomali Konten)
+Contoh halaman simulasi portal layanan OPD (`/sites/anomali-judol`) yang memuat indikasi sisipan konten untuk menguji detektor anomali PRIMA.
+
+![Contoh Halaman Target Sandbox](./docs/screenshots/10-sandbox-target.png)
+
+---
+
 ## 🛠️ Tech Stack
 
 - **Backend:** [Go 1.27.5](https://go.dev/) dengan router [Chi v5](https://go-chi.io/) (`v5.5.0`), driver native [pgx/v5](https://github.com/jackc/pgx) (`v5.13.0` / `pgxpool`), dan [godotenv](https://github.com/joho/godotenv) (`v1.5.1`).

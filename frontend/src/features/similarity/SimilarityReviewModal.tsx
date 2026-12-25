@@ -112,24 +112,28 @@ export default function SimilarityReviewModal({ pair, onClose, onSubmit }: Simil
         <form onSubmit={(e) => void handleSubmit(e)} className="space-y-5 p-6">
           {/* Ringkasan pasangan */}
           <div className="grid gap-3 rounded-xl border border-line bg-surface-subtle p-4 text-xs sm:grid-cols-2">
-            <div className="min-w-0">
+            <div className="flex min-w-0 flex-col gap-0.5">
               <p className="text-[11px] font-semibold uppercase tracking-wide text-ink-muted">
                 Layanan A
               </p>
-              <p className="mt-1 font-semibold text-ink">{pair.service_a.name}</p>
+              <p className="mt-0.5 font-semibold text-ink">{pair.service_a.name}</p>
               <p className="text-ink-muted">{pair.service_a.opd_name}</p>
               {pair.service_a.url && (
-                <p className="mt-0.5 truncate font-mono text-brand-ink">{pair.service_a.url}</p>
+                <p className="block truncate font-mono text-xs text-brand-ink">
+                  {pair.service_a.url}
+                </p>
               )}
             </div>
-            <div className="min-w-0">
+            <div className="flex min-w-0 flex-col gap-0.5">
               <p className="text-[11px] font-semibold uppercase tracking-wide text-ink-muted">
                 Layanan B
               </p>
-              <p className="mt-1 font-semibold text-ink">{pair.service_b.name}</p>
+              <p className="mt-0.5 font-semibold text-ink">{pair.service_b.name}</p>
               <p className="text-ink-muted">{pair.service_b.opd_name}</p>
               {pair.service_b.url && (
-                <p className="mt-0.5 truncate font-mono text-brand-ink">{pair.service_b.url}</p>
+                <p className="block truncate font-mono text-xs text-brand-ink">
+                  {pair.service_b.url}
+                </p>
               )}
             </div>
           </div>

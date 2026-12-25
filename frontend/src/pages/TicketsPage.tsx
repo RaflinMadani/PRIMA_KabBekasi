@@ -18,6 +18,7 @@ import {
 } from 'lucide-react';
 import { useCallback, useEffect, useState } from 'react';
 import { Link, useSearchParams } from 'react-router';
+import { useToast } from '../components/ui/Toast';
 import { useAuth } from '../features/auth/AuthContext';
 import { downloadTicketsReportCsv } from '../features/reports/api';
 import { fetchServiceOPDs } from '../features/services/api';
@@ -44,6 +45,7 @@ import { formatDateTimeWIB } from '../lib/format-date';
 
 export default function TicketsPage() {
   const { user } = useAuth();
+  const { showToast } = useToast();
   const isOperator = user?.role === 'operator_opd';
   const [searchParams] = useSearchParams();
 
@@ -68,7 +70,6 @@ export default function TicketsPage() {
   const [loading, setLoading] = useState(true);
   const [exporting, setExporting] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [notice, setNotice] = useState<{ text: string; ticketId?: number; ticketCode?: string } | null>(null);
   const [createOpen, setCreateOpen] = useState(false);
 
   useEffect(() => {
@@ -140,6 +141,7 @@ export default function TicketsPage() {
         opd_name: isOperator ? '' : opdName,
         search,
       });
+      showToast('Ekspor CSV daftar tiket selesai.', 'success');
     } catch (err) {
       setError(err instanceof ApiError ? err.message : 'Gagal mengekspor laporan CSV tiket.');
     } finally {
@@ -148,10 +150,10 @@ export default function TicketsPage() {
   }
 
   function handleCreated(created: TicketDetail) {
-    setNotice({
-      text: `Tiket ${created.ticket_code} berhasil dibuat.`,
-      ticketId: created.id,
-      ticketCode: created.ticket_code,
+    showToast({
+      message: `Tiket ${created.ticket_code} berhasil dibuat.`,
+      variant: 'success',
+      action: { label: `Lihat ${created.ticket_code}`, to: `/tickets/${created.id}` },
     });
     setPage(1);
     void loadTickets();
@@ -177,9 +179,9 @@ export default function TicketsPage() {
       {/* Header & Aksi */}
       <div className="flex flex-wrap items-end justify-between gap-3">
         <div className="flex flex-wrap items-center gap-2.5">
-          <h2 className="font-display text-lg font-bold tracking-tight text-ink">
+          <h1 className="font-display text-xl font-bold tracking-tight text-ink">
             Tiket &amp; Eskalasi
-          </h2>
+          </h1>
           {isOperator && user?.opd_name && (
             <span className="inline-flex rounded-md bg-brand-soft px-2.5 py-0.5 text-xs font-semibold text-brand-ink ring-1 ring-inset ring-brand-border">
               Cakupan OPD: {user.opd_name}
@@ -225,26 +227,6 @@ export default function TicketsPage() {
           </button>
         </div>
       </div>
-
-      {notice && (
-        <div
-          role="status"
-          className="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-status-up-bg px-4 py-3 text-sm font-medium text-status-up ring-1 ring-inset ring-status-up-border"
-        >
-          <span className="inline-flex items-center gap-2">
-            <CheckCircle2 className="h-4 w-4 shrink-0" aria-hidden="true" />
-            {notice.text}
-          </span>
-          {notice.ticketId && (
-            <Link
-              to={`/tickets/${notice.ticketId}`}
-              className="inline-flex min-h-9 items-center rounded-md bg-status-up px-3 py-1 text-xs font-semibold text-white hover:opacity-90"
-            >
-              Lihat {notice.ticketCode}
-            </Link>
-          )}
-        </div>
-      )}
 
       {error && (
         <div
@@ -592,22 +574,24 @@ export default function TicketsPage() {
                       </p>
                     </td>
                     <td className="max-w-sm px-4 py-3.5">
-                      <Link
-                        to={`/tickets/${ticket.id}`}
-                        className="font-semibold text-ink transition-colors duration-150 hover:text-brand-ink hover:underline"
-                      >
-                        {ticket.title}
-                      </Link>
-                      <p className="mt-0.5 text-xs text-ink-muted">
+                      <div className="flex flex-col gap-0.5">
                         <Link
-                          to={`/services/${ticket.service_id}`}
-                          className="font-medium text-ink hover:text-brand-ink hover:underline"
+                          to={`/tickets/${ticket.id}`}
+                          className="font-semibold text-ink transition-colors duration-150 hover:text-brand-ink hover:underline"
                         >
-                          {ticket.service_name}
+                          {ticket.title}
                         </Link>
-                        <span className="mx-1 text-line-strong">·</span>
-                        <span>{ticket.opd_name}</span>
-                      </p>
+                        <p className="text-xs text-ink-muted">
+                          <Link
+                            to={`/services/${ticket.service_id}`}
+                            className="font-medium text-ink hover:text-brand-ink hover:underline"
+                          >
+                            {ticket.service_name}
+                          </Link>
+                          <span className="mx-1 text-line-strong">·</span>
+                          <span>{ticket.opd_name}</span>
+                        </p>
+                      </div>
                     </td>
                     <td className="whitespace-nowrap px-4 py-3.5">
                       <div className="flex flex-col items-start gap-1.5">

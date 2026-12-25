@@ -1,7 +1,7 @@
-import { Radar, X } from 'lucide-react';
+import { X } from 'lucide-react';
 import { useEffect, useRef } from 'react';
-import { NavLink } from 'react-router';
-import { catalogNavItem, dashboardNavItem, pillarNavItems, type NavItem } from '../../config/navigation';
+import { Link, NavLink } from 'react-router';
+import { navItems, type NavItem } from '../../config/navigation';
 
 interface SidebarProps {
   open: boolean;
@@ -13,7 +13,7 @@ function NavEntry({ item, onNavigate }: { item: NavItem; onNavigate: () => void 
   return (
     <NavLink
       to={item.path}
-      end
+      end={item.path === '/'}
       onClick={onNavigate}
       className={({ isActive }) =>
         [
@@ -83,18 +83,27 @@ export default function Sidebar({ open, onClose }: SidebarProps) {
         ].join(' ')}
         aria-label="Navigasi utama"
       >
-        <div className="flex h-16 shrink-0 cursor-default items-center justify-between border-b border-sidebar-border px-4">
-          <div className="flex items-center gap-2.5">
-            <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-sidebar-active ring-1 ring-sidebar-accent/45">
-              <Radar className="h-5 w-5 text-sidebar-accent-bright" aria-hidden="true" />
+        <div className="flex h-16 shrink-0 items-center justify-between border-b border-sidebar-border px-4">
+          <Link
+            to="/"
+            onClick={() => onClose(false)}
+            title="Kembali ke Dashboard"
+            className="flex cursor-pointer select-none items-center gap-2.5 rounded-lg py-1 pr-2 transition-opacity duration-150 hover:opacity-90"
+          >
+            <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-canvas p-1 ring-1 ring-white/15">
+              <img
+                src="/logo-prima-mark.png"
+                alt=""
+                width={512}
+                height={512}
+                draggable={false}
+                className="h-full w-full object-contain"
+              />
             </span>
-            <div className="leading-tight">
-              <p className="font-display text-base font-bold tracking-tight text-sidebar-ink-active">
-                PRIMA
-              </p>
-              <p className="text-[11px] font-medium text-sidebar-muted">Kabupaten Bekasi</p>
-            </div>
-          </div>
+            <span className="font-display text-base font-bold tracking-tight text-sidebar-ink-active">
+              PRIMA
+            </span>
+          </Link>
           <button
             ref={closeButtonRef}
             type="button"
@@ -106,26 +115,11 @@ export default function Sidebar({ open, onClose }: SidebarProps) {
           </button>
         </div>
 
-        <nav className="flex-1 space-y-6 overflow-y-auto px-3 py-5" aria-label="Menu konsol PRIMA">
-          <div>
-            <p className="cursor-default px-3 pb-2 text-[11px] font-semibold uppercase tracking-wider text-sidebar-muted">
-              Utama
-            </p>
-            <div className="space-y-1">
-              <NavEntry item={dashboardNavItem} onNavigate={() => onClose(false)} />
-              <NavEntry item={catalogNavItem} onNavigate={() => onClose(false)} />
-            </div>
-          </div>
-
-          <div>
-            <p className="cursor-default px-3 pb-2 text-[11px] font-semibold uppercase tracking-wider text-sidebar-muted">
-              Pemantauan &amp; Audit
-            </p>
-            <div className="space-y-1">
-              {pillarNavItems.map((item) => (
-                <NavEntry key={item.path} item={item} onNavigate={() => onClose(false)} />
-              ))}
-            </div>
+        <nav className="flex-1 overflow-y-auto px-3 py-5" aria-label="Menu konsol PRIMA">
+          <div className="space-y-1">
+            {navItems.map((item) => (
+              <NavEntry key={item.path} item={item} onNavigate={() => onClose(false)} />
+            ))}
           </div>
         </nav>
 

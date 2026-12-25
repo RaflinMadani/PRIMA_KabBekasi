@@ -21,6 +21,7 @@ import {
 } from 'lucide-react';
 import { useCallback, useEffect, useState } from 'react';
 import { Link } from 'react-router';
+import { useToast } from '../components/ui/Toast';
 import { useAuth } from '../features/auth/AuthContext';
 import { downloadSimilarityReportCsv } from '../features/reports/api';
 import { LIFECYCLE_LABELS } from '../features/services/types';
@@ -72,11 +73,11 @@ function ServiceColumn({
   return (
     <div className="flex flex-col rounded-xl border border-line bg-surface-subtle/65 p-4">
       <div className="flex items-start justify-between gap-2">
-        <div className="min-w-0">
+        <div className="flex min-w-0 flex-col gap-0.5">
           <span className="font-mono text-[11px] font-semibold uppercase tracking-wider text-ink-muted">
             {sideLabel}
           </span>
-          <h4 className="mt-0.5 font-display text-sm font-bold text-ink">
+          <h2 className="flex flex-wrap items-center gap-1.5 font-display text-sm font-bold text-ink">
             <Link
               to={`/services/${svc.id}`}
               className="transition-colors duration-150 hover:text-brand-ink hover:underline"
@@ -84,11 +85,11 @@ function ServiceColumn({
               {svc.name}
             </Link>
             {svc.acronym && (
-              <span className="ml-1.5 rounded bg-surface px-1.5 py-0.5 font-mono text-[11px] font-medium text-ink-muted ring-1 ring-inset ring-line">
+              <span className="rounded bg-surface px-1.5 py-0.5 font-mono text-[11px] font-medium text-ink-muted ring-1 ring-inset ring-line">
                 {svc.acronym}
               </span>
             )}
-          </h4>
+          </h2>
         </div>
         <span className="shrink-0 rounded-md bg-surface px-2 py-0.5 text-[11px] font-semibold text-ink-muted ring-1 ring-inset ring-line">
           {LIFECYCLE_LABELS[svc.lifecycle_status]}
@@ -98,15 +99,17 @@ function ServiceColumn({
       <p className="mt-1 text-xs font-medium text-ink-muted">{svc.opd_name}</p>
 
       {svc.url ? (
-        <a
-          href={svc.url}
-          target="_blank"
-          rel="noreferrer"
-          className="mt-1.5 inline-flex max-w-full items-center gap-1 truncate font-mono text-xs text-brand-ink hover:text-brand-hover hover:underline"
-        >
-          <span className="truncate">{svc.url}</span>
-          <ExternalLink className="h-3 w-3 shrink-0" aria-hidden="true" />
-        </a>
+        <div className="mt-1.5 min-w-0">
+          <a
+            href={svc.url}
+            target="_blank"
+            rel="noreferrer"
+            className="inline-flex max-w-full items-center gap-1 truncate font-mono text-xs text-brand-ink hover:text-brand-hover hover:underline"
+          >
+            <span className="truncate">{svc.url}</span>
+            <ExternalLink className="h-3 w-3 shrink-0" aria-hidden="true" />
+          </a>
+        </div>
       ) : (
         <p className="mt-1.5 text-xs italic text-ink-muted">Tanpa URL</p>
       )}
@@ -124,6 +127,7 @@ function ServiceColumn({
 
 export default function SimilarityPage() {
   const { user } = useAuth();
+  const { showToast } = useToast();
   const isAdmin = user?.role === 'admin_kominfo';
   const isOperator = user?.role === 'operator_opd';
   const canExportCSV = user?.role === 'admin_kominfo' || user?.role === 'tim_csirt';
@@ -141,8 +145,6 @@ export default function SimilarityPage() {
   const [running, setRunning] = useState(false);
   const [exportingCsv, setExportingCsv] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [notice, setNotice] = useState<string | null>(null);
-  const [createdTicketNotice, setCreatedTicketNotice] = useState<{ id: number; code: string } | null>(null);
 
   const [reviewingPair, setReviewingPair] = useState<SimilarityPair | null>(null);
   const [ticketPrefill, setTicketPrefill] = useState<TicketPrefill | null>(null);
@@ -191,14 +193,12 @@ export default function SimilarityPage() {
   async function handleRunAnalysis() {
     setRunning(true);
     setError(null);
-    setNotice(null);
     try {
       const res = await runSimilarityAnalysis();
       const d = res.data;
-      setNotice(
-        `Analisis selesai (${d.services_analyzed} layanan): ditemukan ${d.pairs_detected} pasangan mirip ` +
-          `(${d.category_counts.duplikat_entri} duplikat entri, ${d.category_counts.indikasi_copy_paste} copy-paste, ` +
-          `${d.category_counts.potensi_irisan_fungsi} potensi irisan).`,
+      showToast(
+        `Analisis kemiripan selesai: ${d.pairs_detected} pasangan terdeteksi (${d.services_analyzed} layanan).`,
+        'success',
       );
       setPage(1);
       await loadPairs();
@@ -211,8 +211,7 @@ export default function SimilarityPage() {
 
   async function handleReviewSubmit(pairId: number, payload: SimilarityReviewPayload) {
     await reviewSimilarityPair(pairId, payload);
-    setNotice('Keputusan tinjauan manusia berhasil disimpan.');
-    window.setTimeout(() => setNotice(null), 4000);
+    showToast('Keputusan tinjauan kemiripan berhasil disimpan.', 'success');
     await loadPairs();
   }
 
@@ -225,6 +224,7 @@ export default function SimilarityPage() {
         review_status: reviewStatus,
         search,
       });
+      showToast('Ekspor CSV kemiripan layanan selesai.', 'success');
     } catch (err) {
       setError(err instanceof ApiError ? err.message : 'Gagal mengekspor laporan CSV kemiripan layanan.');
     } finally {
@@ -276,8 +276,11 @@ export default function SimilarityPage() {
   }
 
   function handleTicketCreated(created: TicketDetail) {
-    setCreatedTicketNotice({ id: created.id, code: created.ticket_code });
-    setNotice(`Tiket rasionalisasi ${created.ticket_code} berhasil dibuat.`);
+    showToast({
+      message: `Tiket rasionalisasi ${created.ticket_code} berhasil dibuat.`,
+      variant: 'success',
+      action: { label: `Buka ${created.ticket_code}`, to: `/tickets/${created.id}` },
+    });
   }
 
   function handleResetFilters() {
@@ -296,9 +299,9 @@ export default function SimilarityPage() {
       {/* Header aksi */}
       <div className="flex flex-wrap items-end justify-between gap-3">
         <div>
-          <h2 className="font-display text-lg font-bold tracking-tight text-ink">
+          <h1 className="font-display text-xl font-bold tracking-tight text-ink">
             Kemiripan &amp; Rasionalisasi Layanan
-          </h2>
+          </h1>
           <p className="mt-0.5 font-mono text-xs text-ink-muted">
             {formatObservationTime(summary?.last_computed_at, 'Belum pernah dijalankan')}
           </p>
@@ -351,26 +354,6 @@ export default function SimilarityPage() {
           )}
         </div>
       </div>
-
-      {notice && (
-        <div
-          role="status"
-          className="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-status-up-bg px-4 py-3 text-sm font-medium text-status-up ring-1 ring-inset ring-status-up-border"
-        >
-          <span className="inline-flex items-center gap-2">
-            <CheckCircle2 className="h-4 w-4 shrink-0" aria-hidden="true" />
-            {notice}
-          </span>
-          {createdTicketNotice && (
-            <Link
-              to={`/tickets/${createdTicketNotice.id}`}
-              className="inline-flex min-h-9 items-center rounded-md bg-status-up px-3 py-1 text-xs font-semibold text-white hover:opacity-90"
-            >
-              Buka {createdTicketNotice.code}
-            </Link>
-          )}
-        </div>
-      )}
 
       {error && (
         <div

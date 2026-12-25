@@ -1,26 +1,11 @@
 import { useCallback, useRef, useState } from 'react';
-import { Outlet, useLocation } from 'react-router';
-import { allNavItems } from '../../config/navigation';
+import { Outlet } from 'react-router';
 import Header from './Header';
 import Sidebar from './Sidebar';
-
-function findActiveItem(pathname: string) {
-  const exact = allNavItems.find((item) => item.path === pathname);
-  if (exact) return exact;
-  if (/^\/services\/\d+$/.test(pathname)) {
-    return { label: 'Detail Layanan' };
-  }
-  if (/^\/tickets\/\d+$/.test(pathname)) {
-    return { label: 'Detail Tiket' };
-  }
-  return undefined;
-}
 
 export default function AppLayout() {
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const menuButtonRef = useRef<HTMLButtonElement>(null);
-  const { pathname } = useLocation();
-  const active = findActiveItem(pathname);
 
   const closeSidebar = useCallback((restoreFocus = false) => {
     setSidebarOpen(false);
@@ -41,7 +26,6 @@ export default function AppLayout() {
 
       <div className="flex min-w-0 flex-1 flex-col overflow-hidden print:block print:overflow-visible">
         <Header
-          title={active?.label ?? 'Halaman tidak ditemukan'}
           sidebarOpen={sidebarOpen}
           menuButtonRef={menuButtonRef}
           onToggleSidebar={() => setSidebarOpen((v) => !v)}

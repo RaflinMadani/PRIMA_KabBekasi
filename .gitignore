@@ -1,15 +1,56 @@
+# Environment & secrets
+.env
+.env.*
+!.env.example
+!backend/.env.example
+!frontend/.env.example
+*.pem
+*.key
+*.p12
+*.pfx
+*.crt
+*.jks
+*.secret
+*credentials*.json
+*.dump
+*.sqlite
+*.db
+
 # Backend
-backend/.env
 backend/bin/
+*.exe
+*.out
+coverage.txt
+coverage.html
 
 # Frontend
-frontend/.env
-frontend/.env.local
 frontend/node_modules/
 frontend/dist/
+*.tsbuildinfo
+*.log
+npm-debug.log*
 
-# OS / editor
+# AI agents & assistant configs
+.agents/
+.agent/
+.claude/
+.cursor/
+.gemini/
+.windsurf/
+.antislop-pixel/
+AGENTS.md
+CLAUDE.md
+GEMINI.md
+.cursorrules
+.windsurfrules
+.github/copilot-instructions.md
+
+# OS, editor, & temporary files
 Thumbs.db
+desktop.ini
 .DS_Store
 .vscode/
 .idea/
+*.tmp
+*.bak
+*.swp

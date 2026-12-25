@@ -1,25 +1,21 @@
 import {
   Activity,
   AlertOctagon,
-  AlertTriangle,
   ArrowRight,
-  CheckCircle2,
   ClipboardCheck,
   Download,
   Loader2,
   Play,
   Printer,
   RefreshCw,
-  Server,
   ShieldAlert,
   Ticket,
   XCircle,
 } from 'lucide-react';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router';
-import { pillarNavItems } from '../config/navigation';
+import { useToast } from '../components/ui/Toast';
 import { useAuth } from '../features/auth/AuthContext';
-import { useHealth } from '../features/health/useHealth';
 import { fetchHygieneSummary } from '../features/hygiene/api';
 import type { HygieneSummary } from '../features/hygiene/types';
 import {
@@ -85,78 +81,9 @@ function TelemetryMetric({
   return <div className="bg-surface print:bg-white">{content}</div>;
 }
 
-function SystemHealthStrip() {
-  const { state, refresh } = useHealth();
-
-  let badge = (
-    <span className="inline-flex items-center gap-1.5 text-xs text-ink-muted">
-      <Loader2 className="h-3.5 w-3.5 animate-spin motion-reduce:animate-none" aria-hidden="true" />
-      Memeriksa koneksi sistem...
-    </span>
-  );
-
-  if (state.status === 'success' && state.report.status === 'ok') {
-    badge = (
-      <span className="inline-flex items-center gap-1.5 text-xs font-medium text-status-up">
-        <CheckCircle2 className="h-4 w-4 shrink-0" aria-hidden="true" />
-        <span>
-          Server terhubung normal (
-          <span className="font-mono tabular-nums">
-            {state.report.database.latency_ms.toFixed(0)} ms
-          </span>
-          )
-        </span>
-      </span>
-    );
-  } else if (state.status === 'success') {
-    badge = (
-      <span className="inline-flex items-center gap-1.5 text-xs font-medium text-status-warn">
-        <AlertTriangle className="h-4 w-4 shrink-0" aria-hidden="true" />
-        Koneksi tersedia, konfigurasi data belum lengkap
-      </span>
-    );
-  } else if (state.status === 'error') {
-    badge = (
-      <span className="inline-flex items-center gap-1.5 text-xs font-medium text-status-down">
-        <XCircle className="h-4 w-4 shrink-0" aria-hidden="true" />
-        {state.error.message}
-      </span>
-    );
-  }
-
-  return (
-    <section
-      className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-line bg-surface px-4 py-3 print:hidden"
-      aria-live="polite"
-    >
-      <div className="flex flex-wrap items-center gap-3">
-        <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-ink">
-          <Server className="h-3.5 w-3.5 text-ink-muted" aria-hidden="true" />
-          Status Server
-        </span>
-        <span className="hidden text-line-strong sm:inline" aria-hidden="true">
-          |
-        </span>
-        {badge}
-      </div>
-      <button
-        type="button"
-        onClick={() => void refresh()}
-        disabled={state.status === 'loading'}
-        className="inline-flex min-h-11 items-center gap-1.5 rounded-lg border border-line-strong bg-surface px-3 py-1.5 text-xs font-medium text-ink transition-colors duration-150 hover:bg-surface-subtle active:bg-line disabled:opacity-50 sm:min-h-9"
-      >
-        <RefreshCw
-          className={`h-3.5 w-3.5 ${state.status === 'loading' ? 'animate-spin motion-reduce:animate-none' : ''}`}
-          aria-hidden="true"
-        />
-        Periksa Ulang
-      </button>
-    </section>
-  );
-}
-
 export default function DashboardPage() {
   const { user } = useAuth();
+  const { showToast } = useToast();
   const canRunAll = user?.role === 'admin_kominfo' || user?.role === 'tim_csirt';
 
   const [summary, setSummary] = useState<DashboardSummary | null>(null);
@@ -166,7 +93,6 @@ export default function DashboardPage() {
   const [triggering, setTriggering] = useState(false);
   const [exporting, setExporting] = useState<'services' | 'similarity' | 'tickets' | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [notice, setNotice] = useState<string | null>(null);
 
   const wasRunningRef = useRef(false);
 
@@ -206,8 +132,9 @@ export default function DashboardPage() {
         setBatch(res.data);
         if (!res.data.running && wasRunningRef.current) {
           wasRunningRef.current = false;
-          setNotice(
+          showToast(
             `Pengecekan massal selesai (${res.data.completed}/${res.data.total} layanan diperiksa).`,
+            'success',
           );
           void loadSummary();
         }
@@ -217,18 +144,22 @@ export default function DashboardPage() {
     }, 1500);
 
     return () => window.clearInterval(timer);
-  }, [batch?.running, loadSummary]);
+  }, [batch?.running, loadSummary, showToast]);
 
   async function handleRunAll() {
     setTriggering(true);
     setError(null);
-    setNotice(null);
     try {
       const res = await runAllHealthChecks();
       setBatch(res.data);
       wasRunningRef.current = res.data.running;
-      setNotice(res.message);
-      if (!res.data.running) {
+      if (res.data.running) {
+        showToast(res.message || 'Pengecekan massal seluruh layanan dimulai.', 'info');
+      } else {
+        showToast(
+          `Pengecekan massal selesai (${res.data.completed}/${res.data.total} layanan diperiksa).`,
+          'success',
+        );
         void loadSummary();
       }
     } catch (err) {
@@ -243,9 +174,16 @@ export default function DashboardPage() {
     setExporting(kind);
     setError(null);
     try {
-      if (kind === 'services') await downloadServicesReportCsv();
-      else if (kind === 'similarity') await downloadSimilarityReportCsv();
-      else await downloadTicketsReportCsv();
+      if (kind === 'services') {
+        await downloadServicesReportCsv();
+        showToast('Ekspor CSV katalog layanan selesai.', 'success');
+      } else if (kind === 'similarity') {
+        await downloadSimilarityReportCsv();
+        showToast('Ekspor CSV kemiripan layanan selesai.', 'success');
+      } else {
+        await downloadTicketsReportCsv();
+        showToast('Ekspor CSV daftar tiket selesai.', 'success');
+      }
     } catch (err) {
       setError(err instanceof ApiError ? err.message : 'Gagal mengekspor laporan CSV.');
     } finally {
@@ -279,16 +217,25 @@ export default function DashboardPage() {
     <div className="mx-auto max-w-7xl space-y-6">
       {/* Kop Laporan Eksekutif khusus Cetak / Save as PDF */}
       <section className="hidden border-b-2 border-ink pb-4 print:block">
-        <div className="flex items-start justify-between gap-4">
-          <div>
-            <p className="text-xs font-bold uppercase tracking-widest text-ink-muted">
-              Pemerintah Kabupaten Bekasi · Dinas Komunikasi, Informatika, Persandian dan Statistik
-            </p>
-            <h1 className="mt-1 font-display text-xl font-extrabold text-ink">
-              Laporan Eksekutif PRIMA: Kesehatan, Kebersihan Data, dan Insiden Layanan Digital
-            </h1>
+        <div className="flex items-center justify-between gap-4">
+          <div className="flex items-center gap-3.5">
+            <img
+              src="/logo-prima-mark.png"
+              alt="Logo PRIMA"
+              width={512}
+              height={512}
+              className="h-12 w-12 shrink-0 object-contain mix-blend-multiply"
+            />
+            <div>
+              <p className="text-xs font-bold uppercase tracking-widest text-ink-muted">
+                Pemerintah Kabupaten Bekasi · Dinas Komunikasi, Informatika, Persandian dan Statistik
+              </p>
+              <p className="mt-1 font-display text-xl font-extrabold text-ink">
+                Laporan Eksekutif PRIMA: Kesehatan, Kebersihan Data, dan Insiden Layanan Digital
+              </p>
+            </div>
           </div>
-          <div className="text-right text-xs text-ink-muted">
+          <div className="shrink-0 text-right text-xs text-ink-muted">
             <p>Dicetak: {formatDateTimeWIB(new Date())}</p>
             {user && <p>Oleh: {user.full_name}</p>}
           </div>
@@ -298,9 +245,9 @@ export default function DashboardPage() {
       {/* Baris kendali atas: waktu pengamatan & aksi pemantauan */}
       <div className="flex flex-wrap items-end justify-between gap-4 print:hidden">
         <div>
-          <h2 className="font-display text-lg font-bold tracking-tight text-ink">
+          <h1 className="font-display text-xl font-bold tracking-tight text-ink">
             Ringkasan Kesehatan Layanan
-          </h2>
+          </h1>
           <p className="mt-0.5 font-mono text-xs text-ink-muted">
             {formatObservationTime(summary?.last_run_at)}
           </p>
@@ -436,16 +383,6 @@ export default function DashboardPage() {
             <span>Error: {batch.counts.error}</span>
           </div>
         </section>
-      )}
-
-      {notice && !isRunning && (
-        <div
-          role="status"
-          className="flex items-start gap-2 rounded-lg bg-status-up-bg px-4 py-3 text-sm font-medium text-status-up ring-1 ring-inset ring-status-up-border print:hidden"
-        >
-          <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
-          <span>{notice}</span>
-        </div>
       )}
 
       {error && (
@@ -590,7 +527,7 @@ export default function DashboardPage() {
         {/* Panel Kanan: Tata Kelola Data & Eskalasi Insiden */}
         <article className="flex flex-col overflow-hidden rounded-xl border border-line bg-surface lg:col-span-4 print:border-line-strong/40">
           <div className="border-b border-line px-5 py-3.5">
-            <h3 className="font-display text-sm font-bold text-ink">Tata Kelola &amp; Insiden</h3>
+            <h2 className="font-display text-sm font-bold text-ink">Tata Kelola &amp; Insiden</h2>
           </div>
 
           <div className="flex flex-1 flex-col divide-y divide-line">
@@ -660,9 +597,9 @@ export default function DashboardPage() {
         <div className="flex flex-wrap items-center justify-between gap-3 border-b border-line px-5 py-4">
           <div className="flex items-center gap-2.5">
             <Activity className="h-4 w-4 shrink-0 text-status-down" aria-hidden="true" />
-            <h3 className="font-display text-base font-bold text-ink">
+            <h2 className="font-display text-base font-bold text-ink">
               Layanan Prioritas Bermasalah
-            </h3>
+            </h2>
             <span className="rounded-md bg-surface-subtle px-2 py-0.5 font-mono text-xs font-semibold tabular-nums text-ink-muted">
               {summary?.priority_issues.length ?? 0}
             </span>
@@ -743,24 +680,26 @@ export default function DashboardPage() {
                     className="transition-colors duration-150 hover:bg-surface-subtle/60"
                   >
                     <td className="max-w-xs px-4 py-3.5">
-                      <div className="flex flex-wrap items-center gap-1.5">
-                        <Link
-                          to={`/services/${issue.service_id}`}
-                          className="font-semibold text-ink transition-colors duration-150 hover:text-brand-ink hover:underline"
-                        >
-                          {issue.service_name}
-                        </Link>
-                        {issue.acronym && (
-                          <span className="rounded bg-surface-subtle px-1.5 py-0.5 font-mono text-[11px] font-medium text-ink-muted">
-                            {issue.acronym}
-                          </span>
+                      <div className="flex flex-col gap-0.5">
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <Link
+                            to={`/services/${issue.service_id}`}
+                            className="font-semibold text-ink transition-colors duration-150 hover:text-brand-ink hover:underline"
+                          >
+                            {issue.service_name}
+                          </Link>
+                          {issue.acronym && (
+                            <span className="rounded bg-surface-subtle px-1.5 py-0.5 font-mono text-[11px] font-medium text-ink-muted">
+                              {issue.acronym}
+                            </span>
+                          )}
+                        </div>
+                        {issue.url && (
+                          <p className="truncate font-mono text-xs text-ink-muted">
+                            {issue.url}
+                          </p>
                         )}
                       </div>
-                      {issue.url && (
-                        <p className="mt-0.5 truncate font-mono text-xs text-ink-muted">
-                          {issue.url}
-                        </p>
-                      )}
                     </td>
                     <td className="px-4 py-3.5 text-ink">{issue.opd_name}</td>
                     <td className="whitespace-nowrap px-4 py-3.5">
@@ -826,39 +765,6 @@ export default function DashboardPage() {
           </table>
         </div>
       </section>
-
-      {/* Akses Modul Operasional (indeks terstruktur tanpa kotak bersarang) */}
-      <section aria-label="Menu Cepat Modul" className="print:hidden">
-        <h3 className="mb-3 font-display text-xs font-bold uppercase tracking-wider text-ink-muted">
-          Modul Pemantauan &amp; Audit
-        </h3>
-        <div className="grid grid-cols-1 gap-px overflow-hidden rounded-xl border border-line bg-line sm:grid-cols-2">
-          {pillarNavItems.map((item) => {
-            const Icon = item.icon;
-            const targetPath = item.path === '/monitoring' ? '/services' : item.path;
-            return (
-              <Link
-                key={item.path}
-                to={targetPath}
-                className="group flex items-start gap-3.5 bg-surface p-4 transition-colors duration-150 hover:bg-surface-subtle/75 active:bg-surface-subtle"
-              >
-                <Icon
-                  className="mt-0.5 h-5 w-5 shrink-0 text-brand transition-colors duration-150 group-hover:text-brand-hover"
-                  aria-hidden="true"
-                />
-                <div className="min-w-0">
-                  <h4 className="font-display text-sm font-bold text-ink transition-colors duration-150 group-hover:text-brand-ink">
-                    {item.label}
-                  </h4>
-                  <p className="mt-1 text-xs leading-relaxed text-ink-muted">{item.description}</p>
-                </div>
-              </Link>
-            );
-          })}
-        </div>
-      </section>
-
-      <SystemHealthStrip />
     </div>
   );
 }

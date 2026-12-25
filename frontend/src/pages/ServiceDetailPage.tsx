@@ -2,7 +2,6 @@ import {
   Activity,
   AlertOctagon,
   ArrowLeft,
-  CheckCircle2,
   ChevronLeft,
   ChevronRight,
   ExternalLink,
@@ -18,6 +17,7 @@ import {
 } from 'lucide-react';
 import { useCallback, useEffect, useState } from 'react';
 import { Link, useParams } from 'react-router';
+import { useToast } from '../components/ui/Toast';
 import { useAuth } from '../features/auth/AuthContext';
 import { checkSingleService, fetchServiceHealthChecks } from '../features/monitoring/api';
 import HealthStatusBadge from '../features/monitoring/HealthStatusBadge';
@@ -48,6 +48,7 @@ export default function ServiceDetailPage() {
   const { id } = useParams();
   const serviceId = Number(id);
   const { user } = useAuth();
+  const { showToast } = useToast();
 
   const [service, setService] = useState<ServiceItem | null>(null);
   const [history, setHistory] = useState<HealthCheckRecord[]>([]);
@@ -58,8 +59,6 @@ export default function ServiceDetailPage() {
   const [historyLoading, setHistoryLoading] = useState(false);
   const [checking, setChecking] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [notice, setNotice] = useState<string | null>(null);
-  const [createdTicketNotice, setCreatedTicketNotice] = useState<{ id: number; code: string } | null>(null);
   const [relatedTickets, setRelatedTickets] = useState<TicketItem[]>([]);
   const [ticketPrefill, setTicketPrefill] = useState<TicketPrefill | null>(null);
 
@@ -147,12 +146,12 @@ export default function ServiceDetailPage() {
     if (!service) return;
     setChecking(true);
     setError(null);
-    setNotice(null);
     try {
       const res = await checkSingleService(service.id);
       const rec = res.data;
-      setNotice(
-        `Cek selesai: status ${HEALTH_STATUS_LABELS[rec.status]}${rec.latency_ms !== null ? ` (${rec.latency_ms} ms)` : ''}.`,
+      showToast(
+        `Pengecekan layanan selesai: ${HEALTH_STATUS_LABELS[rec.status]}${rec.latency_ms !== null ? ` (${rec.latency_ms} ms)` : ''}.`,
+        'success',
       );
       setPage(1);
       await Promise.all([loadService(), loadHistory(1)]);
@@ -271,8 +270,11 @@ export default function ServiceDetailPage() {
   }
 
   function handleTicketCreated(created: TicketDetail) {
-    setCreatedTicketNotice({ id: created.id, code: created.ticket_code });
-    setNotice(`Tiket ${created.ticket_code} berhasil dibuat dari temuan monitoring.`);
+    showToast({
+      message: `Tiket ${created.ticket_code} berhasil dibuat dari temuan monitoring.`,
+      variant: 'success',
+      action: { label: `Buka ${created.ticket_code}`, to: `/tickets/${created.id}` },
+    });
     void loadRelatedTickets();
   }
 
@@ -297,7 +299,7 @@ export default function ServiceDetailPage() {
             <ArrowLeft className="h-3.5 w-3.5" aria-hidden="true" /> Katalog Layanan
           </Link>
           <div className="flex flex-wrap items-center gap-2.5">
-            <h2 className="font-display text-xl font-bold tracking-tight text-ink">{service.name}</h2>
+            <h1 className="font-display text-xl font-bold tracking-tight text-ink">{service.name}</h1>
             {service.acronym && (
               <span className="rounded-md bg-surface-subtle px-2 py-0.5 font-mono text-xs font-semibold text-ink-muted ring-1 ring-inset ring-line">
                 {service.acronym}
@@ -313,18 +315,20 @@ export default function ServiceDetailPage() {
             {formatObservationTime(service.last_checked_at)}
           </p>
           {service.url ? (
-            <a
-              href={service.url}
-              target="_blank"
-              rel="noreferrer"
-              className="inline-flex items-center gap-1.5 font-mono text-xs font-medium text-brand-ink hover:text-brand-hover hover:underline"
-            >
-              <Globe className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-              <span className="break-all">{service.url}</span>
-              <ExternalLink className="h-3 w-3 shrink-0" aria-hidden="true" />
-            </a>
+            <div className="pt-0.5">
+              <a
+                href={service.url}
+                target="_blank"
+                rel="noreferrer"
+                className="inline-flex items-center gap-1.5 font-mono text-xs font-medium text-brand-ink hover:text-brand-hover hover:underline"
+              >
+                <Globe className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                <span className="break-all">{service.url}</span>
+                <ExternalLink className="h-3 w-3 shrink-0" aria-hidden="true" />
+              </a>
+            </div>
           ) : (
-            <span className="text-xs italic text-ink-muted">Layanan tidak memiliki URL publik</span>
+            <p className="text-xs italic text-ink-muted">Layanan tidak memiliki URL publik</p>
           )}
         </div>
 
@@ -363,26 +367,6 @@ export default function ServiceDetailPage() {
         </div>
       </div>
 
-      {notice && (
-        <div
-          role="status"
-          className="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-status-up-bg px-4 py-3 text-sm font-medium text-status-up ring-1 ring-inset ring-status-up-border"
-        >
-          <span className="inline-flex items-center gap-2">
-            <CheckCircle2 className="h-4 w-4 shrink-0" aria-hidden="true" />
-            {notice}
-          </span>
-          {createdTicketNotice && (
-            <Link
-              to={`/tickets/${createdTicketNotice.id}`}
-              className="inline-flex min-h-9 items-center rounded-md bg-status-up px-3 py-1 text-xs font-semibold text-white hover:opacity-90"
-            >
-              Buka {createdTicketNotice.code}
-            </Link>
-          )}
-        </div>
-      )}
-
       {error && (
         <div
           role="alert"
@@ -402,9 +386,9 @@ export default function ServiceDetailPage() {
           <div className="flex items-start gap-3">
             <AlertOctagon className="mt-0.5 h-5 w-5 shrink-0 text-status-anomaly" aria-hidden="true" />
             <div>
-              <h3 className="font-display font-bold text-status-anomaly">
+              <h2 className="font-display font-bold text-status-anomaly">
                 Terdeteksi Indikasi Anomali Konten
-              </h3>
+              </h2>
               <p className="mt-1 text-xs text-ink">
                 Pengecekan terakhir menemukan kata kunci mencurigakan (defacement / judi online) pada
                 halaman depan:
@@ -440,9 +424,9 @@ export default function ServiceDetailPage() {
       <div className="grid gap-5 lg:grid-cols-3">
         {/* Status Terakhir */}
         <section className="rounded-xl border border-line bg-surface p-5">
-          <h3 className="flex items-center gap-2 font-display text-xs font-bold uppercase tracking-wider text-ink-muted">
+          <h2 className="flex items-center gap-2 font-display text-xs font-bold uppercase tracking-wider text-ink-muted">
             <Activity className="h-4 w-4 text-brand" aria-hidden="true" /> Status Kesehatan Terakhir
-          </h3>
+          </h2>
           <dl className="mt-4 divide-y divide-line text-sm">
             <div className="flex items-center justify-between py-2.5">
               <dt className="text-ink-muted">Status</dt>
@@ -494,9 +478,9 @@ export default function ServiceDetailPage() {
 
         {/* Detail Sertifikat TLS/SSL */}
         <section className="rounded-xl border border-line bg-surface p-5">
-          <h3 className="flex items-center gap-2 font-display text-xs font-bold uppercase tracking-wider text-ink-muted">
+          <h2 className="flex items-center gap-2 font-display text-xs font-bold uppercase tracking-wider text-ink-muted">
             <Lock className="h-4 w-4 text-brand" aria-hidden="true" /> Sertifikat TLS / SSL
-          </h3>
+          </h2>
 
           {latest?.ssl_expires_at || sslDays !== null ? (
             <div className="mt-4 space-y-3">
@@ -552,9 +536,9 @@ export default function ServiceDetailPage() {
 
         {/* Metadata Layanan */}
         <section className="rounded-xl border border-line bg-surface p-5">
-          <h3 className="flex items-center gap-2 font-display text-xs font-bold uppercase tracking-wider text-ink-muted">
+          <h2 className="flex items-center gap-2 font-display text-xs font-bold uppercase tracking-wider text-ink-muted">
             <Info className="h-4 w-4 text-brand" aria-hidden="true" /> Metadata Layanan
-          </h3>
+          </h2>
           <dl className="mt-4 divide-y divide-line text-sm">
             <div className="flex items-center justify-between py-2.5">
               <dt className="text-ink-muted">Kategori</dt>
@@ -617,10 +601,10 @@ export default function ServiceDetailPage() {
       {relatedTickets.length > 0 && (
         <section className="overflow-hidden rounded-xl border border-line bg-surface">
           <div className="flex items-center justify-between border-b border-line px-5 py-3.5">
-            <h3 className="flex items-center gap-2 font-display text-sm font-bold text-ink">
+            <h2 className="flex items-center gap-2 font-display text-sm font-bold text-ink">
               <Ticket className="h-4 w-4 text-brand" aria-hidden="true" />
               Tiket Terkait Layanan Ini ({relatedTickets.length})
-            </h3>
+            </h2>
             <Link
               to="/tickets"
               className="text-xs font-semibold text-brand-ink hover:text-brand-hover hover:underline"
@@ -661,19 +645,19 @@ export default function ServiceDetailPage() {
 
       {/* Grafik Latensi Ringan */}
       <section className="rounded-xl border border-line bg-surface p-5">
-        <h3 className="mb-3 font-display text-sm font-bold text-ink">
+        <h2 className="mb-3 font-display text-sm font-bold text-ink">
           Tren Latensi Pengecekan Terakhir
-        </h3>
+        </h2>
         <LatencyChart records={history} />
       </section>
 
       {/* Tabel Riwayat Pengecekan */}
       <section className="overflow-hidden rounded-xl border border-line bg-surface shadow-xs">
         <div className="flex items-center justify-between border-b border-line px-5 py-4">
-          <h3 className="font-display text-base font-bold text-ink">
+          <h2 className="font-display text-base font-bold text-ink">
             Riwayat Pengecekan (
             <span className="font-mono tabular-nums">{meta.total}</span>)
-          </h3>
+          </h2>
           {historyLoading && (
             <Loader2
               className="h-4 w-4 animate-spin text-brand motion-reduce:animate-none"

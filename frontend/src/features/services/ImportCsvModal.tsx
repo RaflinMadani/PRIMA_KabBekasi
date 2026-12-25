@@ -7,7 +7,7 @@ import type { CSVImportResult } from './types';
 interface ImportCsvModalProps {
   open: boolean;
   onClose: () => void;
-  onImported: () => void;
+  onImported: (importedCount: number) => void;
 }
 
 export default function ImportCsvModal({ open, onClose, onImported }: ImportCsvModalProps) {
@@ -57,7 +57,7 @@ export default function ImportCsvModal({ open, onClose, onImported }: ImportCsvM
       const res = await importServicesCSV(file);
       setResult(res.data);
       if (res.data.imported_count > 0) {
-        onImported();
+        onImported(res.data.imported_count);
       }
     } catch (err) {
       setError(err instanceof ApiError ? err.message : 'Gagal mengimpor file CSV.');

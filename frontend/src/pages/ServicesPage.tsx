@@ -1,6 +1,5 @@
 import {
   Archive,
-  CheckCircle2,
   ChevronLeft,
   ChevronRight,
   Download,
@@ -16,6 +15,7 @@ import {
 } from 'lucide-react';
 import { useCallback, useEffect, useState } from 'react';
 import { Link } from 'react-router';
+import { useToast } from '../components/ui/Toast';
 import { useAuth } from '../features/auth/AuthContext';
 import HealthStatusBadge from '../features/monitoring/HealthStatusBadge';
 import { downloadServicesReportCsv } from '../features/reports/api';
@@ -48,6 +48,7 @@ const LIFECYCLE_BADGE: Record<ServiceLifecycleStatus, string> = {
 
 export default function ServicesPage() {
   const { user } = useAuth();
+  const { showToast } = useToast();
   const isAdmin = user?.role === 'admin_kominfo';
   const isOperator = user?.role === 'operator_opd';
   const canCreate = isAdmin || isOperator;
@@ -67,7 +68,6 @@ export default function ServicesPage() {
 
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
-  const [feedback, setFeedback] = useState<string | null>(null);
 
   const [formOpen, setFormOpen] = useState(false);
   const [formMode, setFormMode] = useState<'create' | 'edit'>('create');
@@ -144,18 +144,13 @@ export default function ServicesPage() {
     return false;
   }
 
-  function showNotice(msg: string) {
-    setFeedback(msg);
-    window.setTimeout(() => setFeedback((cur) => (cur === msg ? null : cur)), 4000);
-  }
-
   async function handleFormSubmit(payload: ServicePayload) {
     if (formMode === 'create') {
       await createService(payload);
-      showNotice('Layanan baru berhasil ditambahkan ke katalog.');
+      showToast('Layanan baru berhasil ditambahkan ke katalog.', 'success');
     } else if (editing) {
       await updateService(editing.id, payload);
-      showNotice(`Layanan "${payload.name}" berhasil diperbarui.`);
+      showToast(`Layanan "${payload.name}" berhasil diperbarui.`, 'success');
     }
     await Promise.all([loadServices(), loadOPDs()]);
   }
@@ -168,7 +163,7 @@ export default function ServicesPage() {
     setError(null);
     try {
       await archiveService(item.id);
-      showNotice(`Layanan "${item.name}" berhasil diarsipkan.`);
+      showToast(`Layanan "${item.name}" berhasil diarsipkan.`, 'success');
       await loadServices();
     } catch (err) {
       setError(err instanceof ApiError ? err.message : 'Gagal mengarsipkan layanan.');
@@ -189,6 +184,7 @@ export default function ServicesPage() {
         health_status: healthStatus,
         include_archived: includeArchived,
       });
+      showToast('Ekspor CSV katalog layanan selesai.', 'success');
     } catch (err) {
       setError(err instanceof ApiError ? err.message : 'Gagal mengekspor katalog layanan CSV.');
     } finally {
@@ -201,9 +197,9 @@ export default function ServicesPage() {
       {/* Baris aksi utama */}
       <div className="flex flex-wrap items-end justify-between gap-3">
         <div>
-          <h2 className="font-display text-lg font-bold tracking-tight text-ink">
-            Inventaris Layanan Digital
-          </h2>
+          <h1 className="font-display text-xl font-bold tracking-tight text-ink">
+            Katalog Layanan
+          </h1>
           <p className="mt-0.5 text-sm text-ink-muted">
             Total{' '}
             <span className="font-mono font-semibold tabular-nums text-ink">{meta.total}</span>{' '}
@@ -251,16 +247,6 @@ export default function ServicesPage() {
           )}
         </div>
       </div>
-
-      {feedback && (
-        <div
-          role="status"
-          className="flex items-start gap-2 rounded-lg bg-status-up-bg px-4 py-3 text-sm font-medium text-status-up ring-1 ring-inset ring-status-up-border"
-        >
-          <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
-          <span>{feedback}</span>
-        </div>
-      )}
 
       {error && (
         <div
@@ -430,32 +416,36 @@ export default function ServicesPage() {
                     className="transition-colors duration-150 hover:bg-surface-subtle/60"
                   >
                     <td className="max-w-xs px-4 py-3.5">
-                      <p className="font-semibold text-ink">
-                        <Link
-                          to={`/services/${item.id}`}
-                          className="transition-colors duration-150 hover:text-brand-ink hover:underline"
-                        >
-                          {item.name}
-                        </Link>
-                        {item.acronym && (
-                          <span className="ml-1.5 rounded bg-surface-subtle px-1.5 py-0.5 font-mono text-[11px] font-medium text-ink-muted">
-                            {item.acronym}
-                          </span>
+                      <div className="flex flex-col gap-0.5">
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <Link
+                            to={`/services/${item.id}`}
+                            className="font-semibold text-ink transition-colors duration-150 hover:text-brand-ink hover:underline"
+                          >
+                            {item.name}
+                          </Link>
+                          {item.acronym && (
+                            <span className="rounded bg-surface-subtle px-1.5 py-0.5 font-mono text-[11px] font-medium text-ink-muted">
+                              {item.acronym}
+                            </span>
+                          )}
+                        </div>
+                        {item.url ? (
+                          <div className="min-w-0">
+                            <a
+                              href={item.url}
+                              target="_blank"
+                              rel="noreferrer"
+                              className="inline-flex max-w-full items-center gap-1 truncate font-mono text-xs text-brand-ink hover:text-brand-hover hover:underline"
+                            >
+                              <span className="truncate">{item.url}</span>
+                              <ExternalLink className="h-3 w-3 shrink-0" aria-hidden="true" />
+                            </a>
+                          </div>
+                        ) : (
+                          <p className="text-xs italic text-ink-muted">Tanpa URL</p>
                         )}
-                      </p>
-                      {item.url ? (
-                        <a
-                          href={item.url}
-                          target="_blank"
-                          rel="noreferrer"
-                          className="mt-0.5 inline-flex max-w-full items-center gap-1 truncate font-mono text-xs text-brand-ink hover:text-brand-hover hover:underline"
-                        >
-                          <span className="truncate">{item.url}</span>
-                          <ExternalLink className="h-3 w-3 shrink-0" aria-hidden="true" />
-                        </a>
-                      ) : (
-                        <span className="text-xs italic text-ink-muted">Tanpa URL</span>
-                      )}
+                      </div>
                     </td>
                     <td className="px-4 py-3.5 text-ink">{item.opd_name}</td>
                     <td className="whitespace-nowrap px-4 py-3.5">
@@ -596,8 +586,8 @@ export default function ServicesPage() {
       <ImportCsvModal
         open={csvOpen}
         onClose={() => setCsvOpen(false)}
-        onImported={() => {
-          showNotice('Data layanan hasil impor CSV berhasil dimuat.');
+        onImported={(importedCount) => {
+          showToast(`Impor CSV selesai: ${importedCount} layanan berhasil dimuat.`, 'success');
           void Promise.all([loadServices(), loadOPDs()]);
         }}
       />

@@ -21,6 +21,7 @@ import {
 } from 'lucide-react';
 import { useCallback, useEffect, useState } from 'react';
 import { Link, useParams } from 'react-router';
+import { useToast } from '../components/ui/Toast';
 import { useAuth } from '../features/auth/AuthContext';
 import { formatUserIdentity } from '../features/auth/types';
 import { HYGIENE_ISSUE_LABELS } from '../features/hygiene/types';
@@ -64,12 +65,12 @@ export default function TicketDetailPage() {
   const { id } = useParams();
   const ticketId = Number(id);
   const { user } = useAuth();
+  const { showToast } = useToast();
 
   const [ticket, setTicket] = useState<TicketDetail | null>(null);
   const [assignees, setAssignees] = useState<AssigneeOption[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
-  const [notice, setNotice] = useState<string | null>(null);
 
   // State aksi transisi status / eskalasi
   const [actionBusy, setActionBusy] = useState(false);
@@ -180,9 +181,8 @@ export default function TicketDetailPage() {
   const isClosed = ticket.status === 'closed';
 
   function showSuccess(msg: string) {
-    setNotice(msg);
     setError(null);
-    window.setTimeout(() => setNotice((cur) => (cur === msg ? null : cur)), 5000);
+    showToast(msg, 'success');
   }
 
   async function handleStatusTransition(nextStatus: TicketStatus) {
@@ -301,7 +301,7 @@ export default function TicketDetailPage() {
             <TicketPriorityBadge priority={ticket.priority} />
             <EscalationBadge target={ticket.escalation_target} />
           </div>
-          <h2 className="font-display text-xl font-bold tracking-tight text-ink">{ticket.title}</h2>
+          <h1 className="font-display text-xl font-bold tracking-tight text-ink">{ticket.title}</h1>
           <p className="text-sm text-ink-muted">
             <Link
               to={`/services/${ticket.service_id}`}
@@ -328,16 +328,6 @@ export default function TicketDetailPage() {
         )}
       </div>
 
-      {notice && (
-        <div
-          role="status"
-          className="flex items-start gap-2 rounded-lg bg-status-up-bg px-4 py-3 text-sm font-medium text-status-up ring-1 ring-inset ring-status-up-border"
-        >
-          <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
-          <span>{notice}</span>
-        </div>
-      )}
-
       {error && (
         <div
           role="alert"
@@ -354,9 +344,9 @@ export default function TicketDetailPage() {
           <div className="flex items-start gap-3">
             <ShieldAlert className="mt-0.5 h-5 w-5 shrink-0 text-status-anomaly" aria-hidden="true" />
             <div className="min-w-0 flex-1">
-              <h3 className="font-display text-sm font-bold text-status-anomaly">
+              <h2 className="font-display text-sm font-bold text-status-anomaly">
                 Konfirmasi Eskalasi ke BEKASIKAB-CSIRT
-              </h3>
+              </h2>
               <p className="mt-1 text-xs text-ink">
                 Tiket akan diteruskan ke Tim BEKASIKAB-CSIRT untuk penanganan insiden keamanan.
               </p>
@@ -409,7 +399,7 @@ export default function TicketDetailPage() {
           {/* Deskripsi & Bukti Penyelesaian */}
           <section className="rounded-xl border border-line bg-surface p-5">
             <div className="flex flex-wrap items-center justify-between gap-2 border-b border-line pb-3">
-              <h3 className="font-display text-sm font-bold text-ink">Deskripsi Temuan</h3>
+              <h2 className="font-display text-sm font-bold text-ink">Deskripsi Temuan</h2>
               <div className="flex flex-wrap items-center gap-2">
                 <TicketCategoryBadge category={ticket.category} />
                 <span className="rounded-md bg-surface-subtle px-2 py-0.5 text-[11px] font-medium text-ink-muted ring-1 ring-inset ring-line">
@@ -444,10 +434,10 @@ export default function TicketDetailPage() {
 
           {/* Panel Transisi Status sesuai Role */}
           <section className="rounded-xl border border-line bg-surface p-5">
-            <h3 className="flex items-center gap-2 font-display text-sm font-bold text-ink">
+            <h2 className="flex items-center gap-2 font-display text-sm font-bold text-ink">
               <Play className="h-4 w-4 text-brand" aria-hidden="true" />
               Alur Status Tiket
-            </h3>
+            </h2>
 
             {/* Stepper status visual (responsif 2 kolom di ponsel, 4 kolom di tablet/desktop) */}
             <div className="mt-4 grid grid-cols-2 gap-2 text-center text-xs sm:grid-cols-4">
@@ -579,10 +569,10 @@ export default function TicketDetailPage() {
           {/* Form Catatan Tindak Lanjut */}
           {canActOnTicket && !isClosed && (
             <section className="rounded-xl border border-line bg-surface p-5">
-              <h3 className="flex items-center gap-2 font-display text-sm font-bold text-ink">
+              <h2 className="flex items-center gap-2 font-display text-sm font-bold text-ink">
                 <MessageSquarePlus className="h-4 w-4 text-brand" aria-hidden="true" />
                 Tambah Catatan Tindak Lanjut / Bukti Perbaikan
-              </h3>
+              </h2>
               <form onSubmit={(e) => void handleAddComment(e)} className="mt-3 space-y-3">
                 <div>
                   <label htmlFor="ticket-comment-note" className="mb-1.5 block text-xs font-semibold text-ink">
@@ -620,11 +610,11 @@ export default function TicketDetailPage() {
           {/* Riwayat Aktivitas (append-only audit trail) */}
           <section className="rounded-xl border border-line bg-surface p-5 shadow-xs">
             <div className="flex flex-wrap items-center justify-between gap-2 border-b border-line pb-3">
-              <h3 className="flex items-center gap-2 font-display text-sm font-bold text-ink">
+              <h2 className="flex items-center gap-2 font-display text-sm font-bold text-ink">
                 <History className="h-4 w-4 text-brand" aria-hidden="true" />
                 Riwayat Aktivitas (
                 <span className="font-mono tabular-nums">{ticket.logs.length}</span>)
-              </h3>
+              </h2>
               <span className="inline-flex items-center gap-1 rounded-md bg-surface-subtle px-2 py-0.5 text-[11px] font-semibold text-ink-muted ring-1 ring-inset ring-line">
                 <ShieldCheck className="h-3.5 w-3.5 text-status-up" aria-hidden="true" />
                 Tercatat Permanen
@@ -687,33 +677,37 @@ export default function TicketDetailPage() {
         <div className="space-y-5 lg:col-span-4">
           {/* Layanan Terdampak */}
           <section className="rounded-xl border border-line bg-surface p-5">
-            <h3 className="flex items-center gap-2 font-display text-xs font-bold uppercase tracking-wider text-ink-muted">
+            <h2 className="flex items-center gap-2 font-display text-xs font-bold uppercase tracking-wider text-ink-muted">
               <Globe className="h-4 w-4 text-brand" aria-hidden="true" />
               Layanan Terdampak
-            </h3>
-            <div className="mt-3 space-y-2">
-              <Link
-                to={`/services/${ticket.service_id}`}
-                className="block font-display text-sm font-bold text-ink transition-colors duration-150 hover:text-brand-ink hover:underline"
-              >
-                {ticket.service_name}
+            </h2>
+            <div className="mt-3 flex flex-col gap-1.5">
+              <div className="flex flex-wrap items-center gap-1.5">
+                <Link
+                  to={`/services/${ticket.service_id}`}
+                  className="font-display text-sm font-bold text-ink transition-colors duration-150 hover:text-brand-ink hover:underline"
+                >
+                  {ticket.service_name}
+                </Link>
                 {ticket.service_acronym && (
-                  <span className="ml-1.5 rounded bg-surface-subtle px-1.5 py-0.5 font-mono text-[11px] font-medium text-ink-muted">
+                  <span className="rounded bg-surface-subtle px-1.5 py-0.5 font-mono text-[11px] font-medium text-ink-muted">
                     {ticket.service_acronym}
                   </span>
                 )}
-              </Link>
+              </div>
               <p className="text-xs text-ink-muted">{ticket.opd_name}</p>
               {ticket.service_url ? (
-                <a
-                  href={ticket.service_url}
-                  target="_blank"
-                  rel="noreferrer"
-                  className="inline-flex max-w-full items-center gap-1 truncate font-mono text-xs text-brand-ink hover:text-brand-hover hover:underline"
-                >
-                  <span className="truncate">{ticket.service_url}</span>
-                  <ExternalLink className="h-3 w-3 shrink-0" aria-hidden="true" />
-                </a>
+                <div className="min-w-0">
+                  <a
+                    href={ticket.service_url}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="inline-flex max-w-full items-center gap-1 truncate font-mono text-xs text-brand-ink hover:text-brand-hover hover:underline"
+                  >
+                    <span className="truncate">{ticket.service_url}</span>
+                    <ExternalLink className="h-3 w-3 shrink-0" aria-hidden="true" />
+                  </a>
+                </div>
               ) : (
                 <p className="text-xs italic text-ink-muted">Tanpa URL publik</p>
               )}
@@ -734,10 +728,10 @@ export default function TicketDetailPage() {
           {/* Pengaturan Prioritas & Penanggung Jawab (Admin / CSIRT) */}
           {canEditMeta && (
             <section className="rounded-xl border border-line bg-surface p-5">
-              <h3 className="flex items-center gap-2 font-display text-xs font-bold uppercase tracking-wider text-ink-muted">
+              <h2 className="flex items-center gap-2 font-display text-xs font-bold uppercase tracking-wider text-ink-muted">
                 <SlidersHorizontal className="h-4 w-4 text-brand" aria-hidden="true" />
                 Prioritas &amp; Penugasan
-              </h3>
+              </h2>
               <form onSubmit={(e) => void handleUpdateMeta(e)} className="mt-3 space-y-3">
                 <div>
                   <label htmlFor="detail-priority" className="block text-xs font-semibold text-ink">
@@ -798,10 +792,10 @@ export default function TicketDetailPage() {
 
           {/* Ringkasan Metadata & Timestamp */}
           <section className="rounded-xl border border-line bg-surface p-5">
-            <h3 className="flex items-center gap-2 font-display text-xs font-bold uppercase tracking-wider text-ink-muted">
+            <h2 className="flex items-center gap-2 font-display text-xs font-bold uppercase tracking-wider text-ink-muted">
               <Info className="h-4 w-4 text-brand" aria-hidden="true" />
               Ringkasan Tiket
-            </h3>
+            </h2>
             <dl className="mt-3 divide-y divide-line text-xs">
               <div className="flex items-center justify-between py-2.5">
                 <dt className="text-ink-muted">Pelapor</dt>

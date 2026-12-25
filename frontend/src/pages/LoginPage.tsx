@@ -1,4 +1,4 @@
-import { AlertCircle, Eye, EyeOff, Loader2, Lock, Radar, User } from 'lucide-react';
+import { AlertCircle, Eye, EyeOff, Loader2, Lock, User } from 'lucide-react';
 import { useRef, useState, type FormEvent } from 'react';
 import { Navigate, useLocation, useNavigate } from 'react-router';
 import { useAuth } from '../features/auth/AuthContext';
@@ -85,32 +85,7 @@ export default function LoginPage() {
         aria-label="Informasi sistem PRIMA"
         className="hidden border-r border-sidebar-border bg-sidebar px-10 py-10 text-sidebar-ink lg:col-span-5 lg:flex lg:flex-col lg:justify-between xl:px-12"
       >
-        <div className="flex items-center justify-between gap-4">
-          <div className="flex items-center gap-3">
-            <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-sidebar-active ring-1 ring-sidebar-accent/45">
-              <Radar className="h-5 w-5 text-sidebar-accent-bright" aria-hidden="true" />
-            </span>
-            <div className="leading-tight">
-              <p className="font-display text-lg font-bold tracking-tight text-sidebar-ink-active">
-                PRIMA
-              </p>
-              <p className="text-xs font-medium text-sidebar-muted">Kabupaten Bekasi</p>
-            </div>
-          </div>
-          <div className="rounded-lg bg-surface-elevated px-3 py-1.5">
-            <img
-              src="/logo-diskominfo.png"
-              alt="Diskominfosantik Kabupaten Bekasi"
-              width={576}
-              height={200}
-              fetchPriority="high"
-              draggable={false}
-              className="h-8 w-auto object-contain"
-            />
-          </div>
-        </div>
-
-        <div className="my-12 max-w-md space-y-6">
+        <div className="my-auto max-w-md space-y-6 py-4">
           <div className="space-y-3">
             <p className="font-display text-3xl font-extrabold leading-tight tracking-tight text-sidebar-ink-active">
               Pemantauan, Rasionalisasi, Inventaris, &amp; Monitoring Aplikasi
@@ -134,40 +109,37 @@ export default function LoginPage() {
           </ul>
         </div>
 
-        <footer className="border-t border-sidebar-border pt-5 text-xs text-sidebar-muted">
-          Dinas Komunikasi, Informatika, Persandian dan Statistik Kabupaten Bekasi
+        <footer className="flex items-center justify-between gap-4 border-t border-sidebar-border pt-5">
+          <p className="text-xs leading-relaxed text-sidebar-muted">
+            Dinas Komunikasi, Informatika, Persandian dan Statistik Kabupaten Bekasi
+          </p>
+          <div className="shrink-0 rounded-lg bg-surface-elevated px-2.5 py-1.5">
+            <img
+              src="/logo-diskominfo.png"
+              alt="Diskominfosantik Kabupaten Bekasi"
+              width={576}
+              height={200}
+              draggable={false}
+              className="h-7 w-auto object-contain"
+            />
+          </div>
         </footer>
       </aside>
 
       {/* Area formulir autentikasi */}
       <main className="flex flex-col items-center justify-center px-4 py-8 sm:px-8 lg:col-span-7 lg:px-12">
         <div className="w-full max-w-md">
-          {/* Identitas ringkas pada perangkat mobile & tablet */}
-          <div className="mb-6 flex items-center justify-between gap-4 border-b border-line pb-5 lg:hidden">
-            <div className="flex items-center gap-2.5">
-              <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-sidebar text-sidebar-accent-bright">
-                <Radar className="h-5 w-5" aria-hidden="true" />
-              </span>
-              <div className="leading-tight">
-                <p className="font-display text-lg font-bold tracking-tight text-ink">PRIMA</p>
-                <p className="text-xs text-ink-muted">Kabupaten Bekasi</p>
-              </div>
-            </div>
-            <div className="rounded-lg border border-line bg-surface-elevated px-2.5 py-1.5">
+          <div className="rounded-xl border border-line bg-surface p-6 shadow-xs sm:p-8">
+            <div className="mb-6 flex flex-col items-center text-center">
               <img
-                src="/logo-diskominfo.png"
-                alt="Diskominfosantik Kabupaten Bekasi"
-                width={576}
-                height={200}
+                src="/logo-prima.png"
+                alt="Logo PRIMA Kabupaten Bekasi"
+                width={840}
+                height={1024}
                 fetchPriority="high"
                 draggable={false}
-                className="h-7 w-auto object-contain"
+                className="mb-4 h-24 w-auto object-contain mix-blend-multiply sm:h-28"
               />
-            </div>
-          </div>
-
-          <div className="rounded-xl border border-line bg-surface p-6 shadow-xs sm:p-8">
-            <div className="mb-6">
               <h1 className="font-display text-xl font-bold tracking-tight text-ink sm:text-2xl">
                 Masuk ke Konsol PRIMA
               </h1>
@@ -276,9 +248,21 @@ export default function LoginPage() {
             </form>
           </div>
 
-          <p className="mt-6 text-center text-xs text-ink-muted lg:hidden">
-            Diskominfosantik Kabupaten Bekasi
-          </p>
+          <div className="mt-6 flex flex-col items-center gap-2 text-center lg:hidden">
+            <div className="rounded-lg border border-line bg-surface-elevated px-2.5 py-1.5">
+              <img
+                src="/logo-diskominfo.png"
+                alt="Diskominfosantik Kabupaten Bekasi"
+                width={576}
+                height={200}
+                draggable={false}
+                className="h-6 w-auto object-contain"
+              />
+            </div>
+            <p className="text-xs text-ink-muted">
+              Dinas Komunikasi, Informatika, Persandian dan Statistik Kabupaten Bekasi
+            </p>
+          </div>
         </div>
       </main>
     </div>

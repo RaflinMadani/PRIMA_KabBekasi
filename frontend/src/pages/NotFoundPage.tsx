@@ -4,7 +4,7 @@ export default function NotFoundPage() {
   return (
     <div className="mx-auto max-w-md rounded-xl border border-line bg-surface px-6 py-12 text-center">
       <p className="font-display text-5xl font-extrabold tabular-nums text-ink-muted">404</p>
-      <h2 className="mt-3 font-display text-lg font-bold text-ink">Halaman tidak ditemukan</h2>
+      <h1 className="mt-3 font-display text-lg font-bold text-ink">Halaman tidak ditemukan</h1>
       <p className="mt-1.5 text-sm text-ink-muted">
         Alamat yang Anda buka tidak tersedia pada konsol PRIMA Kabupaten Bekasi.
       </p>
