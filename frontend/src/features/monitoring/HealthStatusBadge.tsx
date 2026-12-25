@@ -8,28 +8,28 @@ interface HealthStatusBadgeProps {
 
 const BADGE_STYLES: Record<HealthCheckStatus, { pill: string; dot: string }> = {
   up: {
-    pill: 'bg-emerald-50 text-emerald-700 ring-emerald-200',
-    dot: 'bg-emerald-500',
+    pill: 'bg-status-up-bg text-status-up ring-status-up-border',
+    dot: 'bg-status-up',
   },
   degraded: {
-    pill: 'bg-amber-50 text-amber-800 ring-amber-200',
-    dot: 'bg-amber-500',
+    pill: 'bg-status-warn-bg text-status-warn ring-status-warn-border',
+    dot: 'bg-status-warn',
   },
   down: {
-    pill: 'bg-red-50 text-red-700 ring-red-200',
-    dot: 'bg-red-500',
+    pill: 'bg-status-down-bg text-status-down ring-status-down-border',
+    dot: 'bg-status-down',
   },
   anomaly: {
-    pill: 'bg-rose-100 text-rose-800 ring-rose-300',
-    dot: 'bg-rose-600',
+    pill: 'bg-status-anomaly-bg text-status-anomaly ring-status-anomaly-border',
+    dot: 'bg-status-anomaly',
   },
   error: {
-    pill: 'bg-orange-50 text-orange-800 ring-orange-200',
-    dot: 'bg-orange-500',
+    pill: 'bg-status-error-bg text-status-error ring-status-error-border',
+    dot: 'bg-status-error',
   },
   skipped: {
-    pill: 'bg-slate-100 text-slate-600 ring-slate-200',
-    dot: 'bg-slate-400',
+    pill: 'bg-surface-subtle text-ink-muted ring-line',
+    dot: 'bg-ink-muted',
   },
 };
 
@@ -44,8 +44,8 @@ export default function HealthStatusBadge({
 }: HealthStatusBadgeProps) {
   if (!isKnownStatus(status)) {
     return (
-      <span className="inline-flex items-center gap-1.5 rounded-full bg-slate-100 px-2.5 py-0.5 text-xs font-medium text-slate-500 ring-1 ring-slate-200">
-        <span className="h-1.5 w-1.5 rounded-full bg-slate-400" aria-hidden="true" />
+      <span className="inline-flex items-center gap-1.5 rounded-md bg-surface-subtle px-2 py-0.5 text-xs font-medium text-ink-muted ring-1 ring-inset ring-line">
+        <span className="h-1.5 w-1.5 rounded-full bg-ink-muted" aria-hidden="true" />
         Belum Dicek
       </span>
     );
@@ -55,13 +55,13 @@ export default function HealthStatusBadge({
   return (
     <span className="inline-flex items-center gap-1.5">
       <span
-        className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-0.5 text-xs font-semibold ring-1 ${style.pill}`}
+        className={`inline-flex items-center gap-1.5 rounded-md px-2 py-0.5 text-xs font-semibold ring-1 ring-inset ${style.pill}`}
       >
         <span className={`h-1.5 w-1.5 rounded-full ${style.dot}`} aria-hidden="true" />
         {HEALTH_STATUS_LABELS[status]}
       </span>
       {showLatency && latencyMs !== null && (
-        <span className="font-mono text-[11px] text-slate-500">{latencyMs} ms</span>
+        <span className="font-mono text-[11px] tabular-nums text-ink-muted">{latencyMs} ms</span>
       )}
     </span>
   );
