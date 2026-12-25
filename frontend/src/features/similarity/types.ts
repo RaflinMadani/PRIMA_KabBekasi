@@ -101,7 +101,7 @@ export const SIMILARITY_CATEGORY_LABELS: Record<SimilarityCategory, string> = {
 export const SIMILARITY_REVIEW_LABELS: Record<SimilarityReviewStatus, string> = {
   perlu_ditinjau: 'Perlu Ditinjau',
   duplikat_dikonfirmasi: 'Duplikat Dikonfirmasi',
-  irisan_rekomendasi_integrasi: 'Irisan — Rekomendasi Integrasi',
+  irisan_rekomendasi_integrasi: 'Irisan: Rekomendasi Integrasi',
   beda_fungsi_abaikan: 'Beda Fungsi (Abaikan)',
 };
 

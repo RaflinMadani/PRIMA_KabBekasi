@@ -8,10 +8,17 @@ export default function ProtectedRoute() {
 
   if (isLoading) {
     return (
-      <div className="flex min-h-screen items-center justify-center bg-slate-50">
-        <div className="flex items-center gap-3 text-sm text-slate-600">
-          <Loader2 className="h-5 w-5 animate-spin text-sky-600" aria-hidden="true" />
-          Memverifikasi sesi...
+      <div
+        role="status"
+        aria-live="polite"
+        className="flex min-h-dvh items-center justify-center bg-canvas px-4"
+      >
+        <div className="flex items-center gap-3 rounded-xl border border-line bg-surface px-5 py-3.5 text-sm font-medium text-ink-muted">
+          <Loader2
+            className="h-5 w-5 shrink-0 animate-spin text-brand motion-reduce:animate-none"
+            aria-hidden="true"
+          />
+          <span>Memverifikasi sesi pengguna...</span>
         </div>
       </div>
     );

@@ -79,6 +79,17 @@ export default function ServiceFormModal({
     }
   }, [open, mode, initialData, defaultOPD]);
 
+  useEffect(() => {
+    if (!open) return;
+    function handleKeyDown(e: KeyboardEvent) {
+      if (e.key === 'Escape' && !submitting) {
+        onClose();
+      }
+    }
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [open, submitting, onClose]);
+
   if (!open) return null;
 
   async function handleSubmit(e: FormEvent<HTMLFormElement>) {
@@ -133,37 +144,47 @@ export default function ServiceFormModal({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-sidebar/55 p-4"
       role="dialog"
       aria-modal="true"
       aria-labelledby="service-modal-title"
+      onClick={() => {
+        if (!submitting) onClose();
+      }}
     >
-      <div className="flex max-h-[90vh] w-full max-w-2xl flex-col overflow-hidden rounded-2xl bg-white shadow-2xl">
-        <div className="flex items-center justify-between border-b border-slate-200 px-6 py-4">
-          <h2 id="service-modal-title" className="text-base font-semibold text-slate-900">
+      <div
+        onClick={(e) => e.stopPropagation()}
+        className="flex max-h-[90dvh] w-full max-w-2xl flex-col overflow-hidden rounded-2xl border border-line bg-surface shadow-lg"
+      >
+        <div className="flex items-center justify-between border-b border-line px-6 py-4">
+          <h2 id="service-modal-title" className="font-display text-base font-bold text-ink">
             {mode === 'create' ? 'Tambah Layanan Baru' : 'Edit Layanan'}
           </h2>
           <button
             type="button"
             onClick={onClose}
-            className="rounded-md p-1 text-slate-400 hover:bg-slate-100 hover:text-slate-600"
+            disabled={submitting}
+            className="inline-flex min-h-11 min-w-11 items-center justify-center rounded-lg text-ink-muted transition-colors duration-150 hover:bg-surface-subtle hover:text-ink disabled:opacity-50 sm:min-h-9 sm:min-w-9"
             aria-label="Tutup modal"
           >
-            <X className="h-5 w-5" />
+            <X className="h-5 w-5" aria-hidden="true" />
           </button>
         </div>
 
         <form onSubmit={handleSubmit} className="flex-1 space-y-4 overflow-y-auto px-6 py-5">
           {error && (
-            <div role="alert" className="rounded-lg bg-red-50 px-3.5 py-2.5 text-sm text-red-700 ring-1 ring-red-200">
+            <div
+              role="alert"
+              className="rounded-lg bg-status-down-bg px-3.5 py-2.5 text-sm font-medium text-status-down ring-1 ring-inset ring-status-down-border"
+            >
               {error}
             </div>
           )}
 
           <div className="grid gap-4 sm:grid-cols-3">
             <div className="sm:col-span-2">
-              <label htmlFor="svc-name" className="mb-1 block text-xs font-medium text-slate-700">
-                Nama Layanan <span className="text-red-500">*</span>
+              <label htmlFor="svc-name" className="mb-1.5 block text-xs font-semibold text-ink">
+                Nama Layanan <span className="text-status-down">*</span>
               </label>
               <input
                 id="svc-name"
@@ -172,12 +193,12 @@ export default function ServiceFormModal({
                 maxLength={160}
                 value={form.name}
                 onChange={(e) => setForm((prev) => ({ ...prev, name: e.target.value }))}
-                className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm outline-none focus:border-sky-500 focus:ring-2 focus:ring-sky-200"
+                className="min-h-11 w-full rounded-lg border border-line-strong bg-surface-elevated px-3 py-2 text-sm text-ink transition-colors duration-150 focus:border-brand sm:min-h-10"
               />
             </div>
 
             <div>
-              <label htmlFor="svc-acronym" className="mb-1 block text-xs font-medium text-slate-700">
+              <label htmlFor="svc-acronym" className="mb-1.5 block text-xs font-semibold text-ink">
                 Akronim
               </label>
               <input
@@ -186,15 +207,15 @@ export default function ServiceFormModal({
                 maxLength={40}
                 value={form.acronym ?? ''}
                 onChange={(e) => setForm((prev) => ({ ...prev, acronym: e.target.value }))}
-                className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm outline-none focus:border-sky-500 focus:ring-2 focus:ring-sky-200"
+                className="min-h-11 w-full rounded-lg border border-line-strong bg-surface-elevated px-3 py-2 text-sm text-ink transition-colors duration-150 focus:border-brand sm:min-h-10"
               />
             </div>
           </div>
 
           <div className="grid gap-4 sm:grid-cols-2">
             <div>
-              <label htmlFor="svc-opd" className="mb-1 block text-xs font-medium text-slate-700">
-                Perangkat Daerah (OPD) <span className="text-red-500">*</span>
+              <label htmlFor="svc-opd" className="mb-1.5 block text-xs font-semibold text-ink">
+                Perangkat Daerah (OPD) <span className="text-status-down">*</span>
               </label>
               <input
                 id="svc-opd"
@@ -204,28 +225,28 @@ export default function ServiceFormModal({
                 disabled={lockOPD}
                 value={form.opd_name}
                 onChange={(e) => setForm((prev) => ({ ...prev, opd_name: e.target.value }))}
-                className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm outline-none focus:border-sky-500 focus:ring-2 focus:ring-sky-200 disabled:bg-slate-100 disabled:text-slate-500"
+                className="min-h-11 w-full rounded-lg border border-line-strong bg-surface-elevated px-3 py-2 text-sm text-ink transition-colors duration-150 focus:border-brand disabled:bg-surface-subtle disabled:text-ink-muted sm:min-h-10"
               />
             </div>
 
             <div>
-              <label htmlFor="svc-url" className="mb-1 block text-xs font-medium text-slate-700">
+              <label htmlFor="svc-url" className="mb-1.5 block text-xs font-semibold text-ink">
                 URL Layanan
               </label>
               <input
                 id="svc-url"
                 type="url"
                 maxLength={255}
-                placeholder="https://contoh.bekasikab.go.id"
+                placeholder="https://layanan.bekasikab.go.id"
                 value={form.url ?? ''}
                 onChange={(e) => setForm((prev) => ({ ...prev, url: e.target.value }))}
-                className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm outline-none focus:border-sky-500 focus:ring-2 focus:ring-sky-200"
+                className="min-h-11 w-full rounded-lg border border-line-strong bg-surface-elevated px-3 py-2 font-mono text-sm text-ink transition-colors duration-150 focus:border-brand sm:min-h-10"
               />
             </div>
           </div>
 
           <div>
-            <label htmlFor="svc-desc" className="mb-1 block text-xs font-medium text-slate-700">
+            <label htmlFor="svc-desc" className="mb-1.5 block text-xs font-semibold text-ink">
               Deskripsi Fungsi
             </label>
             <textarea
@@ -233,20 +254,20 @@ export default function ServiceFormModal({
               rows={3}
               value={form.description}
               onChange={(e) => setForm((prev) => ({ ...prev, description: e.target.value }))}
-              className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm outline-none focus:border-sky-500 focus:ring-2 focus:ring-sky-200"
+              className="w-full rounded-lg border border-line-strong bg-surface-elevated px-3 py-2 text-sm text-ink transition-colors duration-150 focus:border-brand"
             />
           </div>
 
           <div className="grid gap-4 sm:grid-cols-3">
             <div>
-              <label htmlFor="svc-category" className="mb-1 block text-xs font-medium text-slate-700">
+              <label htmlFor="svc-category" className="mb-1.5 block text-xs font-semibold text-ink">
                 Kategori
               </label>
               <select
                 id="svc-category"
                 value={form.category}
                 onChange={(e) => setForm((prev) => ({ ...prev, category: e.target.value as ServiceCategory }))}
-                className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm outline-none focus:border-sky-500 focus:ring-2 focus:ring-sky-200"
+                className="min-h-11 w-full rounded-lg border border-line-strong bg-surface-elevated px-3 py-2 text-sm text-ink transition-colors duration-150 focus:border-brand sm:min-h-10"
               >
                 <option value="layanan_publik">Layanan Publik</option>
                 <option value="administrasi_pemerintahan">Administrasi Pemerintahan</option>
@@ -254,14 +275,14 @@ export default function ServiceFormModal({
             </div>
 
             <div>
-              <label htmlFor="svc-ownership" className="mb-1 block text-xs font-medium text-slate-700">
+              <label htmlFor="svc-ownership" className="mb-1.5 block text-xs font-semibold text-ink">
                 Kepemilikan
               </label>
               <select
                 id="svc-ownership"
                 value={form.ownership}
                 onChange={(e) => setForm((prev) => ({ ...prev, ownership: e.target.value as ServiceOwnership }))}
-                className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm outline-none focus:border-sky-500 focus:ring-2 focus:ring-sky-200"
+                className="min-h-11 w-full rounded-lg border border-line-strong bg-surface-elevated px-3 py-2 text-sm text-ink transition-colors duration-150 focus:border-brand sm:min-h-10"
               >
                 <option value="lokal_pemkab">Lokal Pemkab</option>
                 <option value="aplikasi_pusat">Aplikasi Pusat</option>
@@ -270,7 +291,7 @@ export default function ServiceFormModal({
             </div>
 
             <div>
-              <label htmlFor="svc-access" className="mb-1 block text-xs font-medium text-slate-700">
+              <label htmlFor="svc-access" className="mb-1.5 block text-xs font-semibold text-ink">
                 Lingkup Akses
               </label>
               <select
@@ -279,7 +300,7 @@ export default function ServiceFormModal({
                 onChange={(e) =>
                   setForm((prev) => ({ ...prev, access_scope: e.target.value as ServiceAccessScope }))
                 }
-                className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm outline-none focus:border-sky-500 focus:ring-2 focus:ring-sky-200"
+                className="min-h-11 w-full rounded-lg border border-line-strong bg-surface-elevated px-3 py-2 text-sm text-ink transition-colors duration-150 focus:border-brand sm:min-h-10"
               >
                 <option value="publik">Publik</option>
                 <option value="intranet">Intranet</option>
@@ -290,7 +311,7 @@ export default function ServiceFormModal({
 
           <div className="grid gap-4 sm:grid-cols-3">
             <div>
-              <label htmlFor="svc-lifecycle" className="mb-1 block text-xs font-medium text-slate-700">
+              <label htmlFor="svc-lifecycle" className="mb-1.5 block text-xs font-semibold text-ink">
                 Status Siklus
               </label>
               <select
@@ -299,7 +320,7 @@ export default function ServiceFormModal({
                 onChange={(e) =>
                   setForm((prev) => ({ ...prev, lifecycle_status: e.target.value as ServiceLifecycleStatus }))
                 }
-                className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm outline-none focus:border-sky-500 focus:ring-2 focus:ring-sky-200"
+                className="min-h-11 w-full rounded-lg border border-line-strong bg-surface-elevated px-3 py-2 text-sm text-ink transition-colors duration-150 focus:border-brand sm:min-h-10"
               >
                 <option value="aktif">Aktif</option>
                 <option value="perlu_evaluasi">Perlu Evaluasi</option>
@@ -309,7 +330,7 @@ export default function ServiceFormModal({
             </div>
 
             <div>
-              <label htmlFor="svc-source" className="mb-1 block text-xs font-medium text-slate-700">
+              <label htmlFor="svc-source" className="mb-1.5 block text-xs font-semibold text-ink">
                 Sumber Katalog
               </label>
               <select
@@ -318,7 +339,7 @@ export default function ServiceFormModal({
                 onChange={(e) =>
                   setForm((prev) => ({ ...prev, catalog_source: e.target.value as ServiceCatalogSource }))
                 }
-                className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm outline-none focus:border-sky-500 focus:ring-2 focus:ring-sky-200"
+                className="min-h-11 w-full rounded-lg border border-line-strong bg-surface-elevated px-3 py-2 text-sm text-ink transition-colors duration-150 focus:border-brand sm:min-h-10"
               >
                 <option value="pemdigi">Pemdigi</option>
                 <option value="inventaris_internal">Inventaris Internal</option>
@@ -326,7 +347,7 @@ export default function ServiceFormModal({
             </div>
 
             <div>
-              <label htmlFor="svc-year" className="mb-1 block text-xs font-medium text-slate-700">
+              <label htmlFor="svc-year" className="mb-1.5 block text-xs font-semibold text-ink">
                 Tahun Rilis
               </label>
               <input
@@ -334,17 +355,17 @@ export default function ServiceFormModal({
                 type="number"
                 min={1990}
                 max={2100}
-                placeholder="2024"
+                placeholder="YYYY"
                 value={yearInput}
                 onChange={(e) => setYearInput(e.target.value)}
-                className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm outline-none focus:border-sky-500 focus:ring-2 focus:ring-sky-200"
+                className="min-h-11 w-full rounded-lg border border-line-strong bg-surface-elevated px-3 py-2 font-mono text-sm text-ink transition-colors duration-150 focus:border-brand sm:min-h-10"
               />
             </div>
           </div>
 
           <div className="grid gap-4 sm:grid-cols-2">
             <div>
-              <label htmlFor="svc-pic" className="mb-1 block text-xs font-medium text-slate-700">
+              <label htmlFor="svc-pic" className="mb-1.5 block text-xs font-semibold text-ink">
                 Nama PIC
               </label>
               <input
@@ -353,51 +374,53 @@ export default function ServiceFormModal({
                 maxLength={120}
                 value={form.pic_name ?? ''}
                 onChange={(e) => setForm((prev) => ({ ...prev, pic_name: e.target.value }))}
-                className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm outline-none focus:border-sky-500 focus:ring-2 focus:ring-sky-200"
+                className="min-h-11 w-full rounded-lg border border-line-strong bg-surface-elevated px-3 py-2 text-sm text-ink transition-colors duration-150 focus:border-brand sm:min-h-10"
               />
             </div>
 
             <div>
-              <label htmlFor="svc-pic-contact" className="mb-1 block text-xs font-medium text-slate-700">
+              <label htmlFor="svc-pic-contact" className="mb-1.5 block text-xs font-semibold text-ink">
                 Kontak PIC
               </label>
               <input
                 id="svc-pic-contact"
                 type="text"
                 maxLength={120}
-                placeholder="email / no. telepon"
+                placeholder="Email atau nomor telepon"
                 value={form.pic_contact ?? ''}
                 onChange={(e) => setForm((prev) => ({ ...prev, pic_contact: e.target.value }))}
-                className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm outline-none focus:border-sky-500 focus:ring-2 focus:ring-sky-200"
+                className="min-h-11 w-full rounded-lg border border-line-strong bg-surface-elevated px-3 py-2 text-sm text-ink transition-colors duration-150 focus:border-brand sm:min-h-10"
               />
             </div>
           </div>
 
-          <label className="flex items-center gap-2 text-sm text-slate-700">
+          <label className="inline-flex min-h-10 items-center gap-2.5 text-sm font-medium text-ink">
             <input
               type="checkbox"
               checked={form.monitoring_enabled}
               onChange={(e) => setForm((prev) => ({ ...prev, monitoring_enabled: e.target.checked }))}
-              className="h-4 w-4 rounded border-slate-300 text-sky-600 focus:ring-sky-500"
+              className="h-4 w-4 rounded border-line-strong accent-brand"
             />
             Aktifkan pemantauan otomatis
           </label>
 
-          <div className="flex items-center justify-end gap-2 border-t border-slate-200 pt-4">
+          <div className="flex items-center justify-end gap-2.5 border-t border-line pt-4">
             <button
               type="button"
               onClick={onClose}
               disabled={submitting}
-              className="rounded-lg border border-slate-300 px-4 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-50"
+              className="min-h-11 rounded-lg border border-line-strong bg-surface px-4 py-2 text-sm font-medium text-ink transition-colors duration-150 hover:bg-surface-subtle active:bg-line disabled:opacity-50 sm:min-h-10"
             >
               Batal
             </button>
             <button
               type="submit"
               disabled={submitting}
-              className="inline-flex items-center gap-2 rounded-lg bg-sky-600 px-4 py-2 text-sm font-semibold text-white hover:bg-sky-700 disabled:opacity-50"
+              className="inline-flex min-h-11 items-center gap-2 rounded-lg bg-brand px-4 py-2 text-sm font-semibold text-white transition-colors duration-150 hover:bg-brand-hover active:bg-brand-hover disabled:opacity-50 sm:min-h-10"
             >
-              {submitting && <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />}
+              {submitting && (
+                <Loader2 className="h-4 w-4 animate-spin motion-reduce:animate-none" aria-hidden="true" />
+              )}
               {mode === 'create' ? 'Simpan Layanan' : 'Simpan Perubahan'}
             </button>
           </div>

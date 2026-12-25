@@ -1,5 +1,4 @@
 import {
-  Activity,
   ClipboardCheck,
   Database,
   GitCompareArrows,
@@ -15,27 +14,18 @@ export interface NavItem {
   icon: LucideIcon;
 }
 
-export const dashboardNavItem: NavItem = {
-  path: '/',
-  label: 'Dashboard',
-  description: 'Ringkasan kesehatan dan tata kelola layanan digital.',
-  icon: LayoutDashboard,
-};
-
-export const catalogNavItem: NavItem = {
-  path: '/services',
-  label: 'Katalog Layanan',
-  description: 'Daftar layanan digital lintas OPD Kabupaten Bekasi.',
-  icon: Database,
-};
-
-/** Menu modul utama PRIMA. Urutan di sini menentukan urutan menu sidebar. */
-export const pillarNavItems: NavItem[] = [
+export const navItems: NavItem[] = [
   {
-    path: '/monitoring',
-    label: 'Pemantauan Layanan',
-    description: 'Pantau ketersediaan, latensi, masa aktif SSL, dan anomali konten.',
-    icon: Activity,
+    path: '/',
+    label: 'Dashboard',
+    description: 'Ringkasan kesehatan dan tata kelola layanan digital.',
+    icon: LayoutDashboard,
+  },
+  {
+    path: '/services',
+    label: 'Katalog Layanan',
+    description: 'Daftar layanan digital lintas OPD Kabupaten Bekasi.',
+    icon: Database,
   },
   {
     path: '/hygiene',
@@ -56,5 +46,3 @@ export const pillarNavItems: NavItem[] = [
     icon: Ticket,
   },
 ];
-
-export const allNavItems: NavItem[] = [dashboardNavItem, catalogNavItem, ...pillarNavItems];
