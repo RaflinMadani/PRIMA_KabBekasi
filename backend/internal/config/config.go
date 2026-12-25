@@ -4,6 +4,8 @@ package config
 import (
 	"errors"
 	"fmt"
+	"net"
+	"net/netip"
 	"net/url"
 	"os"
 	"strconv"
@@ -22,11 +24,12 @@ type Config struct {
 	JWTSecret          string
 	JWTTTL             time.Duration
 
-	MonitorEnabled  bool
-	MonitorInterval time.Duration
-	MonitorWorkers  int
-	MonitorTimeout  time.Duration
-	MonitorSlowMs   int
+	MonitorEnabled           bool
+	MonitorInterval          time.Duration
+	MonitorWorkers           int
+	MonitorTimeout           time.Duration
+	MonitorSlowMs            int
+	MonitorDevAllowlistHosts []string
 }
 
 // IsProduction mengembalikan true bila aplikasi berjalan di mode production.
@@ -88,6 +91,12 @@ func Load() (Config, error) {
 	}
 	cfg.CORSAllowedOrigins = origins
 
+	devAllowlist, err := parseMonitorDevAllowlist(os.Getenv("MONITOR_DEV_ALLOWLIST_HOSTS"))
+	if err != nil {
+		return Config{}, err
+	}
+	cfg.MonitorDevAllowlistHosts = devAllowlist
+
 	if err := cfg.validate(); err != nil {
 		return Config{}, err
 	}
@@ -107,7 +116,70 @@ func (c Config) validate() error {
 	if len(c.JWTSecret) < 32 {
 		return errors.New("JWT_SECRET wajib diisi minimal 32 karakter")
 	}
+	if c.IsProduction() && len(c.MonitorDevAllowlistHosts) > 0 {
+		return errors.New("MONITOR_DEV_ALLOWLIST_HOSTS tidak diizinkan saat APP_ENV=production")
+	}
 	return nil
+}
+
+// parseMonitorDevAllowlist memecah daftar host:port loopback untuk pengujian lokal (development-only).
+// Hanya mengizinkan format host:port dengan host loopback (127.0.0.1, localhost, atau [::1]).
+func parseMonitorDevAllowlist(raw string) ([]string, error) {
+	var allowlist []string
+	seen := make(map[string]struct{})
+	for _, part := range strings.Split(raw, ",") {
+		entry := strings.TrimSpace(part)
+		if entry == "" {
+			continue
+		}
+		if strings.Contains(entry, "://") || strings.ContainsAny(entry, " \t\r\n/@") {
+			return nil, fmt.Errorf("MONITOR_DEV_ALLOWLIST_HOSTS tidak valid: %q (format wajib host:port tanpa skema atau path)", entry)
+		}
+
+		host, portStr, err := net.SplitHostPort(entry)
+		if err != nil || strings.TrimSpace(host) == "" || strings.TrimSpace(portStr) == "" {
+			return nil, fmt.Errorf("MONITOR_DEV_ALLOWLIST_HOSTS tidak valid: %q (format wajib host:port, mis. 127.0.0.1:9090)", entry)
+		}
+
+		port, err := strconv.Atoi(portStr)
+		if err != nil || port < 1 || port > 65535 {
+			return nil, fmt.Errorf("port pada MONITOR_DEV_ALLOWLIST_HOSTS tidak valid: %q (harus 1-65535)", entry)
+		}
+
+		normalizedHost, err := normalizeLoopbackAllowlistHost(host)
+		if err != nil {
+			return nil, fmt.Errorf("MONITOR_DEV_ALLOWLIST_HOSTS hanya mengizinkan host loopback (127.0.0.1, localhost, atau [::1]), didapat %q", entry)
+		}
+
+		normalized := net.JoinHostPort(normalizedHost, strconv.Itoa(port))
+		if _, exists := seen[normalized]; !exists {
+			seen[normalized] = struct{}{}
+			allowlist = append(allowlist, normalized)
+		}
+	}
+	return allowlist, nil
+}
+
+func normalizeLoopbackAllowlistHost(rawHost string) (string, error) {
+	host := strings.TrimSpace(rawHost)
+	if host == "" {
+		return "", errors.New("host kosong")
+	}
+
+	lower := strings.ToLower(strings.TrimSuffix(host, "."))
+	if lower == "localhost" {
+		return "localhost", nil
+	}
+
+	ip, err := netip.ParseAddr(host)
+	if err != nil || ip.Zone() != "" {
+		return "", errors.New("bukan alamat loopback")
+	}
+	unmapped := ip.Unmap()
+	if !unmapped.IsLoopback() {
+		return "", errors.New("bukan alamat loopback")
+	}
+	return unmapped.String(), nil
 }
 
 // parseOrigins memecah daftar origin dipisah koma dan memastikan tiap origin valid & eksplisit.

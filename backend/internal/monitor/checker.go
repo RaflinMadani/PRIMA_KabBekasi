@@ -45,6 +45,9 @@ type CheckerConfig struct {
 	Timeout         time.Duration
 	SlowThresholdMs int
 	Resolver        HostResolver
+	// DevAllowlistHosts adalah daftar opsional host:port loopback (khusus development)
+	// yang diizinkan melewati blokir loopback anti-SSRF pada Check, CheckRedirect, dan DialContext.
+	DevAllowlistHosts []string
 	// Transport opsional (hanya dipakai bila ingin menyuntikkan transport khusus di unit test).
 	Transport http.RoundTripper
 }
@@ -54,6 +57,7 @@ type Checker struct {
 	client          *http.Client
 	slowThresholdMs int
 	timeout         time.Duration
+	policy          ssrfPolicy
 }
 
 // NewChecker membuat instance Checker dengan custom http.Transport anti-SSRF.
@@ -67,6 +71,8 @@ func NewChecker(cfg CheckerConfig) *Checker {
 		slowMs = 3000
 	}
 
+	policy := newSSRFPolicy(cfg.DevAllowlistHosts)
+
 	transport := cfg.Transport
 	if transport == nil {
 		dialer := &net.Dialer{
@@ -75,7 +81,7 @@ func NewChecker(cfg CheckerConfig) *Checker {
 		}
 		transport = &http.Transport{
 			Proxy:                 nil, // Hindari proxy lingkungan agar validasi IP selalu berjalan langsung
-			DialContext:           SafeDialContext(cfg.Resolver, dialer),
+			DialContext:           safeDialContextWithPolicy(cfg.Resolver, dialer, policy),
 			ForceAttemptHTTP2:     true,
 			MaxIdleConns:          16,
 			IdleConnTimeout:       15 * time.Second,
@@ -97,7 +103,7 @@ func NewChecker(cfg CheckerConfig) *Checker {
 				return ErrTooManyRedirects
 			}
 			// Validasi skema & host setiap tujuan redirect sebelum koneksi dibuat.
-			if _, err := ValidateURL(req.URL.String()); err != nil {
+			if _, err := policy.validateURL(req.URL.String()); err != nil {
 				return err
 			}
 			req.Header.Set("User-Agent", userAgent)
@@ -109,6 +115,7 @@ func NewChecker(cfg CheckerConfig) *Checker {
 		client:          client,
 		slowThresholdMs: slowMs,
 		timeout:         timeout,
+		policy:          policy,
 	}
 }
 
@@ -124,7 +131,7 @@ func (c *Checker) Check(ctx context.Context, rawURL string) CheckResult {
 		}
 	}
 
-	parsed, err := ValidateURL(trimmed)
+	parsed, err := c.policy.validateURL(trimmed)
 	if err != nil {
 		msg := sanitizeErrorMessage(err)
 		return CheckResult{
