@@ -2,10 +2,16 @@ import { Link } from 'react-router';
 
 export default function NotFoundPage() {
   return (
-    <div className="mx-auto max-w-md py-16 text-center">
-      <p className="text-5xl font-bold text-slate-300">404</p>
-      <p className="mt-3 text-slate-600">Halaman yang Anda cari tidak ditemukan.</p>
-      <Link to="/" className="mt-6 inline-block text-sm font-medium text-sky-700 hover:underline">
+    <div className="mx-auto max-w-md rounded-xl border border-line bg-surface px-6 py-12 text-center">
+      <p className="font-display text-5xl font-extrabold tabular-nums text-ink-muted">404</p>
+      <h2 className="mt-3 font-display text-lg font-bold text-ink">Halaman tidak ditemukan</h2>
+      <p className="mt-1.5 text-sm text-ink-muted">
+        Alamat yang Anda buka tidak tersedia pada konsol PRIMA Kabupaten Bekasi.
+      </p>
+      <Link
+        to="/"
+        className="mt-6 inline-flex min-h-11 items-center justify-center rounded-lg bg-brand px-4 py-2 text-sm font-semibold text-white transition-colors duration-150 hover:bg-brand-hover active:bg-brand-hover"
+      >
         Kembali ke Dashboard
       </Link>
     </div>

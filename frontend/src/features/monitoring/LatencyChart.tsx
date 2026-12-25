@@ -6,12 +6,12 @@ interface LatencyChartProps {
 }
 
 const DOT_COLORS: Record<HealthCheckStatus, string> = {
-  up: '#10b981',
-  degraded: '#f59e0b',
-  down: '#ef4444',
-  anomaly: '#e11d48',
-  error: '#f97316',
-  skipped: '#94a3b8',
+  up: 'var(--color-status-up)',
+  degraded: 'var(--color-status-warn)',
+  down: 'var(--color-status-down)',
+  anomaly: 'var(--color-status-anomaly)',
+  error: 'var(--color-status-error)',
+  skipped: 'var(--color-ink-muted)',
 };
 
 function formatShortTime(iso: string) {
@@ -28,8 +28,11 @@ export default function LatencyChart({ records }: LatencyChartProps) {
   const lastPoint = points[points.length - 1];
   if (!firstPoint || !lastPoint) {
     return (
-      <div className="flex h-44 items-center justify-center rounded-lg border border-dashed border-slate-200 bg-slate-50/60 text-sm text-slate-500">
-        Belum ada data latensi untuk ditampilkan.
+      <div className="flex h-44 flex-col items-center justify-center gap-1 rounded-lg border border-dashed border-line bg-surface-subtle/60 px-4 text-center text-sm text-ink-muted">
+        <p className="font-medium text-ink">Belum ada data latensi untuk ditampilkan.</p>
+        <p className="text-xs text-ink-muted">
+          Jalankan &ldquo;Cek Sekarang&rdquo; untuk merekam titik waktu respons layanan.
+        </p>
       </div>
     );
   }
@@ -41,7 +44,7 @@ export default function LatencyChart({ records }: LatencyChartProps) {
 
   const width = 640;
   const height = 180;
-  const padLeft = 46;
+  const padLeft = 48;
   const padRight = 16;
   const padTop = 16;
   const padBottom = 26;
@@ -66,17 +69,19 @@ export default function LatencyChart({ records }: LatencyChartProps) {
 
   return (
     <div className="space-y-3">
-      <div className="flex flex-wrap items-center gap-4 text-xs text-slate-600">
+      <div className="flex flex-wrap items-center gap-x-5 gap-y-1.5 text-xs text-ink-muted">
         <span>
-          Minimum: <strong className="font-mono text-slate-900">{minVal} ms</strong>
+          Minimum: <strong className="font-mono font-semibold tabular-nums text-ink">{minVal} ms</strong>
         </span>
         <span>
-          Rata-rata: <strong className="font-mono text-slate-900">{avgVal} ms</strong>
+          Rata-rata: <strong className="font-mono font-semibold tabular-nums text-ink">{avgVal} ms</strong>
         </span>
         <span>
-          Maksimum: <strong className="font-mono text-slate-900">{maxVal} ms</strong>
+          Maksimum: <strong className="font-mono font-semibold tabular-nums text-ink">{maxVal} ms</strong>
         </span>
-        <span className="ml-auto text-slate-400">{points.length} sampel terbaru</span>
+        <span className="ml-auto font-mono text-[11px] tabular-nums text-ink-muted">
+          {points.length} sampel terbaru
+        </span>
       </div>
 
       <div className="w-full overflow-x-auto">
@@ -84,7 +89,7 @@ export default function LatencyChart({ records }: LatencyChartProps) {
           viewBox={`0 0 ${width} ${height}`}
           className="h-48 w-full min-w-[360px]"
           role="img"
-          aria-label="Grafik latensi pengecekan layanan"
+          aria-label={`Grafik tren latensi ${points.length} sampel terakhir, rata-rata ${avgVal} ms`}
         >
           {yTicks.map((tick) => {
             const y = yAt(tick);
@@ -95,39 +100,74 @@ export default function LatencyChart({ records }: LatencyChartProps) {
                   y1={y}
                   x2={width - padRight}
                   y2={y}
-                  stroke="#e2e8f0"
+                  stroke="var(--color-line)"
                   strokeDasharray="3 3"
                 />
-                <text x={padLeft - 6} y={y + 3} textAnchor="end" fontSize="10" fill="#64748b">
+                <text
+                  x={padLeft - 8}
+                  y={y + 3}
+                  textAnchor="end"
+                  fontSize="10"
+                  fontFamily="var(--font-mono)"
+                  fill="var(--color-ink-muted)"
+                >
                   {tick}
                 </text>
               </g>
             );
           })}
 
-          {areaPath && <path d={areaPath} fill="rgba(14, 165, 233, 0.10)" />}
+          {areaPath && <path d={areaPath} fill="var(--color-brand)" fillOpacity="0.10" />}
           {points.length > 1 && (
-            <path d={linePath} fill="none" stroke="#0284c7" strokeWidth="2" strokeLinejoin="round" />
+            <path
+              d={linePath}
+              fill="none"
+              stroke="var(--color-brand)"
+              strokeWidth="2"
+              strokeLinejoin="round"
+            />
           )}
 
           {points.map((p, idx) => {
             const cx = xAt(idx);
             const cy = yAt(p.latency_ms);
-            const fill = DOT_COLORS[p.status] ?? '#0284c7';
+            const fill = DOT_COLORS[p.status] ?? 'var(--color-brand)';
             return (
-              <circle key={p.id} cx={cx} cy={cy} r="4" fill={fill} stroke="#ffffff" strokeWidth="1.5">
+              <circle
+                key={p.id}
+                cx={cx}
+                cy={cy}
+                r="4"
+                fill={fill}
+                stroke="var(--color-surface)"
+                strokeWidth="1.5"
+              >
                 <title>
-                  {`${formatShortTime(p.checked_at)} — ${HEALTH_STATUS_LABELS[p.status]} (${p.latency_ms} ms${p.http_status_code ? `, HTTP ${p.http_status_code}` : ''})`}
+                  {`${formatShortTime(p.checked_at)} | ${HEALTH_STATUS_LABELS[p.status]} (${p.latency_ms} ms${p.http_status_code ? `, HTTP ${p.http_status_code}` : ''})`}
                 </title>
               </circle>
             );
           })}
 
-          <text x={padLeft} y={height - 6} fontSize="10" fill="#64748b" textAnchor="start">
+          <text
+            x={padLeft}
+            y={height - 6}
+            fontSize="10"
+            fontFamily="var(--font-mono)"
+            fill="var(--color-ink-muted)"
+            textAnchor="start"
+          >
             {formatShortTime(firstPoint.checked_at)}
           </text>
           {points.length > 1 && (
-            <text x={width - padRight} y={height - 6} fontSize="10" fill="#64748b" textAnchor="end">
+            <text
+              x={width - padRight}
+              y={height - 6}
+              fontSize="10"
+              fontFamily="var(--font-mono)"
+              fill="var(--color-ink-muted)"
+              textAnchor="end"
+            >
               {formatShortTime(lastPoint.checked_at)}
             </text>
           )}

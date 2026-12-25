@@ -1,5 +1,6 @@
 import {
   Archive,
+  CheckCircle2,
   ChevronLeft,
   ChevronRight,
   Download,
@@ -11,6 +12,7 @@ import {
   Search,
   ShieldAlert,
   Upload,
+  XCircle,
 } from 'lucide-react';
 import { useCallback, useEffect, useState } from 'react';
 import { Link } from 'react-router';
@@ -38,10 +40,10 @@ import {
 import { ApiError } from '../lib/api-client';
 
 const LIFECYCLE_BADGE: Record<ServiceLifecycleStatus, string> = {
-  aktif: 'bg-emerald-50 text-emerald-700 ring-emerald-200',
-  perlu_evaluasi: 'bg-amber-50 text-amber-700 ring-amber-200',
-  kaji_konsolidasi: 'bg-violet-50 text-violet-700 ring-violet-200',
-  diarsipkan: 'bg-slate-100 text-slate-600 ring-slate-200',
+  aktif: 'bg-status-up-bg text-status-up ring-status-up-border',
+  perlu_evaluasi: 'bg-status-warn-bg text-status-warn ring-status-warn-border',
+  kaji_konsolidasi: 'bg-brand-soft text-brand-ink ring-brand-border',
+  diarsipkan: 'bg-surface-subtle text-ink-muted ring-line',
 };
 
 export default function ServicesPage() {
@@ -197,10 +199,15 @@ export default function ServicesPage() {
   return (
     <div className="mx-auto max-w-7xl space-y-5">
       {/* Baris aksi utama */}
-      <div className="flex flex-wrap items-center justify-between gap-3">
+      <div className="flex flex-wrap items-end justify-between gap-3">
         <div>
-          <p className="text-sm text-slate-600">
-            Total <span className="font-semibold text-slate-900">{meta.total}</span> layanan tercatat dalam katalog.
+          <h2 className="font-display text-lg font-bold tracking-tight text-ink">
+            Inventaris Layanan Digital
+          </h2>
+          <p className="mt-0.5 text-sm text-ink-muted">
+            Total{' '}
+            <span className="font-mono font-semibold tabular-nums text-ink">{meta.total}</span>{' '}
+            layanan tercatat dalam katalog.
           </p>
         </div>
 
@@ -209,12 +216,12 @@ export default function ServicesPage() {
             type="button"
             disabled={exportingCsv}
             onClick={() => void handleExportCSV()}
-            className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3.5 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-50"
+            className="inline-flex min-h-11 items-center gap-1.5 rounded-lg border border-line-strong bg-surface px-3.5 py-2 text-sm font-medium text-ink transition-colors duration-150 hover:bg-surface-subtle active:bg-line disabled:opacity-50 sm:min-h-10"
           >
             {exportingCsv ? (
-              <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
+              <Loader2 className="h-4 w-4 animate-spin motion-reduce:animate-none" aria-hidden="true" />
             ) : (
-              <Download className="h-4 w-4" aria-hidden="true" />
+              <Download className="h-4 w-4 text-ink-muted" aria-hidden="true" />
             )}
             Ekspor CSV
           </button>
@@ -222,9 +229,9 @@ export default function ServicesPage() {
             <button
               type="button"
               onClick={() => setCsvOpen(true)}
-              className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3.5 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50"
+              className="inline-flex min-h-11 items-center gap-1.5 rounded-lg border border-line-strong bg-surface px-3.5 py-2 text-sm font-medium text-ink transition-colors duration-150 hover:bg-surface-subtle active:bg-line sm:min-h-10"
             >
-              <Upload className="h-4 w-4" aria-hidden="true" />
+              <Upload className="h-4 w-4 text-ink-muted" aria-hidden="true" />
               Import CSV
             </button>
           )}
@@ -236,7 +243,7 @@ export default function ServicesPage() {
                 setEditing(null);
                 setFormOpen(true);
               }}
-              className="inline-flex items-center gap-1.5 rounded-lg bg-sky-600 px-3.5 py-2 text-sm font-semibold text-white shadow-sm hover:bg-sky-700"
+              className="inline-flex min-h-11 items-center gap-1.5 rounded-lg bg-brand px-4 py-2 text-sm font-semibold text-white transition-colors duration-150 hover:bg-brand-hover active:bg-brand-hover sm:min-h-10"
             >
               <Plus className="h-4 w-4" aria-hidden="true" />
               Tambah Layanan
@@ -248,32 +255,38 @@ export default function ServicesPage() {
       {feedback && (
         <div
           role="status"
-          className="rounded-lg bg-emerald-50 px-4 py-2.5 text-sm font-medium text-emerald-800 ring-1 ring-emerald-200"
+          className="flex items-start gap-2 rounded-lg bg-status-up-bg px-4 py-3 text-sm font-medium text-status-up ring-1 ring-inset ring-status-up-border"
         >
-          {feedback}
+          <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
+          <span>{feedback}</span>
         </div>
       )}
 
       {error && (
-        <div role="alert" className="rounded-lg bg-red-50 px-4 py-2.5 text-sm text-red-700 ring-1 ring-red-200">
-          {error}
+        <div
+          role="alert"
+          className="flex items-start gap-2 rounded-lg bg-status-down-bg px-4 py-3 text-sm font-medium text-status-down ring-1 ring-inset ring-status-down-border"
+        >
+          <XCircle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
+          <span>{error}</span>
         </div>
       )}
 
       {/* Filter & pencarian */}
-      <section className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
+      <section aria-label="Filter katalog layanan" className="rounded-xl border border-line bg-surface p-4">
         <div className="grid gap-3 md:grid-cols-12">
           <div className="relative md:col-span-4">
             <Search
-              className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400"
+              className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-ink-muted"
               aria-hidden="true"
             />
             <input
               type="search"
+              aria-label="Cari layanan"
               placeholder="Cari nama, akronim, URL, atau OPD..."
               value={searchInput}
               onChange={(e) => setSearchInput(e.target.value)}
-              className="w-full rounded-lg border border-slate-300 py-2 pl-9 pr-3 text-sm outline-none focus:border-sky-500 focus:ring-2 focus:ring-sky-200"
+              className="min-h-11 w-full rounded-lg border border-line-strong bg-surface-elevated py-2 pl-9 pr-3 text-sm text-ink transition-colors duration-150 focus:border-brand sm:min-h-10"
             />
           </div>
 
@@ -285,7 +298,7 @@ export default function ServicesPage() {
                 setOpd(e.target.value);
                 setPage(1);
               }}
-              className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm outline-none focus:border-sky-500 focus:ring-2 focus:ring-sky-200"
+              className="min-h-11 w-full rounded-lg border border-line-strong bg-surface-elevated px-3 py-2 text-sm text-ink transition-colors duration-150 focus:border-brand sm:min-h-10"
             >
               <option value="">Semua OPD</option>
               {opds.map((name) => (
@@ -304,7 +317,7 @@ export default function ServicesPage() {
                 setCategory(e.target.value);
                 setPage(1);
               }}
-              className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm outline-none focus:border-sky-500 focus:ring-2 focus:ring-sky-200"
+              className="min-h-11 w-full rounded-lg border border-line-strong bg-surface-elevated px-3 py-2 text-sm text-ink transition-colors duration-150 focus:border-brand sm:min-h-10"
             >
               <option value="">Semua Kategori</option>
               <option value="layanan_publik">Layanan Publik</option>
@@ -320,7 +333,7 @@ export default function ServicesPage() {
                 setHealthStatus(e.target.value);
                 setPage(1);
               }}
-              className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm outline-none focus:border-sky-500 focus:ring-2 focus:ring-sky-200"
+              className="min-h-11 w-full rounded-lg border border-line-strong bg-surface-elevated px-3 py-2 text-sm text-ink transition-colors duration-150 focus:border-brand sm:min-h-10"
             >
               <option value="">Semua Kesehatan</option>
               <option value="up">UP</option>
@@ -332,7 +345,7 @@ export default function ServicesPage() {
             </select>
           </div>
 
-          <div className="md:col-span-2 flex items-center gap-2">
+          <div className="flex items-center gap-2 md:col-span-2">
             <select
               aria-label="Filter Status"
               value={lifecycleStatus}
@@ -340,7 +353,7 @@ export default function ServicesPage() {
                 setLifecycleStatus(e.target.value);
                 setPage(1);
               }}
-              className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm outline-none focus:border-sky-500 focus:ring-2 focus:ring-sky-200"
+              className="min-h-11 w-full rounded-lg border border-line-strong bg-surface-elevated px-3 py-2 text-sm text-ink transition-colors duration-150 focus:border-brand sm:min-h-10"
             >
               <option value="">Semua Status Aktif</option>
               <option value="aktif">Aktif</option>
@@ -352,7 +365,7 @@ export default function ServicesPage() {
         </div>
 
         {!lifecycleStatus && (
-          <label className="mt-3 inline-flex items-center gap-2 text-xs text-slate-600">
+          <label className="mt-3 inline-flex min-h-9 items-center gap-2 text-xs font-medium text-ink-muted">
             <input
               type="checkbox"
               checked={includeArchived}
@@ -360,7 +373,7 @@ export default function ServicesPage() {
                 setIncludeArchived(e.target.checked);
                 setPage(1);
               }}
-              className="h-3.5 w-3.5 rounded border-slate-300 text-sky-600 focus:ring-sky-500"
+              className="h-4 w-4 rounded border-line-strong accent-brand"
             />
             Tampilkan juga layanan yang sudah diarsipkan
           </label>
@@ -368,50 +381,64 @@ export default function ServicesPage() {
       </section>
 
       {/* Tabel katalog */}
-      <section className="overflow-hidden rounded-xl border border-slate-200 bg-white shadow-sm">
+      <section className="overflow-hidden rounded-xl border border-line bg-surface shadow-xs">
         <div className="overflow-x-auto">
-          <table className="min-w-full divide-y divide-slate-200 text-left text-sm">
-            <thead className="bg-slate-50 text-xs font-semibold uppercase tracking-wide text-slate-500">
+          <table className="min-w-full divide-y divide-line text-left text-sm">
+            <thead className="bg-surface-subtle text-xs font-semibold uppercase tracking-wide text-ink-muted">
               <tr>
-                <th className="px-4 py-3">Layanan</th>
-                <th className="px-4 py-3">OPD</th>
-                <th className="px-4 py-3">Kesehatan</th>
-                <th className="px-4 py-3">Kategori</th>
-                <th className="px-4 py-3">Kepemilikan</th>
-                <th className="px-4 py-3">Status</th>
-                <th className="px-4 py-3">PIC</th>
-                <th className="px-4 py-3 text-right">Aksi</th>
+                <th scope="col" className="px-4 py-3">Layanan</th>
+                <th scope="col" className="px-4 py-3">OPD</th>
+                <th scope="col" className="px-4 py-3">Kesehatan</th>
+                <th scope="col" className="px-4 py-3">Kategori</th>
+                <th scope="col" className="px-4 py-3">Kepemilikan</th>
+                <th scope="col" className="px-4 py-3">Status</th>
+                <th scope="col" className="px-4 py-3">PIC</th>
+                <th scope="col" className="px-4 py-3 text-right">Aksi</th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-slate-100">
+            <tbody className="divide-y divide-line">
               {loading ? (
                 <tr>
-                  <td colSpan={8} className="px-4 py-12 text-center text-slate-500">
+                  <td colSpan={8} className="px-4 py-12 text-center text-sm text-ink-muted">
                     <span className="inline-flex items-center gap-2">
-                      <Loader2 className="h-4 w-4 animate-spin text-sky-600" aria-hidden="true" />
-                      Memuat data katalog...
+                      <Loader2
+                        className="h-4 w-4 animate-spin text-brand motion-reduce:animate-none"
+                        aria-hidden="true"
+                      />
+                      Memuat data katalog layanan...
                     </span>
                   </td>
                 </tr>
               ) : items.length === 0 ? (
                 <tr>
-                  <td colSpan={8} className="px-4 py-12 text-center text-slate-500">
-                    Belum ada layanan yang cocok dengan filter saat ini.
+                  <td colSpan={8} className="px-4 py-12 text-center text-sm text-ink-muted">
+                    <div className="mx-auto max-w-md space-y-1">
+                      <p className="font-medium text-ink">
+                        Tidak ada layanan yang cocok dengan filter saat ini.
+                      </p>
+                      <p className="text-xs text-ink-muted">
+                        Ubah kata kunci pencarian atau longgarkan filter OPD dan status untuk melihat
+                        daftar layanan lain.
+                      </p>
+                    </div>
                   </td>
                 </tr>
               ) : (
                 items.map((item) => (
-                  <tr key={item.id} className="hover:bg-slate-50/80">
-                    <td className="max-w-xs px-4 py-3">
-                      <p className="font-medium text-slate-900">
+                  <tr
+                    key={item.id}
+                    className="transition-colors duration-150 hover:bg-surface-subtle/60"
+                  >
+                    <td className="max-w-xs px-4 py-3.5">
+                      <p className="font-semibold text-ink">
                         <Link
                           to={`/services/${item.id}`}
-                          className="hover:text-sky-700 hover:underline"
+                          className="transition-colors duration-150 hover:text-brand-ink hover:underline"
                         >
                           {item.name}
                         </Link>
                         {item.acronym && (
-                          <span className="ml-1.5 rounded bg-slate-100 px-1.5 py-0.5 text-[11px] font-normal text-slate-600">
+                          <span className="ml-1.5 rounded bg-surface-subtle px-1.5 py-0.5 font-mono text-[11px] font-medium text-ink-muted">
                             {item.acronym}
                           </span>
                         )}
@@ -421,60 +448,63 @@ export default function ServicesPage() {
                           href={item.url}
                           target="_blank"
                           rel="noreferrer"
-                          className="mt-0.5 inline-flex max-w-full items-center gap-1 truncate text-xs text-sky-600 hover:underline"
+                          className="mt-0.5 inline-flex max-w-full items-center gap-1 truncate font-mono text-xs text-brand-ink hover:text-brand-hover hover:underline"
                         >
                           <span className="truncate">{item.url}</span>
                           <ExternalLink className="h-3 w-3 shrink-0" aria-hidden="true" />
                         </a>
                       ) : (
-                        <span className="text-xs italic text-slate-400">Tanpa URL</span>
+                        <span className="text-xs italic text-ink-muted">Tanpa URL</span>
                       )}
                     </td>
-                    <td className="px-4 py-3 text-slate-700">{item.opd_name}</td>
-                    <td className="whitespace-nowrap px-4 py-3">
+                    <td className="px-4 py-3.5 text-ink">{item.opd_name}</td>
+                    <td className="whitespace-nowrap px-4 py-3.5">
                       <div className="flex flex-col gap-1">
                         <HealthStatusBadge
                           status={item.last_health_status}
                           latencyMs={item.last_latency_ms}
                         />
                         {item.last_ssl_days_remaining !== null && item.last_ssl_days_remaining < 30 && (
-                          <span className="inline-flex items-center gap-1 text-[11px] font-medium text-orange-700">
-                            <ShieldAlert className="h-3 w-3" aria-hidden="true" />
-                            SSL {item.last_ssl_days_remaining < 0 ? 'kedaluwarsa' : `${item.last_ssl_days_remaining} hari`}
+                          <span className="inline-flex items-center gap-1 font-mono text-[11px] font-semibold tabular-nums text-status-error">
+                            <ShieldAlert className="h-3 w-3 shrink-0" aria-hidden="true" />
+                            SSL{' '}
+                            {item.last_ssl_days_remaining < 0
+                              ? 'kedaluwarsa'
+                              : `${item.last_ssl_days_remaining} hari`}
                           </span>
                         )}
                       </div>
                     </td>
-                    <td className="whitespace-nowrap px-4 py-3 text-slate-600">
+                    <td className="whitespace-nowrap px-4 py-3.5 text-ink-muted">
                       {CATEGORY_LABELS[item.category]}
                     </td>
-                    <td className="whitespace-nowrap px-4 py-3 text-slate-600">
+                    <td className="whitespace-nowrap px-4 py-3.5 text-ink-muted">
                       {OWNERSHIP_LABELS[item.ownership]}
                     </td>
-                    <td className="whitespace-nowrap px-4 py-3">
+                    <td className="whitespace-nowrap px-4 py-3.5">
                       <span
-                        className={`inline-flex rounded-full px-2.5 py-0.5 text-xs font-medium ring-1 ${LIFECYCLE_BADGE[item.lifecycle_status]}`}
+                        className={`inline-flex rounded-md px-2 py-0.5 text-xs font-semibold ring-1 ring-inset ${LIFECYCLE_BADGE[item.lifecycle_status]}`}
                       >
                         {LIFECYCLE_LABELS[item.lifecycle_status]}
                       </span>
                     </td>
-                    <td className="px-4 py-3 text-xs text-slate-600">
+                    <td className="px-4 py-3.5 text-xs text-ink-muted">
                       {item.pic_name ? (
                         <>
-                          <p className="font-medium text-slate-700">{item.pic_name}</p>
-                          {item.pic_contact && <p className="text-slate-400">{item.pic_contact}</p>}
+                          <p className="font-semibold text-ink">{item.pic_name}</p>
+                          {item.pic_contact && <p className="text-ink-muted">{item.pic_contact}</p>}
                         </>
                       ) : (
-                        <span className="italic text-amber-600">Kosong</span>
+                        <span className="font-medium text-status-warn">Kosong</span>
                       )}
                     </td>
-                    <td className="whitespace-nowrap px-4 py-3 text-right">
+                    <td className="whitespace-nowrap px-4 py-3.5 text-right">
                       <div className="inline-flex items-center gap-1">
                         <Link
                           to={`/services/${item.id}`}
                           title="Detail & riwayat monitoring"
-                          aria-label="Detail"
-                          className="rounded-md p-1.5 text-slate-500 hover:bg-sky-50 hover:text-sky-700"
+                          aria-label={`Detail ${item.name}`}
+                          className="inline-flex min-h-11 min-w-11 items-center justify-center rounded-md text-ink-muted transition-colors duration-150 hover:bg-brand-soft hover:text-brand-ink sm:min-h-9 sm:min-w-9"
                         >
                           <Eye className="h-4 w-4" aria-hidden="true" />
                         </Link>
@@ -488,8 +518,8 @@ export default function ServicesPage() {
                                 setFormOpen(true);
                               }}
                               title="Edit layanan"
-                              aria-label="Edit"
-                              className="rounded-md p-1.5 text-slate-500 hover:bg-sky-50 hover:text-sky-700"
+                              aria-label={`Edit ${item.name}`}
+                              className="inline-flex min-h-11 min-w-11 items-center justify-center rounded-md text-ink-muted transition-colors duration-150 hover:bg-brand-soft hover:text-brand-ink sm:min-h-9 sm:min-w-9"
                             >
                               <Pencil className="h-4 w-4" aria-hidden="true" />
                             </button>
@@ -499,11 +529,14 @@ export default function ServicesPage() {
                                 disabled={archivingId === item.id}
                                 onClick={() => void handleArchive(item)}
                                 title="Arsipkan layanan"
-                                aria-label="Arsipkan"
-                                className="rounded-md p-1.5 text-slate-500 hover:bg-red-50 hover:text-red-700 disabled:opacity-50"
+                                aria-label={`Arsipkan ${item.name}`}
+                                className="inline-flex min-h-11 min-w-11 items-center justify-center rounded-md text-ink-muted transition-colors duration-150 hover:bg-status-down-bg hover:text-status-down disabled:opacity-50 sm:min-h-9 sm:min-w-9"
                               >
                                 {archivingId === item.id ? (
-                                  <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
+                                  <Loader2
+                                    className="h-4 w-4 animate-spin motion-reduce:animate-none"
+                                    aria-hidden="true"
+                                  />
                                 ) : (
                                   <Archive className="h-4 w-4" aria-hidden="true" />
                                 )}
@@ -521,17 +554,18 @@ export default function ServicesPage() {
         </div>
 
         {/* Pagination */}
-        <div className="flex flex-wrap items-center justify-between gap-3 border-t border-slate-200 bg-slate-50/70 px-4 py-3 text-xs text-slate-600">
-          <p>
-            Halaman <span className="font-semibold text-slate-800">{meta.page}</span> dari{' '}
-            <span className="font-semibold text-slate-800">{Math.max(meta.total_pages, 1)}</span> ({meta.total} total)
+        <div className="flex flex-wrap items-center justify-between gap-3 border-t border-line bg-surface-subtle/60 px-4 py-3 text-xs text-ink-muted">
+          <p className="tabular-nums">
+            Halaman <span className="font-mono font-semibold text-ink">{meta.page}</span> dari{' '}
+            <span className="font-mono font-semibold text-ink">{Math.max(meta.total_pages, 1)}</span> (
+            <span className="font-mono">{meta.total}</span> total)
           </p>
           <div className="flex items-center gap-2">
             <button
               type="button"
               disabled={page <= 1 || loading}
               onClick={() => setPage((p) => Math.max(1, p - 1))}
-              className="inline-flex items-center gap-1 rounded-md border border-slate-300 bg-white px-2.5 py-1.5 font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-40"
+              className="inline-flex min-h-10 items-center gap-1 rounded-lg border border-line-strong bg-surface px-3 py-1.5 font-medium text-ink transition-colors duration-150 hover:bg-surface-subtle disabled:opacity-40 sm:min-h-9"
             >
               <ChevronLeft className="h-3.5 w-3.5" aria-hidden="true" />
               Sebelumnya
@@ -540,7 +574,7 @@ export default function ServicesPage() {
               type="button"
               disabled={meta.total_pages === 0 || page >= meta.total_pages || loading}
               onClick={() => setPage((p) => p + 1)}
-              className="inline-flex items-center gap-1 rounded-md border border-slate-300 bg-white px-2.5 py-1.5 font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-40"
+              className="inline-flex min-h-10 items-center gap-1 rounded-lg border border-line-strong bg-surface px-3 py-1.5 font-medium text-ink transition-colors duration-150 hover:bg-surface-subtle disabled:opacity-40 sm:min-h-9"
             >
               Berikutnya
               <ChevronRight className="h-3.5 w-3.5" aria-hidden="true" />

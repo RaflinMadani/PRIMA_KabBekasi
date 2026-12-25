@@ -17,6 +17,7 @@ import {
   ShieldCheck,
   SlidersHorizontal,
   UserCheck,
+  XCircle,
 } from 'lucide-react';
 import { useCallback, useEffect, useState } from 'react';
 import { Link, useParams } from 'react-router';
@@ -51,12 +52,12 @@ import { ApiError } from '../lib/api-client';
 import { formatDateTimeWIB } from '../lib/format-date';
 
 const LOG_ICON_STYLE: Record<TicketLogAction, string> = {
-  created: 'bg-sky-100 text-sky-700 ring-sky-200',
-  status_changed: 'bg-emerald-100 text-emerald-700 ring-emerald-200',
-  escalated: 'bg-rose-100 text-rose-700 ring-rose-200',
-  assigned: 'bg-violet-100 text-violet-700 ring-violet-200',
-  priority_changed: 'bg-amber-100 text-amber-700 ring-amber-200',
-  commented: 'bg-slate-100 text-slate-700 ring-slate-200',
+  created: 'bg-brand-soft text-brand-ink ring-brand-border',
+  status_changed: 'bg-status-up-bg text-status-up ring-status-up-border',
+  escalated: 'bg-status-anomaly-bg text-status-anomaly ring-status-anomaly-border',
+  assigned: 'bg-status-error-bg text-status-error ring-status-error-border',
+  priority_changed: 'bg-status-warn-bg text-status-warn ring-status-warn-border',
+  commented: 'bg-surface-subtle text-ink-muted ring-line',
 };
 
 export default function TicketDetailPage() {
@@ -128,8 +129,14 @@ export default function TicketDetailPage() {
 
   if (loading) {
     return (
-      <div className="mx-auto flex max-w-6xl items-center justify-center py-20 text-sm text-slate-500">
-        <Loader2 className="mr-2 h-5 w-5 animate-spin text-sky-600" aria-hidden="true" />
+      <div
+        role="status"
+        className="mx-auto flex max-w-6xl items-center justify-center py-20 text-sm text-ink-muted"
+      >
+        <Loader2
+          className="mr-2 h-5 w-5 animate-spin text-brand motion-reduce:animate-none"
+          aria-hidden="true"
+        />
         Memuat detail tiket...
       </div>
     );
@@ -140,11 +147,14 @@ export default function TicketDetailPage() {
       <div className="mx-auto max-w-3xl space-y-4">
         <Link
           to="/tickets"
-          className="inline-flex items-center gap-1.5 text-sm font-medium text-sky-600 hover:underline"
+          className="inline-flex min-h-10 items-center gap-1.5 text-sm font-semibold text-brand-ink hover:text-brand-hover hover:underline"
         >
           <ArrowLeft className="h-4 w-4" aria-hidden="true" /> Kembali ke Daftar Tiket
         </Link>
-        <div className="rounded-xl border border-red-200 bg-red-50 p-6 text-sm text-red-700">
+        <div
+          role="alert"
+          className="rounded-xl border border-status-down-border bg-status-down-bg p-6 text-sm font-medium text-status-down"
+        >
           {error ?? 'Tiket tidak ditemukan.'}
         </div>
       </div>
@@ -279,24 +289,27 @@ export default function TicketDetailPage() {
         <div className="space-y-1.5">
           <Link
             to="/tickets"
-            className="inline-flex items-center gap-1 text-xs font-medium text-slate-500 hover:text-sky-700"
+            className="inline-flex min-h-9 items-center gap-1 text-xs font-semibold text-ink-muted transition-colors duration-150 hover:text-brand-ink"
           >
             <ArrowLeft className="h-3.5 w-3.5" aria-hidden="true" /> Kembali ke Daftar Tiket
           </Link>
           <div className="flex flex-wrap items-center gap-2">
-            <span className="rounded-md bg-slate-900 px-2.5 py-0.5 font-mono text-xs font-bold text-white">
+            <span className="rounded-md bg-sidebar px-2.5 py-0.5 font-mono text-xs font-bold text-sidebar-ink-active">
               {ticket.ticket_code}
             </span>
             <TicketStatusBadge status={ticket.status} />
             <TicketPriorityBadge priority={ticket.priority} />
             <EscalationBadge target={ticket.escalation_target} />
           </div>
-          <h2 className="text-xl font-bold text-slate-900">{ticket.title}</h2>
-          <p className="text-sm text-slate-600">
-            <Link to={`/services/${ticket.service_id}`} className="font-medium text-sky-700 hover:underline">
+          <h2 className="font-display text-xl font-bold tracking-tight text-ink">{ticket.title}</h2>
+          <p className="text-sm text-ink-muted">
+            <Link
+              to={`/services/${ticket.service_id}`}
+              className="font-semibold text-brand-ink hover:text-brand-hover hover:underline"
+            >
               {ticket.service_name}
             </Link>
-            <span className="mx-1.5 text-slate-300">·</span>
+            <span className="mx-1.5 text-line-strong">·</span>
             <span>{ticket.opd_name}</span>
           </p>
         </div>
@@ -305,8 +318,9 @@ export default function TicketDetailPage() {
         {canEscalateToCSIRT && (
           <button
             type="button"
+            aria-expanded={showEscalateBox}
             onClick={() => setShowEscalateBox((v) => !v)}
-            className="inline-flex items-center gap-1.5 rounded-lg bg-rose-600 px-4 py-2 text-sm font-semibold text-white shadow-sm hover:bg-rose-700"
+            className="inline-flex min-h-11 items-center gap-1.5 rounded-lg bg-status-anomaly px-4 py-2 text-sm font-semibold text-white transition-opacity duration-150 hover:opacity-90 sm:min-h-10"
           >
             <ShieldAlert className="h-4 w-4" aria-hidden="true" />
             Eskalasi ke BEKASIKAB-CSIRT
@@ -317,32 +331,39 @@ export default function TicketDetailPage() {
       {notice && (
         <div
           role="status"
-          className="rounded-lg bg-emerald-50 px-4 py-2.5 text-sm font-medium text-emerald-800 ring-1 ring-emerald-200"
+          className="flex items-start gap-2 rounded-lg bg-status-up-bg px-4 py-3 text-sm font-medium text-status-up ring-1 ring-inset ring-status-up-border"
         >
-          {notice}
+          <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
+          <span>{notice}</span>
         </div>
       )}
 
       {error && (
-        <div role="alert" className="rounded-lg bg-red-50 px-4 py-2.5 text-sm text-red-700 ring-1 ring-red-200">
-          {error}
+        <div
+          role="alert"
+          className="flex items-start gap-2 rounded-lg bg-status-down-bg px-4 py-3 text-sm font-medium text-status-down ring-1 ring-inset ring-status-down-border"
+        >
+          <XCircle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
+          <span>{error}</span>
         </div>
       )}
 
-      {/* Panel Eskalasi BEKASIKAB-CSIRT (muncul saat tombol diklik) */}
+      {/* Panel Eskalasi BEKASIKAB-CSIRT */}
       {showEscalateBox && canEscalateToCSIRT && (
-        <section className="rounded-2xl border border-rose-300 bg-rose-50/90 p-5 shadow-sm">
+        <section className="rounded-xl border border-status-anomaly-border bg-status-anomaly-bg p-5">
           <div className="flex items-start gap-3">
-            <ShieldAlert className="mt-0.5 h-5 w-5 shrink-0 text-rose-600" aria-hidden="true" />
+            <ShieldAlert className="mt-0.5 h-5 w-5 shrink-0 text-status-anomaly" aria-hidden="true" />
             <div className="min-w-0 flex-1">
-              <h3 className="text-sm font-bold text-rose-900">Konfirmasi Eskalasi ke BEKASIKAB-CSIRT</h3>
-              <p className="mt-1 text-xs text-rose-800">
+              <h3 className="font-display text-sm font-bold text-status-anomaly">
+                Konfirmasi Eskalasi ke BEKASIKAB-CSIRT
+              </h3>
+              <p className="mt-1 text-xs text-ink">
                 Tiket akan diteruskan ke Tim BEKASIKAB-CSIRT untuk penanganan insiden keamanan.
               </p>
               <form onSubmit={(e) => void handleEscalateCSIRT(e)} className="mt-3 space-y-3">
                 <div>
-                  <label htmlFor="escalate-note" className="block text-xs font-semibold text-rose-900">
-                    Catatan Alasan Eskalasi <span className="text-rose-600">*</span>
+                  <label htmlFor="escalate-note" className="block text-xs font-semibold text-ink">
+                    Catatan Alasan Eskalasi <span className="text-status-anomaly">*</span>
                   </label>
                   <textarea
                     id="escalate-note"
@@ -350,23 +371,27 @@ export default function TicketDetailPage() {
                     required
                     value={escalateNote}
                     onChange={(e) => setEscalateNote(e.target.value)}
-                    placeholder="Contoh: Terdeteksi kata kunci judi online / defacement pada judul halaman depan, perlu isolasi dan forensik CSIRT..."
-                    className="mt-1 w-full rounded-lg border border-rose-300 bg-white px-3 py-2 text-sm outline-none focus:border-rose-500 focus:ring-2 focus:ring-rose-200"
+                    placeholder="Contoh: Terdeteksi kata kunci judi online / defacement pada halaman depan, perlu isolasi dan forensik CSIRT..."
+                    className="mt-1.5 w-full rounded-lg border border-status-anomaly-border bg-surface-elevated px-3 py-2 text-sm text-ink transition-colors duration-150 focus:border-status-anomaly"
                   />
                 </div>
                 <div className="flex flex-wrap items-center gap-2">
                   <button
                     type="submit"
                     disabled={actionBusy}
-                    className="inline-flex items-center gap-1.5 rounded-lg bg-rose-600 px-4 py-2 text-sm font-semibold text-white hover:bg-rose-700 disabled:opacity-50"
+                    className="inline-flex min-h-11 items-center gap-1.5 rounded-lg bg-status-anomaly px-4 py-2 text-sm font-semibold text-white transition-opacity duration-150 hover:opacity-90 disabled:opacity-50 sm:min-h-10"
                   >
-                    {actionBusy ? <Loader2 className="h-4 w-4 animate-spin" /> : <ShieldAlert className="h-4 w-4" />}
+                    {actionBusy ? (
+                      <Loader2 className="h-4 w-4 animate-spin motion-reduce:animate-none" aria-hidden="true" />
+                    ) : (
+                      <ShieldAlert className="h-4 w-4" aria-hidden="true" />
+                    )}
                     Konfirmasi Eskalasi CSIRT
                   </button>
                   <button
                     type="button"
                     onClick={() => setShowEscalateBox(false)}
-                    className="rounded-lg border border-rose-200 bg-white px-3 py-2 text-sm font-medium text-rose-700 hover:bg-rose-50"
+                    className="min-h-11 rounded-lg border border-line-strong bg-surface px-3.5 py-2 text-sm font-medium text-ink transition-colors duration-150 hover:bg-surface-subtle sm:min-h-10"
                   >
                     Batal
                   </button>
@@ -382,50 +407,50 @@ export default function TicketDetailPage() {
         {/* Kolom Kiri (Deskripsi, Aksi Status, Komentar, Timeline) */}
         <div className="space-y-6 lg:col-span-8">
           {/* Deskripsi & Bukti Penyelesaian */}
-          <section className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm">
-            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-3">
-              <h3 className="text-sm font-semibold text-slate-900">Deskripsi Temuan</h3>
+          <section className="rounded-xl border border-line bg-surface p-5">
+            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-line pb-3">
+              <h3 className="font-display text-sm font-bold text-ink">Deskripsi Temuan</h3>
               <div className="flex flex-wrap items-center gap-2">
                 <TicketCategoryBadge category={ticket.category} />
-                <span className="rounded bg-slate-100 px-2 py-0.5 text-[11px] font-medium text-slate-600">
+                <span className="rounded-md bg-surface-subtle px-2 py-0.5 text-[11px] font-medium text-ink-muted ring-1 ring-inset ring-line">
                   {TICKET_SOURCE_LABELS[ticket.source]}
                 </span>
                 {ticket.hygiene_issue_type && (
-                  <span className="rounded bg-amber-50 px-2 py-0.5 text-[11px] font-medium text-amber-800 ring-1 ring-amber-200">
+                  <span className="rounded-md bg-status-warn-bg px-2 py-0.5 text-[11px] font-semibold text-status-warn ring-1 ring-inset ring-status-warn-border">
                     Isu: {HYGIENE_ISSUE_LABELS[ticket.hygiene_issue_type]}
                   </span>
                 )}
               </div>
             </div>
 
-            <div className="mt-3 whitespace-pre-line text-sm leading-relaxed text-slate-700">
+            <div className="mt-3 whitespace-pre-line text-sm leading-relaxed text-ink">
               {ticket.description.trim() !== '' ? (
                 ticket.description
               ) : (
-                <span className="italic text-slate-400">Tidak ada deskripsi tambahan.</span>
+                <span className="italic text-ink-muted">Tidak ada deskripsi tambahan.</span>
               )}
             </div>
 
             {ticket.resolution_note && (
-              <div className="mt-4 rounded-xl border border-emerald-200 bg-emerald-50/70 p-4">
-                <p className="flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wide text-emerald-800">
-                  <CheckCircle2 className="h-4 w-4" aria-hidden="true" />
+              <div className="mt-4 rounded-xl border border-status-up-border bg-status-up-bg p-4">
+                <p className="flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wide text-status-up">
+                  <CheckCircle2 className="h-4 w-4 shrink-0" aria-hidden="true" />
                   Catatan Penyelesaian / Bukti Perbaikan
                 </p>
-                <p className="mt-1.5 whitespace-pre-line text-sm text-emerald-950">{ticket.resolution_note}</p>
+                <p className="mt-1.5 whitespace-pre-line text-sm text-ink">{ticket.resolution_note}</p>
               </div>
             )}
           </section>
 
           {/* Panel Transisi Status sesuai Role */}
-          <section className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm">
-            <h3 className="flex items-center gap-2 text-sm font-semibold text-slate-900">
-              <Play className="h-4 w-4 text-sky-600" aria-hidden="true" />
+          <section className="rounded-xl border border-line bg-surface p-5">
+            <h3 className="flex items-center gap-2 font-display text-sm font-bold text-ink">
+              <Play className="h-4 w-4 text-brand" aria-hidden="true" />
               Alur Status Tiket
             </h3>
 
-            {/* Stepper status visual */}
-            <div className="mt-4 grid grid-cols-4 gap-2 text-center text-xs">
+            {/* Stepper status visual (responsif 2 kolom di ponsel, 4 kolom di tablet/desktop) */}
+            <div className="mt-4 grid grid-cols-2 gap-2 text-center text-xs sm:grid-cols-4">
               {(['open', 'in_progress', 'resolved', 'closed'] as TicketStatus[]).map((step, idx) => {
                 const order = ['open', 'in_progress', 'resolved', 'closed'];
                 const curIdx = order.indexOf(ticket.status);
@@ -434,12 +459,13 @@ export default function TicketDetailPage() {
                 return (
                   <div
                     key={step}
+                    aria-current={active ? 'step' : undefined}
                     className={`rounded-lg border px-2 py-2 font-semibold ${
                       active
-                        ? 'border-sky-500 bg-sky-50 text-sky-800'
+                        ? 'border-brand bg-brand-soft text-brand-ink'
                         : done
-                          ? 'border-emerald-200 bg-emerald-50/60 text-emerald-700'
-                          : 'border-slate-200 bg-slate-50 text-slate-400'
+                          ? 'border-status-up-border bg-status-up-bg text-status-up'
+                          : 'border-line bg-surface-subtle text-ink-muted'
                     }`}
                   >
                     {idx + 1}. {TICKET_STATUS_LABELS[step]}
@@ -449,29 +475,33 @@ export default function TicketDetailPage() {
             </div>
 
             {isClosed ? (
-              <div className="mt-4 flex items-center gap-2 rounded-lg bg-slate-100 p-3 text-xs text-slate-600">
-                <Lock className="h-4 w-4 shrink-0 text-slate-500" aria-hidden="true" />
-                Tiket ini telah berstatus <strong>Closed</strong> pada {formatDateTimeWIB(ticket.closed_at)} dan bersifat
-                arsip baca-saja.
+              <div className="mt-4 flex items-center gap-2 rounded-lg border border-line bg-surface-subtle p-3 text-xs text-ink-muted">
+                <Lock className="h-4 w-4 shrink-0 text-ink-muted" aria-hidden="true" />
+                <span>
+                  Tiket ini telah berstatus <strong className="text-ink">Closed</strong> pada{' '}
+                  <span className="font-mono tabular-nums">{formatDateTimeWIB(ticket.closed_at)}</span>{' '}
+                  dan bersifat arsip baca-saja.
+                </span>
               </div>
             ) : !canActOnTicket ? (
-              <div className="mt-4 rounded-lg bg-slate-50 p-3 text-xs text-slate-600 ring-1 ring-slate-200">
+              <div className="mt-4 rounded-lg border border-line bg-surface-subtle p-3 text-xs text-ink-muted">
                 {isCSIRT
                   ? 'Tiket ini belum dieskalasi ke BEKASIKAB-CSIRT dan bukan kategori anomali konten. Tim CSIRT hanya memiliki akses baca pada tiket ini.'
                   : 'Anda tidak memiliki hak untuk mengubah status tiket ini.'}
               </div>
             ) : ticket.status === 'resolved' && !canCloseTicket ? (
-              <div className="mt-4 rounded-lg bg-emerald-50 p-3 text-xs text-emerald-800 ring-1 ring-emerald-200">
-                Tiket berstatus <strong>Resolved</strong>. Penutupan akhir (<strong>Closed</strong>) dilakukan oleh
-                Admin Diskominfosantik atau Tim BEKASIKAB-CSIRT setelah verifikasi.
+              <div className="mt-4 rounded-lg border border-status-up-border bg-status-up-bg p-3 text-xs text-status-up">
+                Tiket berstatus <strong>Resolved</strong>. Penutupan akhir (<strong>Closed</strong>)
+                dilakukan oleh Admin Diskominfosantik atau Tim BEKASIKAB-CSIRT setelah verifikasi.
               </div>
             ) : (
-              <div className="mt-4 space-y-3 border-t border-slate-100 pt-4">
+              <div className="mt-4 space-y-3 border-t border-line pt-4">
                 <div>
-                  <label htmlFor="status-action-note" className="block text-xs font-semibold text-slate-700">
+                  <label htmlFor="status-action-note" className="block text-xs font-semibold text-ink">
                     {ticket.status === 'in_progress' ? (
                       <>
-                        Catatan Bukti Perbaikan / Penyelesaian <span className="text-red-500">* (Wajib untuk Resolved)</span>
+                        Catatan Bukti Perbaikan / Penyelesaian{' '}
+                        <span className="text-status-down">* (Wajib untuk Resolved)</span>
                       </>
                     ) : (
                       'Catatan Transisi Status (Opsional)'
@@ -486,10 +516,10 @@ export default function TicketDetailPage() {
                       ticket.status === 'open'
                         ? 'Contoh: Tim teknis mulai menelusuri gangguan layanan...'
                         : ticket.status === 'in_progress'
-                          ? 'Contoh: Sertifikat SSL diperbarui melalui Let’s Encrypt, uji HTTPS normal (HTTP 200)...'
+                          ? 'Contoh: Sertifikat SSL diperbarui, uji HTTPS normal (HTTP 200)...'
                           : 'Contoh: Diverifikasi layanan berjalan normal, tiket ditutup.'
                     }
-                    className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm outline-none focus:border-sky-500 focus:ring-2 focus:ring-sky-200"
+                    className="mt-1.5 w-full rounded-lg border border-line-strong bg-surface-elevated px-3 py-2 text-sm text-ink transition-colors duration-150 focus:border-brand"
                   />
                 </div>
 
@@ -499,9 +529,13 @@ export default function TicketDetailPage() {
                       type="button"
                       disabled={actionBusy}
                       onClick={() => void handleStatusTransition('in_progress')}
-                      className="inline-flex items-center gap-1.5 rounded-lg bg-amber-600 px-4 py-2 text-sm font-semibold text-white shadow-sm hover:bg-amber-700 disabled:opacity-50"
+                      className="inline-flex min-h-11 items-center gap-1.5 rounded-lg bg-status-warn px-4 py-2 text-sm font-semibold text-white transition-opacity duration-150 hover:opacity-90 disabled:opacity-50 sm:min-h-10"
                     >
-                      {actionBusy ? <Loader2 className="h-4 w-4 animate-spin" /> : <Clock className="h-4 w-4" />}
+                      {actionBusy ? (
+                        <Loader2 className="h-4 w-4 animate-spin motion-reduce:animate-none" aria-hidden="true" />
+                      ) : (
+                        <Clock className="h-4 w-4" aria-hidden="true" />
+                      )}
                       Mulai Tindak Lanjut (In Progress)
                     </button>
                   )}
@@ -511,9 +545,13 @@ export default function TicketDetailPage() {
                       type="button"
                       disabled={actionBusy}
                       onClick={() => void handleStatusTransition('resolved')}
-                      className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-600 px-4 py-2 text-sm font-semibold text-white shadow-sm hover:bg-emerald-700 disabled:opacity-50"
+                      className="inline-flex min-h-11 items-center gap-1.5 rounded-lg bg-status-up px-4 py-2 text-sm font-semibold text-white transition-opacity duration-150 hover:opacity-90 disabled:opacity-50 sm:min-h-10"
                     >
-                      {actionBusy ? <Loader2 className="h-4 w-4 animate-spin" /> : <CheckCircle2 className="h-4 w-4" />}
+                      {actionBusy ? (
+                        <Loader2 className="h-4 w-4 animate-spin motion-reduce:animate-none" aria-hidden="true" />
+                      ) : (
+                        <CheckCircle2 className="h-4 w-4" aria-hidden="true" />
+                      )}
                       Tandai Selesai (Resolved)
                     </button>
                   )}
@@ -523,9 +561,13 @@ export default function TicketDetailPage() {
                       type="button"
                       disabled={actionBusy}
                       onClick={() => void handleStatusTransition('closed')}
-                      className="inline-flex items-center gap-1.5 rounded-lg bg-slate-800 px-4 py-2 text-sm font-semibold text-white shadow-sm hover:bg-slate-900 disabled:opacity-50"
+                      className="inline-flex min-h-11 items-center gap-1.5 rounded-lg bg-sidebar px-4 py-2 text-sm font-semibold text-sidebar-ink-active transition-colors duration-150 hover:bg-sidebar-hover disabled:opacity-50 sm:min-h-10"
                     >
-                      {actionBusy ? <Loader2 className="h-4 w-4 animate-spin" /> : <FolderClosed className="h-4 w-4" />}
+                      {actionBusy ? (
+                        <Loader2 className="h-4 w-4 animate-spin motion-reduce:animate-none" aria-hidden="true" />
+                      ) : (
+                        <FolderClosed className="h-4 w-4" aria-hidden="true" />
+                      )}
                       Tutup Tiket (Closed)
                     </button>
                   )}
@@ -536,28 +578,38 @@ export default function TicketDetailPage() {
 
           {/* Form Catatan Tindak Lanjut */}
           {canActOnTicket && !isClosed && (
-            <section className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm">
-              <h3 className="flex items-center gap-2 text-sm font-semibold text-slate-900">
-                <MessageSquarePlus className="h-4 w-4 text-sky-600" aria-hidden="true" />
+            <section className="rounded-xl border border-line bg-surface p-5">
+              <h3 className="flex items-center gap-2 font-display text-sm font-bold text-ink">
+                <MessageSquarePlus className="h-4 w-4 text-brand" aria-hidden="true" />
                 Tambah Catatan Tindak Lanjut / Bukti Perbaikan
               </h3>
               <form onSubmit={(e) => void handleAddComment(e)} className="mt-3 space-y-3">
-                <textarea
-                  rows={3}
-                  required
-                  maxLength={2000}
-                  value={commentNote}
-                  onChange={(e) => setCommentNote(e.target.value)}
-                  placeholder="Tulis perkembangan penanganan, hasil koordinasi OPD, atau tautan bukti perbaikan..."
-                  className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm outline-none focus:border-sky-500 focus:ring-2 focus:ring-sky-200"
-                />
+                <div>
+                  <label htmlFor="ticket-comment-note" className="mb-1.5 block text-xs font-semibold text-ink">
+                    Isi Catatan
+                  </label>
+                  <textarea
+                    id="ticket-comment-note"
+                    rows={3}
+                    required
+                    maxLength={2000}
+                    value={commentNote}
+                    onChange={(e) => setCommentNote(e.target.value)}
+                    placeholder="Tulis perkembangan penanganan, hasil koordinasi OPD, atau tautan bukti perbaikan..."
+                    className="w-full rounded-lg border border-line-strong bg-surface-elevated px-3 py-2 text-sm text-ink transition-colors duration-150 focus:border-brand"
+                  />
+                </div>
                 <div className="flex justify-end">
                   <button
                     type="submit"
                     disabled={commentBusy || !commentNote.trim()}
-                    className="inline-flex items-center gap-1.5 rounded-lg bg-sky-600 px-4 py-2 text-sm font-semibold text-white shadow-sm hover:bg-sky-700 disabled:cursor-not-allowed disabled:opacity-50"
+                    className="inline-flex min-h-11 items-center gap-1.5 rounded-lg bg-brand px-4 py-2 text-sm font-semibold text-white transition-colors duration-150 hover:bg-brand-hover active:bg-brand-hover disabled:opacity-50 sm:min-h-10"
                   >
-                    {commentBusy ? <Loader2 className="h-4 w-4 animate-spin" /> : <Send className="h-4 w-4" />}
+                    {commentBusy ? (
+                      <Loader2 className="h-4 w-4 animate-spin motion-reduce:animate-none" aria-hidden="true" />
+                    ) : (
+                      <Send className="h-4 w-4" aria-hidden="true" />
+                    )}
                     Kirim Catatan
                   </button>
                 </div>
@@ -565,23 +617,24 @@ export default function TicketDetailPage() {
             </section>
           )}
 
-          {/* Riwayat Aktivitas */}
-          <section className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm">
-            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 pb-3">
-              <h3 className="flex items-center gap-2 text-sm font-semibold text-slate-900">
-                <History className="h-4 w-4 text-sky-600" aria-hidden="true" />
-                Riwayat Aktivitas ({ticket.logs.length})
+          {/* Riwayat Aktivitas (append-only audit trail) */}
+          <section className="rounded-xl border border-line bg-surface p-5 shadow-xs">
+            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-line pb-3">
+              <h3 className="flex items-center gap-2 font-display text-sm font-bold text-ink">
+                <History className="h-4 w-4 text-brand" aria-hidden="true" />
+                Riwayat Aktivitas (
+                <span className="font-mono tabular-nums">{ticket.logs.length}</span>)
               </h3>
-              <span className="inline-flex items-center gap-1 rounded-full bg-slate-100 px-2.5 py-0.5 text-[11px] font-semibold text-slate-600">
-                <ShieldCheck className="h-3.5 w-3.5 text-emerald-600" aria-hidden="true" />
+              <span className="inline-flex items-center gap-1 rounded-md bg-surface-subtle px-2 py-0.5 text-[11px] font-semibold text-ink-muted ring-1 ring-inset ring-line">
+                <ShieldCheck className="h-3.5 w-3.5 text-status-up" aria-hidden="true" />
                 Tercatat Permanen
               </span>
             </div>
 
             {ticket.logs.length === 0 ? (
-              <p className="py-6 text-center text-xs text-slate-400">Belum ada riwayat aktivitas.</p>
+              <p className="py-6 text-center text-xs text-ink-muted">Belum ada riwayat aktivitas.</p>
             ) : (
-              <ol className="mt-5 space-y-5 border-l-2 border-slate-200 pl-5">
+              <ol className="mt-5 space-y-5 border-l-2 border-line pl-5">
                 {ticket.logs.map((entry) => (
                   <li key={entry.id} className="relative">
                     <span
@@ -591,33 +644,36 @@ export default function TicketDetailPage() {
                       <span className="h-2 w-2 rounded-full bg-current" />
                     </span>
 
-                    <div className="rounded-xl border border-slate-200/90 bg-slate-50/60 p-3.5">
+                    <div className="rounded-xl border border-line bg-surface-subtle/60 p-3.5">
                       <div className="flex flex-wrap items-center justify-between gap-2">
                         <div className="flex flex-wrap items-center gap-2">
-                          <span className="text-xs font-bold text-slate-900">
+                          <span className="text-xs font-bold text-ink">
                             {TICKET_LOG_ACTION_LABELS[entry.action]}
                           </span>
                           {entry.action === 'status_changed' && entry.from_status && entry.to_status && (
-                            <span className="inline-flex items-center gap-1 rounded-full bg-white px-2 py-0.5 text-[11px] font-semibold text-slate-700 ring-1 ring-slate-200">
+                            <span className="inline-flex items-center gap-1 rounded-md bg-surface px-2 py-0.5 text-[11px] font-semibold text-ink ring-1 ring-inset ring-line">
                               {TICKET_STATUS_LABELS[entry.from_status]}
-                              <ArrowRight className="h-3 w-3 text-slate-400" aria-hidden="true" />
+                              <ArrowRight className="h-3 w-3 text-ink-muted" aria-hidden="true" />
                               {TICKET_STATUS_LABELS[entry.to_status]}
                             </span>
                           )}
                         </div>
-                        <time className="font-mono text-[11px] text-slate-400">
+                        <time className="font-mono text-[11px] tabular-nums text-ink-muted">
                           {formatDateTimeWIB(entry.created_at)}
                         </time>
                       </div>
 
                       {entry.note && (
-                        <p className="mt-2 whitespace-pre-line text-sm leading-relaxed text-slate-700">
+                        <p className="mt-2 whitespace-pre-line text-sm leading-relaxed text-ink">
                           {entry.note}
                         </p>
                       )}
 
-                      <p className="mt-2 text-[11px] text-slate-500">
-                        Oleh <span className="font-semibold text-slate-700">{formatUserIdentity(entry.actor_name, entry.actor_role)}</span>
+                      <p className="mt-2 text-[11px] text-ink-muted">
+                        Oleh{' '}
+                        <span className="font-semibold text-ink">
+                          {formatUserIdentity(entry.actor_name, entry.actor_role)}
+                        </span>
                       </p>
                     </div>
                   </li>
@@ -630,46 +686,46 @@ export default function TicketDetailPage() {
         {/* Kolom Kanan (Info Layanan, Metadata Tiket, Prioritas & Penugasan) */}
         <div className="space-y-5 lg:col-span-4">
           {/* Layanan Terdampak */}
-          <section className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm">
-            <h3 className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-slate-500">
-              <Globe className="h-4 w-4 text-sky-600" aria-hidden="true" />
+          <section className="rounded-xl border border-line bg-surface p-5">
+            <h3 className="flex items-center gap-2 font-display text-xs font-bold uppercase tracking-wider text-ink-muted">
+              <Globe className="h-4 w-4 text-brand" aria-hidden="true" />
               Layanan Terdampak
             </h3>
             <div className="mt-3 space-y-2">
               <Link
                 to={`/services/${ticket.service_id}`}
-                className="block text-sm font-bold text-slate-900 hover:text-sky-700 hover:underline"
+                className="block font-display text-sm font-bold text-ink transition-colors duration-150 hover:text-brand-ink hover:underline"
               >
                 {ticket.service_name}
                 {ticket.service_acronym && (
-                  <span className="ml-1.5 rounded bg-slate-100 px-1.5 py-0.5 text-[11px] font-medium text-slate-600">
+                  <span className="ml-1.5 rounded bg-surface-subtle px-1.5 py-0.5 font-mono text-[11px] font-medium text-ink-muted">
                     {ticket.service_acronym}
                   </span>
                 )}
               </Link>
-              <p className="text-xs text-slate-600">{ticket.opd_name}</p>
+              <p className="text-xs text-ink-muted">{ticket.opd_name}</p>
               {ticket.service_url ? (
                 <a
                   href={ticket.service_url}
                   target="_blank"
                   rel="noreferrer"
-                  className="inline-flex max-w-full items-center gap-1 truncate text-xs text-sky-600 hover:underline"
+                  className="inline-flex max-w-full items-center gap-1 truncate font-mono text-xs text-brand-ink hover:text-brand-hover hover:underline"
                 >
                   <span className="truncate">{ticket.service_url}</span>
                   <ExternalLink className="h-3 w-3 shrink-0" aria-hidden="true" />
                 </a>
               ) : (
-                <p className="text-xs italic text-slate-400">Tanpa URL publik</p>
+                <p className="text-xs italic text-ink-muted">Tanpa URL publik</p>
               )}
-              <div className="border-t border-slate-100 pt-2 text-xs text-slate-600">
-                <span className="text-slate-400">PIC Layanan: </span>
+              <div className="border-t border-line pt-2.5 text-xs text-ink-muted">
+                <span>PIC Layanan: </span>
                 {ticket.service_pic_name ? (
-                  <span className="font-medium text-slate-800">
+                  <span className="font-semibold text-ink">
                     {ticket.service_pic_name}
                     {ticket.service_pic_contact ? ` (${ticket.service_pic_contact})` : ''}
                   </span>
                 ) : (
-                  <span className="italic text-amber-600">Belum terisi</span>
+                  <span className="font-medium text-status-warn">Belum terisi</span>
                 )}
               </div>
             </div>
@@ -677,21 +733,21 @@ export default function TicketDetailPage() {
 
           {/* Pengaturan Prioritas & Penanggung Jawab (Admin / CSIRT) */}
           {canEditMeta && (
-            <section className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm">
-              <h3 className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-slate-500">
-                <SlidersHorizontal className="h-4 w-4 text-sky-600" aria-hidden="true" />
+            <section className="rounded-xl border border-line bg-surface p-5">
+              <h3 className="flex items-center gap-2 font-display text-xs font-bold uppercase tracking-wider text-ink-muted">
+                <SlidersHorizontal className="h-4 w-4 text-brand" aria-hidden="true" />
                 Prioritas &amp; Penugasan
               </h3>
               <form onSubmit={(e) => void handleUpdateMeta(e)} className="mt-3 space-y-3">
                 <div>
-                  <label htmlFor="detail-priority" className="block text-xs font-medium text-slate-600">
+                  <label htmlFor="detail-priority" className="block text-xs font-semibold text-ink">
                     Prioritas
                   </label>
                   <select
                     id="detail-priority"
                     value={editPriority}
                     onChange={(e) => setEditPriority(e.target.value as TicketPriority)}
-                    className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-1.5 text-sm outline-none focus:border-sky-500 focus:ring-2 focus:ring-sky-200"
+                    className="mt-1 min-h-11 w-full rounded-lg border border-line-strong bg-surface-elevated px-3 py-1.5 text-sm text-ink transition-colors duration-150 focus:border-brand sm:min-h-10"
                   >
                     {(['low', 'medium', 'high', 'critical'] as TicketPriority[]).map((p) => (
                       <option key={p} value={p}>
@@ -702,16 +758,16 @@ export default function TicketDetailPage() {
                 </div>
 
                 <div>
-                  <label htmlFor="detail-assignee" className="block text-xs font-medium text-slate-600">
+                  <label htmlFor="detail-assignee" className="block text-xs font-semibold text-ink">
                     Penanggung Jawab
                   </label>
                   <select
                     id="detail-assignee"
                     value={editAssigneeId}
                     onChange={(e) => setEditAssigneeId(e.target.value)}
-                    className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-1.5 text-sm outline-none focus:border-sky-500 focus:ring-2 focus:ring-sky-200"
+                    className="mt-1 min-h-11 w-full rounded-lg border border-line-strong bg-surface-elevated px-3 py-1.5 text-sm text-ink transition-colors duration-150 focus:border-brand sm:min-h-10"
                   >
-                    <option value="">— Belum Ditugaskan —</option>
+                    <option value="">Belum Ditugaskan</option>
                     {assignees.map((u) => (
                       <option key={u.id} value={u.id}>
                         {formatUserIdentity(u.full_name, u.role)}
@@ -727,9 +783,13 @@ export default function TicketDetailPage() {
                     (editPriority === ticket.priority &&
                       editAssigneeId === (ticket.assignee_id ? String(ticket.assignee_id) : ''))
                   }
-                  className="inline-flex w-full items-center justify-center gap-1.5 rounded-lg border border-sky-300 bg-sky-50 px-3 py-1.5 text-xs font-semibold text-sky-800 hover:bg-sky-100 disabled:cursor-not-allowed disabled:opacity-50"
+                  className="inline-flex min-h-11 w-full items-center justify-center gap-1.5 rounded-lg border border-brand-border bg-brand-soft px-3 py-2 text-xs font-semibold text-brand-ink transition-colors duration-150 hover:border-brand disabled:opacity-50 sm:min-h-9"
                 >
-                  {metaBusy ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <UserCheck className="h-3.5 w-3.5" />}
+                  {metaBusy ? (
+                    <Loader2 className="h-3.5 w-3.5 animate-spin motion-reduce:animate-none" aria-hidden="true" />
+                  ) : (
+                    <UserCheck className="h-3.5 w-3.5" aria-hidden="true" />
+                  )}
                   Simpan Perubahan
                 </button>
               </form>
@@ -737,45 +797,55 @@ export default function TicketDetailPage() {
           )}
 
           {/* Ringkasan Metadata & Timestamp */}
-          <section className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm">
-            <h3 className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-slate-500">
-              <Info className="h-4 w-4 text-sky-600" aria-hidden="true" />
+          <section className="rounded-xl border border-line bg-surface p-5">
+            <h3 className="flex items-center gap-2 font-display text-xs font-bold uppercase tracking-wider text-ink-muted">
+              <Info className="h-4 w-4 text-brand" aria-hidden="true" />
               Ringkasan Tiket
             </h3>
-            <dl className="mt-3 divide-y divide-slate-100 text-xs">
-              <div className="flex items-center justify-between py-2">
-                <dt className="text-slate-500">Pelapor</dt>
-                <dd className="font-medium text-slate-800">{ticket.reporter_name}</dd>
+            <dl className="mt-3 divide-y divide-line text-xs">
+              <div className="flex items-center justify-between py-2.5">
+                <dt className="text-ink-muted">Pelapor</dt>
+                <dd className="font-semibold text-ink">{ticket.reporter_name}</dd>
               </div>
-              <div className="flex items-center justify-between py-2">
-                <dt className="text-slate-500">Penanggung Jawab</dt>
-                <dd className="font-medium text-slate-800">
-                  {ticket.assignee_name ?? <span className="italic text-slate-400">Belum ditugaskan</span>}
+              <div className="flex items-center justify-between py-2.5">
+                <dt className="text-ink-muted">Penanggung Jawab</dt>
+                <dd className="font-semibold text-ink">
+                  {ticket.assignee_name ?? (
+                    <span className="font-normal italic text-ink-muted">Belum ditugaskan</span>
+                  )}
                 </dd>
               </div>
-              <div className="flex items-center justify-between py-2">
-                <dt className="text-slate-500">Target Eskalasi</dt>
-                <dd className="font-medium text-slate-800">
+              <div className="flex items-center justify-between py-2.5">
+                <dt className="text-ink-muted">Target Eskalasi</dt>
+                <dd className="font-semibold text-ink">
                   {ESCALATION_TARGET_LABELS[ticket.escalation_target]}
                 </dd>
               </div>
-              <div className="flex items-center justify-between py-2">
-                <dt className="text-slate-500">Dibuat</dt>
-                <dd className="text-right font-mono text-slate-700">{formatDateTimeWIB(ticket.created_at)}</dd>
+              <div className="flex items-center justify-between py-2.5">
+                <dt className="text-ink-muted">Dibuat</dt>
+                <dd className="text-right font-mono tabular-nums text-ink">
+                  {formatDateTimeWIB(ticket.created_at)}
+                </dd>
               </div>
               {ticket.escalated_at && (
-                <div className="flex items-center justify-between py-2">
-                  <dt className="text-rose-600">Eskalasi CSIRT</dt>
-                  <dd className="text-right font-mono text-rose-700">{formatDateTimeWIB(ticket.escalated_at)}</dd>
+                <div className="flex items-center justify-between py-2.5">
+                  <dt className="font-medium text-status-anomaly">Eskalasi CSIRT</dt>
+                  <dd className="text-right font-mono font-semibold tabular-nums text-status-anomaly">
+                    {formatDateTimeWIB(ticket.escalated_at)}
+                  </dd>
                 </div>
               )}
-              <div className="flex items-center justify-between py-2">
-                <dt className="text-slate-500">Diselesaikan</dt>
-                <dd className="text-right font-mono text-slate-700">{formatDateTimeWIB(ticket.resolved_at)}</dd>
+              <div className="flex items-center justify-between py-2.5">
+                <dt className="text-ink-muted">Diselesaikan</dt>
+                <dd className="text-right font-mono tabular-nums text-ink">
+                  {formatDateTimeWIB(ticket.resolved_at)}
+                </dd>
               </div>
-              <div className="flex items-center justify-between py-2">
-                <dt className="text-slate-500">Ditutup</dt>
-                <dd className="text-right font-mono text-slate-700">{formatDateTimeWIB(ticket.closed_at)}</dd>
+              <div className="flex items-center justify-between py-2.5">
+                <dt className="text-ink-muted">Ditutup</dt>
+                <dd className="text-right font-mono tabular-nums text-ink">
+                  {formatDateTimeWIB(ticket.closed_at)}
+                </dd>
               </div>
             </dl>
           </section>

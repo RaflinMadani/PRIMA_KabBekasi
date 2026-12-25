@@ -62,19 +62,19 @@ function extractWIBParts(value: Date | string | null | undefined) {
 }
 
 /** Format waktu standar WIB tanpa detik: "24 Des 2026, 13.59" */
-export function formatDateTimeWIB(value: Date | string | null | undefined, fallback = '—'): string {
+export function formatDateTimeWIB(value: Date | string | null | undefined, fallback = '-'): string {
   const p = extractWIBParts(value);
   if (!p) return fallback;
   return `${p.day} ${p.month} ${p.year}, ${p.hour}.${p.minute}`;
 }
 
 /** Format waktu pengamatan standar: "Pengamatan : 24 Des 2026, 13.59" */
-export function formatObservationTime(value: Date | string | null | undefined, fallback = '—'): string {
+export function formatObservationTime(value: Date | string | null | undefined, fallback = '-'): string {
   return `Pengamatan : ${formatDateTimeWIB(value, fallback)}`;
 }
 
 /** Format tanggal saja WIB: "24 Des 2026" */
-export function formatDateWIB(value: Date | string | null | undefined, fallback = '—'): string {
+export function formatDateWIB(value: Date | string | null | undefined, fallback = '-'): string {
   const p = extractWIBParts(value);
   if (!p) return fallback;
   return `${p.day} ${p.month} ${p.year}`;

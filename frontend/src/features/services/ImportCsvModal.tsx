@@ -1,5 +1,5 @@
 import { AlertTriangle, CheckCircle2, FileSpreadsheet, Loader2, Upload, X } from 'lucide-react';
-import { useState, type ChangeEvent, type FormEvent } from 'react';
+import { useCallback, useEffect, useState, type ChangeEvent, type FormEvent } from 'react';
 import { ApiError } from '../../lib/api-client';
 import { importServicesCSV } from './api';
 import type { CSVImportResult } from './types';
@@ -16,14 +16,25 @@ export default function ImportCsvModal({ open, onClose, onImported }: ImportCsvM
   const [error, setError] = useState<string | null>(null);
   const [result, setResult] = useState<CSVImportResult | null>(null);
 
-  if (!open) return null;
-
-  function handleClose() {
+  const handleClose = useCallback(() => {
     setFile(null);
     setError(null);
     setResult(null);
     onClose();
-  }
+  }, [onClose]);
+
+  useEffect(() => {
+    if (!open) return;
+    function handleKeyDown(e: KeyboardEvent) {
+      if (e.key === 'Escape' && !submitting) {
+        handleClose();
+      }
+    }
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [open, submitting, handleClose]);
+
+  if (!open) return null;
 
   function handleFileChange(e: ChangeEvent<HTMLInputElement>) {
     const selected = e.target.files?.[0] ?? null;
@@ -57,44 +68,52 @@ export default function ImportCsvModal({ open, onClose, onImported }: ImportCsvM
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-sidebar/55 p-4"
       role="dialog"
       aria-modal="true"
       aria-labelledby="csv-modal-title"
+      onClick={() => {
+        if (!submitting) handleClose();
+      }}
     >
-      <div className="w-full max-w-lg rounded-2xl bg-white shadow-2xl">
-        <div className="flex items-center justify-between border-b border-slate-200 px-6 py-4">
-          <div className="flex items-center gap-2">
-            <FileSpreadsheet className="h-5 w-5 text-sky-600" aria-hidden="true" />
-            <h2 id="csv-modal-title" className="text-base font-semibold text-slate-900">
+      <div
+        onClick={(e) => e.stopPropagation()}
+        className="w-full max-w-lg rounded-2xl border border-line bg-surface shadow-lg"
+      >
+        <div className="flex items-center justify-between border-b border-line px-6 py-4">
+          <div className="flex items-center gap-2.5">
+            <FileSpreadsheet className="h-5 w-5 shrink-0 text-brand" aria-hidden="true" />
+            <h2 id="csv-modal-title" className="font-display text-base font-bold text-ink">
               Import CSV Katalog Pemdigi
             </h2>
           </div>
           <button
             type="button"
             onClick={handleClose}
-            className="rounded-md p-1 text-slate-400 hover:bg-slate-100 hover:text-slate-600"
+            disabled={submitting}
+            className="inline-flex min-h-11 min-w-11 items-center justify-center rounded-lg text-ink-muted transition-colors duration-150 hover:bg-surface-subtle hover:text-ink disabled:opacity-50 sm:min-h-9 sm:min-w-9"
             aria-label="Tutup modal"
           >
-            <X className="h-5 w-5" />
+            <X className="h-5 w-5" aria-hidden="true" />
           </button>
         </div>
 
         <form onSubmit={handleSubmit} className="space-y-4 px-6 py-5">
-          <div className="rounded-lg bg-slate-50 p-3 text-xs leading-relaxed text-slate-600 ring-1 ring-slate-200">
-            <p className="font-semibold text-slate-700">Kolom yang didukung:</p>
-            <p className="mt-1 font-mono text-[11px] text-slate-600">
-              name*, opd_name*, acronym, url, description, category, ownership, access_scope, lifecycle_status,
-              pic_name, pic_contact, release_year, catalog_source, monitoring_enabled
+          <div className="rounded-lg border border-line bg-surface-subtle p-3.5 text-xs leading-relaxed text-ink-muted">
+            <p className="font-semibold text-ink">Struktur kolom yang didukung:</p>
+            <p className="mt-1 text-ink">
+              Kolom wajib: Nama layanan dan Perangkat Daerah (OPD). Kolom opsional: akronim, URL,
+              deskripsi fungsi, kategori, kepemilikan, lingkup akses, status siklus hidup, nama dan
+              kontak PIC, tahun rilis, sumber katalog, serta status pemantauan otomatis.
             </p>
-            <p className="mt-1.5 text-slate-500">
-              Nama atau URL duplikat tetap diperbolehkan masuk agar dapat ditinjau di Audit Kebersihan Data.
-              Maksimal ukuran file 5 MB.
+            <p className="mt-1.5 text-ink-muted">
+              Nama atau URL duplikat tetap diperbolehkan masuk agar dapat ditinjau di Audit
+              Kebersihan Data. Maksimal ukuran file 5 MB.
             </p>
           </div>
 
           <div>
-            <label htmlFor="csv-file" className="mb-1.5 block text-xs font-medium text-slate-700">
+            <label htmlFor="csv-file" className="mb-1.5 block text-xs font-semibold text-ink">
               Pilih File CSV
             </label>
             <input
@@ -102,53 +121,63 @@ export default function ImportCsvModal({ open, onClose, onImported }: ImportCsvM
               type="file"
               accept=".csv,text/csv"
               onChange={handleFileChange}
-              className="block w-full cursor-pointer rounded-lg border border-slate-300 bg-white text-sm text-slate-600 file:mr-3 file:border-0 file:bg-sky-50 file:px-4 file:py-2 file:text-xs file:font-semibold file:text-sky-700 hover:file:bg-sky-100"
+              className="block w-full rounded-lg border border-line-strong bg-surface-elevated text-sm text-ink file:mr-3 file:border-0 file:bg-brand-soft file:px-4 file:py-2.5 file:text-xs file:font-semibold file:text-brand-ink hover:file:bg-brand-border/60"
             />
           </div>
 
           {error && (
-            <div role="alert" className="rounded-lg bg-red-50 px-3.5 py-2.5 text-sm text-red-700 ring-1 ring-red-200">
+            <div
+              role="alert"
+              className="rounded-lg bg-status-down-bg px-3.5 py-2.5 text-sm font-medium text-status-down ring-1 ring-inset ring-status-down-border"
+            >
               {error}
             </div>
           )}
 
           {result && (
             <div
-              className={`rounded-lg p-3.5 text-sm ring-1 ${
+              role="status"
+              className={`rounded-xl p-4 text-sm ring-1 ring-inset ${
                 result.failed_count === 0
-                  ? 'bg-emerald-50 text-emerald-800 ring-emerald-200'
-                  : 'bg-amber-50 text-amber-900 ring-amber-200'
+                  ? 'bg-status-up-bg text-status-up ring-status-up-border'
+                  : 'bg-status-warn-bg text-status-warn ring-status-warn-border'
               }`}
             >
               <div className="flex items-center gap-2 font-semibold">
                 {result.failed_count === 0 ? (
-                  <CheckCircle2 className="h-4 w-4 text-emerald-600" aria-hidden="true" />
+                  <CheckCircle2 className="h-4 w-4 shrink-0" aria-hidden="true" />
                 ) : (
-                  <AlertTriangle className="h-4 w-4 text-amber-600" aria-hidden="true" />
+                  <AlertTriangle className="h-4 w-4 shrink-0" aria-hidden="true" />
                 )}
                 Ringkasan Impor CSV
               </div>
-              <dl className="mt-2 grid grid-cols-3 gap-2 text-center text-xs">
-                <div className="rounded bg-white/70 p-2">
-                  <dt className="text-slate-500">Total baris</dt>
-                  <dd className="text-base font-bold text-slate-800">{result.total_rows}</dd>
+              <dl className="mt-3 grid grid-cols-3 gap-px overflow-hidden rounded-lg border border-line bg-line text-center text-xs">
+                <div className="bg-surface p-2.5">
+                  <dt className="text-ink-muted">Total baris</dt>
+                  <dd className="mt-0.5 font-display text-base font-bold tabular-nums text-ink">
+                    {result.total_rows}
+                  </dd>
                 </div>
-                <div className="rounded bg-white/70 p-2">
-                  <dt className="text-emerald-700">Berhasil</dt>
-                  <dd className="text-base font-bold text-emerald-700">{result.imported_count}</dd>
+                <div className="bg-surface p-2.5">
+                  <dt className="text-status-up">Berhasil</dt>
+                  <dd className="mt-0.5 font-display text-base font-bold tabular-nums text-status-up">
+                    {result.imported_count}
+                  </dd>
                 </div>
-                <div className="rounded bg-white/70 p-2">
-                  <dt className="text-red-700">Gagal</dt>
-                  <dd className="text-base font-bold text-red-700">{result.failed_count}</dd>
+                <div className="bg-surface p-2.5">
+                  <dt className="text-status-down">Gagal</dt>
+                  <dd className="mt-0.5 font-display text-base font-bold tabular-nums text-status-down">
+                    {result.failed_count}
+                  </dd>
                 </div>
               </dl>
 
               {result.errors.length > 0 && (
-                <div className="mt-3 max-h-36 overflow-y-auto rounded bg-white/80 p-2 text-xs text-red-700">
+                <div className="mt-3 max-h-36 overflow-y-auto rounded-lg border border-status-down-border bg-surface p-2.5 text-xs text-status-down">
                   <ul className="space-y-1">
                     {result.errors.map((e, i) => (
                       <li key={`${e.row}-${i}`}>
-                        <span className="font-semibold">Baris {e.row}:</span> {e.message}
+                        <span className="font-mono font-semibold">Baris {e.row}:</span> {e.message}
                       </li>
                     ))}
                   </ul>
@@ -157,22 +186,22 @@ export default function ImportCsvModal({ open, onClose, onImported }: ImportCsvM
             </div>
           )}
 
-          <div className="flex items-center justify-end gap-2 border-t border-slate-200 pt-4">
+          <div className="flex items-center justify-end gap-2.5 border-t border-line pt-4">
             <button
               type="button"
               onClick={handleClose}
               disabled={submitting}
-              className="rounded-lg border border-slate-300 px-4 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-50"
+              className="min-h-11 rounded-lg border border-line-strong bg-surface px-4 py-2 text-sm font-medium text-ink transition-colors duration-150 hover:bg-surface-subtle active:bg-line disabled:opacity-50 sm:min-h-10"
             >
               {result ? 'Tutup' : 'Batal'}
             </button>
             <button
               type="submit"
               disabled={submitting || !file}
-              className="inline-flex items-center gap-2 rounded-lg bg-sky-600 px-4 py-2 text-sm font-semibold text-white hover:bg-sky-700 disabled:opacity-50"
+              className="inline-flex min-h-11 items-center gap-2 rounded-lg bg-brand px-4 py-2 text-sm font-semibold text-white transition-colors duration-150 hover:bg-brand-hover active:bg-brand-hover disabled:opacity-50 sm:min-h-10"
             >
               {submitting ? (
-                <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
+                <Loader2 className="h-4 w-4 animate-spin motion-reduce:animate-none" aria-hidden="true" />
               ) : (
                 <Upload className="h-4 w-4" aria-hidden="true" />
               )}

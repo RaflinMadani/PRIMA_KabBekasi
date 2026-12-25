@@ -2,6 +2,7 @@ import {
   Activity,
   AlertOctagon,
   ArrowLeft,
+  CheckCircle2,
   ChevronLeft,
   ChevronRight,
   ExternalLink,
@@ -13,6 +14,7 @@ import {
   ShieldAlert,
   ShieldCheck,
   Ticket,
+  XCircle,
 } from 'lucide-react';
 import { useCallback, useEffect, useState } from 'react';
 import { Link, useParams } from 'react-router';
@@ -91,7 +93,7 @@ export default function ServiceDetailPage() {
         if (res.meta) setMeta(res.meta);
       } catch (err) {
         if (signal?.aborted) return;
-        setError(err instanceof ApiError ? err.message : 'Gagal memuat riwayat health check.');
+        setError(err instanceof ApiError ? err.message : 'Gagal memuat riwayat pengecekan.');
       } finally {
         if (!signal?.aborted) setHistoryLoading(false);
       }
@@ -163,8 +165,14 @@ export default function ServiceDetailPage() {
 
   if (loading) {
     return (
-      <div className="mx-auto flex max-w-6xl items-center justify-center py-20 text-sm text-slate-500">
-        <Loader2 className="mr-2 h-5 w-5 animate-spin text-sky-600" aria-hidden="true" />
+      <div
+        role="status"
+        className="mx-auto flex max-w-6xl items-center justify-center py-20 text-sm text-ink-muted"
+      >
+        <Loader2
+          className="mr-2 h-5 w-5 animate-spin text-brand motion-reduce:animate-none"
+          aria-hidden="true"
+        />
         Memuat detail layanan...
       </div>
     );
@@ -175,11 +183,14 @@ export default function ServiceDetailPage() {
       <div className="mx-auto max-w-3xl space-y-4">
         <Link
           to="/services"
-          className="inline-flex items-center gap-1.5 text-sm font-medium text-sky-600 hover:underline"
+          className="inline-flex min-h-10 items-center gap-1.5 text-sm font-semibold text-brand-ink hover:text-brand-hover hover:underline"
         >
           <ArrowLeft className="h-4 w-4" aria-hidden="true" /> Kembali ke Katalog Layanan
         </Link>
-        <div className="rounded-xl border border-red-200 bg-red-50 p-6 text-sm text-red-700">
+        <div
+          role="alert"
+          className="rounded-xl border border-status-down-border bg-status-down-bg p-6 text-sm font-medium text-status-down"
+        >
           {error ?? 'Layanan tidak ditemukan.'}
         </div>
       </div>
@@ -212,15 +223,19 @@ export default function ServiceDetailPage() {
       suggestCSIRT = true;
       const flags = latest?.anomaly_flags.join(', ') || 'anomali konten terdeteksi';
       title = `[Anomali Konten] Indikasi penyusupan/defacement pada ${service.name}`;
-      descParts.push(`Status Health Check: ANOMALI (${flags})`);
+      descParts.push(`Status Pemantauan: ANOMALI (${flags})`);
       if (latest?.page_title) descParts.push(`Judul halaman terakhir: "${latest.page_title}"`);
       descParts.push('Rekomendasi: Lakukan verifikasi segera dan eskalasi ke BEKASIKAB-CSIRT.');
     } else if (isDownOrError) {
       category = 'downtime';
       priority = 'high';
       title = `[Downtime] Layanan ${service.name} tidak dapat diakses`;
+      const statusLabel =
+        service.last_health_status && service.last_health_status in HEALTH_STATUS_LABELS
+          ? HEALTH_STATUS_LABELS[service.last_health_status as keyof typeof HEALTH_STATUS_LABELS]
+          : (service.last_health_status?.toUpperCase() ?? 'DOWN');
       descParts.push(
-        `Status terakhir: ${service.last_health_status?.toUpperCase()}${
+        `Status terakhir: ${statusLabel}${
           latest?.http_status_code ? ` (HTTP ${latest.http_status_code})` : ''
         }`,
       );
@@ -237,7 +252,7 @@ export default function ServiceDetailPage() {
       if (latest?.ssl_expires_at) descParts.push(`Kedaluwarsa pada: ${formatDateWIB(latest.ssl_expires_at)}`);
     } else if (latest) {
       descParts.push(
-        `Status terakhir: ${HEALTH_STATUS_LABELS[latest.status]} (latensi ${latest.latency_ms ?? '—'} ms)`,
+        `Status terakhir: ${HEALTH_STATUS_LABELS[latest.status]} (latensi ${latest.latency_ms ?? '-'} ms)`,
       );
     }
 
@@ -263,12 +278,12 @@ export default function ServiceDetailPage() {
 
   const sslStatusTone =
     sslDays === null
-      ? 'text-slate-500'
+      ? 'text-ink-muted'
       : sslDays < 0
-        ? 'text-red-700'
+        ? 'text-status-down'
         : sslDays < 30
-          ? 'text-orange-700'
-          : 'text-emerald-700';
+          ? 'text-status-error'
+          : 'text-status-up';
 
   return (
     <div className="mx-auto max-w-7xl space-y-6">
@@ -277,14 +292,14 @@ export default function ServiceDetailPage() {
         <div className="space-y-1.5">
           <Link
             to="/services"
-            className="inline-flex items-center gap-1 text-xs font-medium text-slate-500 hover:text-sky-700"
+            className="inline-flex min-h-9 items-center gap-1 text-xs font-semibold text-ink-muted transition-colors duration-150 hover:text-brand-ink"
           >
             <ArrowLeft className="h-3.5 w-3.5" aria-hidden="true" /> Katalog Layanan
           </Link>
           <div className="flex flex-wrap items-center gap-2.5">
-            <h2 className="text-xl font-bold text-slate-900">{service.name}</h2>
+            <h2 className="font-display text-xl font-bold tracking-tight text-ink">{service.name}</h2>
             {service.acronym && (
-              <span className="rounded-md bg-slate-100 px-2 py-0.5 text-xs font-semibold text-slate-600">
+              <span className="rounded-md bg-surface-subtle px-2 py-0.5 font-mono text-xs font-semibold text-ink-muted ring-1 ring-inset ring-line">
                 {service.acronym}
               </span>
             )}
@@ -293,21 +308,23 @@ export default function ServiceDetailPage() {
               latencyMs={service.last_latency_ms}
             />
           </div>
-          <p className="text-sm text-slate-600">{service.opd_name}</p>
-          <p className="text-xs text-slate-500">{formatObservationTime(service.last_checked_at)}</p>
+          <p className="text-sm text-ink-muted">{service.opd_name}</p>
+          <p className="font-mono text-xs text-ink-muted">
+            {formatObservationTime(service.last_checked_at)}
+          </p>
           {service.url ? (
             <a
               href={service.url}
               target="_blank"
               rel="noreferrer"
-              className="inline-flex items-center gap-1.5 text-xs font-medium text-sky-600 hover:underline"
+              className="inline-flex items-center gap-1.5 font-mono text-xs font-medium text-brand-ink hover:text-brand-hover hover:underline"
             >
-              <Globe className="h-3.5 w-3.5" aria-hidden="true" />
-              {service.url}
-              <ExternalLink className="h-3 w-3" aria-hidden="true" />
+              <Globe className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+              <span className="break-all">{service.url}</span>
+              <ExternalLink className="h-3 w-3 shrink-0" aria-hidden="true" />
             </a>
           ) : (
-            <span className="text-xs italic text-slate-400">Layanan tidak memiliki URL publik</span>
+            <span className="text-xs italic text-ink-muted">Layanan tidak memiliki URL publik</span>
           )}
         </div>
 
@@ -316,12 +333,12 @@ export default function ServiceDetailPage() {
             <button
               type="button"
               onClick={openCreateTicketFromHealth}
-              className={`inline-flex items-center gap-1.5 rounded-lg px-3.5 py-2 text-sm font-semibold shadow-sm ${
+              className={`inline-flex min-h-11 items-center gap-1.5 rounded-lg px-3.5 py-2 text-sm font-semibold transition-colors duration-150 sm:min-h-10 ${
                 hasAnomaly
-                  ? 'bg-rose-600 text-white hover:bg-rose-700'
+                  ? 'bg-status-anomaly text-white hover:opacity-90'
                   : hasHealthFinding
-                    ? 'bg-amber-600 text-white hover:bg-amber-700'
-                    : 'border border-slate-300 bg-white text-slate-700 hover:bg-slate-50'
+                    ? 'bg-status-warn text-white hover:opacity-90'
+                    : 'border border-line-strong bg-surface text-ink hover:bg-surface-subtle active:bg-line'
               }`}
             >
               <Ticket className="h-4 w-4" aria-hidden="true" />
@@ -333,10 +350,10 @@ export default function ServiceDetailPage() {
               type="button"
               onClick={() => void handleCheckNow()}
               disabled={checking}
-              className="inline-flex items-center gap-1.5 rounded-lg bg-sky-600 px-4 py-2 text-sm font-semibold text-white shadow-sm hover:bg-sky-700 disabled:cursor-not-allowed disabled:opacity-60"
+              className="inline-flex min-h-11 items-center gap-1.5 rounded-lg bg-brand px-4 py-2 text-sm font-semibold text-white transition-colors duration-150 hover:bg-brand-hover active:bg-brand-hover disabled:opacity-60 sm:min-h-10"
             >
               {checking ? (
-                <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
+                <Loader2 className="h-4 w-4 animate-spin motion-reduce:animate-none" aria-hidden="true" />
               ) : (
                 <Play className="h-4 w-4" aria-hidden="true" />
               )}
@@ -349,13 +366,16 @@ export default function ServiceDetailPage() {
       {notice && (
         <div
           role="status"
-          className="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-emerald-50 px-4 py-2.5 text-sm font-medium text-emerald-800 ring-1 ring-emerald-200"
+          className="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-status-up-bg px-4 py-3 text-sm font-medium text-status-up ring-1 ring-inset ring-status-up-border"
         >
-          <span>{notice}</span>
+          <span className="inline-flex items-center gap-2">
+            <CheckCircle2 className="h-4 w-4 shrink-0" aria-hidden="true" />
+            {notice}
+          </span>
           {createdTicketNotice && (
             <Link
               to={`/tickets/${createdTicketNotice.id}`}
-              className="rounded-md bg-emerald-700 px-2.5 py-1 text-xs font-semibold text-white hover:bg-emerald-800"
+              className="inline-flex min-h-9 items-center rounded-md bg-status-up px-3 py-1 text-xs font-semibold text-white hover:opacity-90"
             >
               Buka {createdTicketNotice.code}
             </Link>
@@ -364,8 +384,12 @@ export default function ServiceDetailPage() {
       )}
 
       {error && (
-        <div role="alert" className="rounded-lg bg-red-50 px-4 py-2.5 text-sm text-red-700 ring-1 ring-red-200">
-          {error}
+        <div
+          role="alert"
+          className="flex items-start gap-2 rounded-lg bg-status-down-bg px-4 py-3 text-sm font-medium text-status-down ring-1 ring-inset ring-status-down-border"
+        >
+          <XCircle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
+          <span>{error}</span>
         </div>
       )}
 
@@ -373,20 +397,23 @@ export default function ServiceDetailPage() {
       {latest && latest.anomaly_flags.length > 0 && (
         <section
           role="alert"
-          className="rounded-xl border border-rose-300 bg-rose-50 p-4 text-sm text-rose-900 shadow-sm"
+          className="rounded-xl border border-status-anomaly-border bg-status-anomaly-bg p-4 text-sm text-ink"
         >
           <div className="flex items-start gap-3">
-            <AlertOctagon className="mt-0.5 h-5 w-5 shrink-0 text-rose-600" aria-hidden="true" />
+            <AlertOctagon className="mt-0.5 h-5 w-5 shrink-0 text-status-anomaly" aria-hidden="true" />
             <div>
-              <h3 className="font-semibold">Terdeteksi Indikasi Anomali Konten</h3>
-              <p className="mt-1 text-xs text-rose-800">
-                Pengecekan terakhir menemukan kata kunci mencurigakan (defacement / judi online) pada halaman depan:
+              <h3 className="font-display font-bold text-status-anomaly">
+                Terdeteksi Indikasi Anomali Konten
+              </h3>
+              <p className="mt-1 text-xs text-ink">
+                Pengecekan terakhir menemukan kata kunci mencurigakan (defacement / judi online) pada
+                halaman depan:
               </p>
               <div className="mt-2 flex flex-wrap gap-1.5">
                 {latest.anomaly_flags.map((flag) => (
                   <span
                     key={flag}
-                    className="rounded bg-rose-100 px-2 py-0.5 font-mono text-xs font-semibold text-rose-800 ring-1 ring-rose-300"
+                    className="rounded-md bg-surface px-2 py-0.5 font-mono text-xs font-semibold text-status-anomaly ring-1 ring-inset ring-status-anomaly-border"
                   >
                     {flag}
                   </span>
@@ -397,7 +424,7 @@ export default function ServiceDetailPage() {
                   <button
                     type="button"
                     onClick={openCreateTicketFromHealth}
-                    className="inline-flex items-center gap-1.5 rounded-lg bg-rose-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-rose-700"
+                    className="inline-flex min-h-10 items-center gap-1.5 rounded-lg bg-status-anomaly px-3.5 py-1.5 text-xs font-semibold text-white transition-opacity duration-150 hover:opacity-90"
                   >
                     <ShieldAlert className="h-3.5 w-3.5" aria-hidden="true" />
                     Buat Tiket &amp; Eskalasi CSIRT
@@ -412,50 +439,53 @@ export default function ServiceDetailPage() {
       {/* Grid Status Terkini, SSL, & Metadata */}
       <div className="grid gap-5 lg:grid-cols-3">
         {/* Status Terakhir */}
-        <section className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm">
-          <h3 className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-slate-500">
-            <Activity className="h-4 w-4 text-sky-600" aria-hidden="true" /> Status Kesehatan Terakhir
+        <section className="rounded-xl border border-line bg-surface p-5">
+          <h3 className="flex items-center gap-2 font-display text-xs font-bold uppercase tracking-wider text-ink-muted">
+            <Activity className="h-4 w-4 text-brand" aria-hidden="true" /> Status Kesehatan Terakhir
           </h3>
-          <dl className="mt-4 divide-y divide-slate-100 text-sm">
-            <div className="flex items-center justify-between py-2">
-              <dt className="text-slate-500">Status</dt>
+          <dl className="mt-4 divide-y divide-line text-sm">
+            <div className="flex items-center justify-between py-2.5">
+              <dt className="text-ink-muted">Status</dt>
               <dd>
                 <HealthStatusBadge status={service.last_health_status} showLatency={false} />
               </dd>
             </div>
-            <div className="flex items-center justify-between py-2">
-              <dt className="text-slate-500">HTTP Status</dt>
-              <dd className="font-mono font-medium text-slate-900">
-                {latest?.http_status_code ?? service.last_http_status ?? '—'}
+            <div className="flex items-center justify-between py-2.5">
+              <dt className="text-ink-muted">HTTP Status</dt>
+              <dd className="font-mono font-semibold tabular-nums text-ink">
+                {latest?.http_status_code ?? service.last_http_status ?? '-'}
               </dd>
             </div>
-            <div className="flex items-center justify-between py-2">
-              <dt className="text-slate-500">Latensi</dt>
-              <dd className="font-mono font-medium text-slate-900">
-                {service.last_latency_ms !== null ? `${service.last_latency_ms} ms` : '—'}
+            <div className="flex items-center justify-between py-2.5">
+              <dt className="text-ink-muted">Latensi</dt>
+              <dd className="font-mono font-semibold tabular-nums text-ink">
+                {service.last_latency_ms !== null ? `${service.last_latency_ms} ms` : '-'}
               </dd>
             </div>
-            <div className="flex items-center justify-between gap-3 py-2">
-              <dt className="shrink-0 text-slate-500">Judul Halaman</dt>
-              <dd className="truncate text-right font-medium text-slate-800" title={latest?.page_title ?? ''}>
-                {latest?.page_title ?? '—'}
+            <div className="flex items-center justify-between gap-3 py-2.5">
+              <dt className="shrink-0 text-ink-muted">Judul Halaman</dt>
+              <dd className="truncate text-right font-medium text-ink" title={latest?.page_title ?? ''}>
+                {latest?.page_title ?? '-'}
               </dd>
             </div>
-            <div className="flex items-center justify-between gap-3 py-2">
-              <dt className="shrink-0 text-slate-500">URL Akhir</dt>
-              <dd className="truncate text-right font-mono text-xs text-slate-700" title={latest?.final_url ?? ''}>
-                {latest?.final_url ?? '—'}
+            <div className="flex items-center justify-between gap-3 py-2.5">
+              <dt className="shrink-0 text-ink-muted">URL Akhir</dt>
+              <dd
+                className="truncate text-right font-mono text-xs text-ink-muted"
+                title={latest?.final_url ?? ''}
+              >
+                {latest?.final_url ?? '-'}
               </dd>
             </div>
-            <div className="flex items-center justify-between py-2">
-              <dt className="text-slate-500">Waktu Pengamatan</dt>
-              <dd className="text-right text-xs font-medium text-slate-700">
+            <div className="flex items-center justify-between py-2.5">
+              <dt className="text-ink-muted">Waktu Pengamatan</dt>
+              <dd className="text-right font-mono text-xs font-medium tabular-nums text-ink">
                 {formatDateTimeWIB(service.last_checked_at)}
               </dd>
             </div>
           </dl>
           {latest?.error_message && (
-            <div className="mt-3 rounded-lg bg-red-50 p-3 text-xs text-red-700 ring-1 ring-red-200">
+            <div className="mt-3 rounded-lg bg-status-down-bg p-3 text-xs text-status-down ring-1 ring-inset ring-status-down-border">
               <span className="font-semibold">Error: </span>
               {latest.error_message}
             </div>
@@ -463,18 +493,18 @@ export default function ServiceDetailPage() {
         </section>
 
         {/* Detail Sertifikat TLS/SSL */}
-        <section className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm">
-          <h3 className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-slate-500">
-            <Lock className="h-4 w-4 text-sky-600" aria-hidden="true" /> Sertifikat TLS / SSL
+        <section className="rounded-xl border border-line bg-surface p-5">
+          <h3 className="flex items-center gap-2 font-display text-xs font-bold uppercase tracking-wider text-ink-muted">
+            <Lock className="h-4 w-4 text-brand" aria-hidden="true" /> Sertifikat TLS / SSL
           </h3>
 
           {latest?.ssl_expires_at || sslDays !== null ? (
             <div className="mt-4 space-y-3">
-              <div className="flex items-center gap-2 rounded-lg bg-slate-50 p-3 ring-1 ring-slate-200">
+              <div className="flex items-center gap-2.5 rounded-lg border border-line bg-surface-subtle p-3">
                 {sslDays !== null && sslDays < 30 ? (
                   <ShieldAlert className={`h-5 w-5 shrink-0 ${sslStatusTone}`} aria-hidden="true" />
                 ) : (
-                  <ShieldCheck className="h-5 w-5 shrink-0 text-emerald-600" aria-hidden="true" />
+                  <ShieldCheck className="h-5 w-5 shrink-0 text-status-up" aria-hidden="true" />
                 )}
                 <div className="min-w-0">
                   <p className={`text-sm font-semibold ${sslStatusTone}`}>
@@ -483,34 +513,36 @@ export default function ServiceDetailPage() {
                       : sslDays < 0
                         ? `Kedaluwarsa (${Math.abs(sslDays)} hari lalu)`
                         : sslDays < 30
-                          ? `Kritis — sisa ${sslDays} hari`
-                          : `Aktif — sisa ${sslDays} hari`}
+                          ? `Kritis: sisa ${sslDays} hari`
+                          : `Aktif: sisa ${sslDays} hari`}
                   </p>
-                  <p className="truncate text-xs text-slate-500">
-                    Issuer: {latest?.ssl_issuer ?? 'Tidak tercatat'}
+                  <p className="truncate text-xs text-ink-muted">
+                    Penerbit: {latest?.ssl_issuer ?? 'Tidak tercatat'}
                   </p>
                 </div>
               </div>
 
-              <dl className="divide-y divide-slate-100 text-sm">
-                <div className="flex items-start justify-between gap-3 py-2">
-                  <dt className="text-slate-500">Penerbit (Issuer)</dt>
-                  <dd className="text-right font-medium text-slate-800">{latest?.ssl_issuer ?? '—'}</dd>
+              <dl className="divide-y divide-line text-sm">
+                <div className="flex items-start justify-between gap-3 py-2.5">
+                  <dt className="text-ink-muted">Penerbit (Issuer)</dt>
+                  <dd className="text-right font-medium text-ink">{latest?.ssl_issuer ?? '-'}</dd>
                 </div>
-                <div className="flex items-center justify-between py-2">
-                  <dt className="text-slate-500">Berlaku Hingga</dt>
-                  <dd className="font-medium text-slate-800">{formatDateWIB(latest?.ssl_expires_at)}</dd>
+                <div className="flex items-center justify-between py-2.5">
+                  <dt className="text-ink-muted">Berlaku Hingga</dt>
+                  <dd className="font-mono text-xs font-medium text-ink">
+                    {formatDateWIB(latest?.ssl_expires_at)}
+                  </dd>
                 </div>
-                <div className="flex items-center justify-between py-2">
-                  <dt className="text-slate-500">Sisa Masa Aktif</dt>
-                  <dd className={`font-mono font-semibold ${sslStatusTone}`}>
-                    {sslDays !== null ? `${sslDays} hari` : '—'}
+                <div className="flex items-center justify-between py-2.5">
+                  <dt className="text-ink-muted">Sisa Masa Aktif</dt>
+                  <dd className={`font-mono font-semibold tabular-nums ${sslStatusTone}`}>
+                    {sslDays !== null ? `${sslDays} hari` : '-'}
                   </dd>
                 </div>
               </dl>
             </div>
           ) : (
-            <div className="mt-4 rounded-lg border border-dashed border-slate-200 bg-slate-50/70 p-4 text-xs leading-relaxed text-slate-500">
+            <div className="mt-4 rounded-lg border border-dashed border-line bg-surface-subtle/60 p-4 text-xs leading-relaxed text-ink-muted">
               {service.url?.toLowerCase().startsWith('http://')
                 ? 'Layanan memakai protokol HTTP (tanpa enkripsi TLS/SSL).'
                 : 'Belum ada data sertifikat TLS/SSL. Jalankan "Cek Sekarang" untuk memeriksa sertifikat HTTPS.'}
@@ -519,56 +551,62 @@ export default function ServiceDetailPage() {
         </section>
 
         {/* Metadata Layanan */}
-        <section className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm">
-          <h3 className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-slate-500">
-            <Info className="h-4 w-4 text-sky-600" aria-hidden="true" /> Metadata Layanan
+        <section className="rounded-xl border border-line bg-surface p-5">
+          <h3 className="flex items-center gap-2 font-display text-xs font-bold uppercase tracking-wider text-ink-muted">
+            <Info className="h-4 w-4 text-brand" aria-hidden="true" /> Metadata Layanan
           </h3>
-          <dl className="mt-4 divide-y divide-slate-100 text-sm">
-            <div className="flex items-center justify-between py-2">
-              <dt className="text-slate-500">Kategori</dt>
-              <dd className="font-medium text-slate-800">{CATEGORY_LABELS[service.category]}</dd>
+          <dl className="mt-4 divide-y divide-line text-sm">
+            <div className="flex items-center justify-between py-2.5">
+              <dt className="text-ink-muted">Kategori</dt>
+              <dd className="font-medium text-ink">{CATEGORY_LABELS[service.category]}</dd>
             </div>
-            <div className="flex items-center justify-between py-2">
-              <dt className="text-slate-500">Kepemilikan</dt>
-              <dd className="font-medium text-slate-800">{OWNERSHIP_LABELS[service.ownership]}</dd>
+            <div className="flex items-center justify-between py-2.5">
+              <dt className="text-ink-muted">Kepemilikan</dt>
+              <dd className="font-medium text-ink">{OWNERSHIP_LABELS[service.ownership]}</dd>
             </div>
-            <div className="flex items-center justify-between py-2">
-              <dt className="text-slate-500">Lingkup Akses</dt>
-              <dd className="font-medium text-slate-800">{ACCESS_SCOPE_LABELS[service.access_scope]}</dd>
+            <div className="flex items-center justify-between py-2.5">
+              <dt className="text-ink-muted">Lingkup Akses</dt>
+              <dd className="font-medium text-ink">{ACCESS_SCOPE_LABELS[service.access_scope]}</dd>
             </div>
-            <div className="flex items-center justify-between py-2">
-              <dt className="text-slate-500">Siklus Hidup</dt>
-              <dd className="font-medium text-slate-800">{LIFECYCLE_LABELS[service.lifecycle_status]}</dd>
+            <div className="flex items-center justify-between py-2.5">
+              <dt className="text-ink-muted">Siklus Hidup</dt>
+              <dd className="font-medium text-ink">{LIFECYCLE_LABELS[service.lifecycle_status]}</dd>
             </div>
-            <div className="flex items-center justify-between py-2">
-              <dt className="text-slate-500">Sumber &amp; Tahun</dt>
-              <dd className="font-medium text-slate-800">
+            <div className="flex items-center justify-between py-2.5">
+              <dt className="text-ink-muted">Sumber &amp; Tahun</dt>
+              <dd className="font-medium text-ink">
                 {SOURCE_LABELS[service.catalog_source]}
-                {service.release_year ? ` (${service.release_year})` : ''}
+                {service.release_year ? (
+                  <span className="font-mono"> ({service.release_year})</span>
+                ) : (
+                  ''
+                )}
               </dd>
             </div>
-            <div className="flex items-center justify-between py-2">
-              <dt className="text-slate-500">Monitoring Otomatis</dt>
-              <dd className="font-medium text-slate-800">
+            <div className="flex items-center justify-between py-2.5">
+              <dt className="text-ink-muted">Monitoring Otomatis</dt>
+              <dd className="font-medium text-ink">
                 {service.monitoring_enabled ? 'Aktif' : 'Nonaktif'}
               </dd>
             </div>
-            <div className="flex items-start justify-between gap-3 py-2">
-              <dt className="text-slate-500">PIC</dt>
-              <dd className="text-right font-medium text-slate-800">
+            <div className="flex items-start justify-between gap-3 py-2.5">
+              <dt className="text-ink-muted">PIC</dt>
+              <dd className="text-right font-medium text-ink">
                 {service.pic_name ? (
                   <>
                     <p>{service.pic_name}</p>
-                    {service.pic_contact && <p className="text-xs font-normal text-slate-500">{service.pic_contact}</p>}
+                    {service.pic_contact && (
+                      <p className="text-xs font-normal text-ink-muted">{service.pic_contact}</p>
+                    )}
                   </>
                 ) : (
-                  <span className="italic text-amber-600">Kosong</span>
+                  <span className="font-medium text-status-warn">Kosong</span>
                 )}
               </dd>
             </div>
           </dl>
           {service.description && (
-            <p className="mt-3 border-t border-slate-100 pt-3 text-xs leading-relaxed text-slate-600">
+            <p className="mt-3 border-t border-line pt-3 text-xs leading-relaxed text-ink-muted">
               {service.description}
             </p>
           )}
@@ -577,27 +615,36 @@ export default function ServiceDetailPage() {
 
       {/* Tiket Terkait Layanan */}
       {relatedTickets.length > 0 && (
-        <section className="overflow-hidden rounded-xl border border-slate-200 bg-white shadow-sm">
-          <div className="flex items-center justify-between border-b border-slate-200 px-5 py-3.5">
-            <h3 className="flex items-center gap-2 text-sm font-semibold text-slate-900">
-              <Ticket className="h-4 w-4 text-sky-600" aria-hidden="true" />
+        <section className="overflow-hidden rounded-xl border border-line bg-surface">
+          <div className="flex items-center justify-between border-b border-line px-5 py-3.5">
+            <h3 className="flex items-center gap-2 font-display text-sm font-bold text-ink">
+              <Ticket className="h-4 w-4 text-brand" aria-hidden="true" />
               Tiket Terkait Layanan Ini ({relatedTickets.length})
             </h3>
-            <Link to="/tickets" className="text-xs font-semibold text-sky-600 hover:underline">
+            <Link
+              to="/tickets"
+              className="text-xs font-semibold text-brand-ink hover:text-brand-hover hover:underline"
+            >
               Lihat semua tiket
             </Link>
           </div>
-          <div className="divide-y divide-slate-100">
+          <div className="divide-y divide-line">
             {relatedTickets.map((t) => (
-              <div key={t.id} className="flex flex-wrap items-center justify-between gap-2 px-5 py-3 text-sm">
+              <div
+                key={t.id}
+                className="flex flex-wrap items-center justify-between gap-2 px-5 py-3 text-sm"
+              >
                 <div className="min-w-0">
                   <Link
                     to={`/tickets/${t.id}`}
-                    className="font-mono text-xs font-bold text-sky-700 hover:underline"
+                    className="font-mono text-xs font-bold text-brand-ink hover:underline"
                   >
                     {t.ticket_code}
                   </Link>
-                  <Link to={`/tickets/${t.id}`} className="ml-2 font-medium text-slate-900 hover:underline">
+                  <Link
+                    to={`/tickets/${t.id}`}
+                    className="ml-2 font-medium text-ink hover:text-brand-ink hover:underline"
+                  >
                     {t.title}
                   </Link>
                 </div>
@@ -613,91 +660,105 @@ export default function ServiceDetailPage() {
       )}
 
       {/* Grafik Latensi Ringan */}
-      <section className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm">
-        <h3 className="mb-3 text-sm font-semibold text-slate-900">Tren Latensi Pengecekan</h3>
+      <section className="rounded-xl border border-line bg-surface p-5">
+        <h3 className="mb-3 font-display text-sm font-bold text-ink">
+          Tren Latensi Pengecekan Terakhir
+        </h3>
         <LatencyChart records={history} />
       </section>
 
       {/* Tabel Riwayat Pengecekan */}
-      <section className="overflow-hidden rounded-xl border border-slate-200 bg-white shadow-sm">
-        <div className="flex items-center justify-between border-b border-slate-200 px-5 py-4">
-          <h3 className="font-semibold text-slate-900">Riwayat Pengecekan ({meta.total})</h3>
-          {historyLoading && <Loader2 className="h-4 w-4 animate-spin text-sky-600" aria-hidden="true" />}
+      <section className="overflow-hidden rounded-xl border border-line bg-surface shadow-xs">
+        <div className="flex items-center justify-between border-b border-line px-5 py-4">
+          <h3 className="font-display text-base font-bold text-ink">
+            Riwayat Pengecekan (
+            <span className="font-mono tabular-nums">{meta.total}</span>)
+          </h3>
+          {historyLoading && (
+            <Loader2
+              className="h-4 w-4 animate-spin text-brand motion-reduce:animate-none"
+              aria-hidden="true"
+            />
+          )}
         </div>
 
         <div className="overflow-x-auto">
-          <table className="min-w-full divide-y divide-slate-200 text-left text-sm">
-            <thead className="bg-slate-50 text-xs font-semibold uppercase tracking-wide text-slate-500">
+          <table className="min-w-full divide-y divide-line text-left text-sm">
+            <thead className="bg-surface-subtle text-xs font-semibold uppercase tracking-wide text-ink-muted">
               <tr>
-                <th className="px-4 py-3">Waktu Pengamatan</th>
-                <th className="px-4 py-3">Status</th>
-                <th className="px-4 py-3">HTTP</th>
-                <th className="px-4 py-3">Latensi</th>
-                <th className="px-4 py-3">SSL</th>
-                <th className="px-4 py-3">Judul / Catatan</th>
-                <th className="px-4 py-3">Pemicu</th>
+                <th scope="col" className="px-4 py-3">Waktu Pengamatan</th>
+                <th scope="col" className="px-4 py-3">Status</th>
+                <th scope="col" className="px-4 py-3">HTTP</th>
+                <th scope="col" className="px-4 py-3">Latensi</th>
+                <th scope="col" className="px-4 py-3">SSL</th>
+                <th scope="col" className="px-4 py-3">Judul / Catatan</th>
+                <th scope="col" className="px-4 py-3">Pemicu</th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-slate-100">
+            <tbody className="divide-y divide-line">
               {history.length === 0 ? (
                 <tr>
-                  <td colSpan={7} className="px-4 py-10 text-center text-slate-500">
-                    Belum ada riwayat pengecekan untuk layanan ini.
+                  <td colSpan={7} className="px-4 py-10 text-center text-sm text-ink-muted">
+                    Belum ada riwayat pengecekan untuk layanan ini. Jalankan &ldquo;Cek Sekarang&rdquo;
+                    untuk mengambil sampel pertama.
                   </td>
                 </tr>
               ) : (
                 history.map((row) => (
-                  <tr key={row.id} className="hover:bg-slate-50/80">
-                    <td className="whitespace-nowrap px-4 py-3 text-xs text-slate-700">
+                  <tr
+                    key={row.id}
+                    className="transition-colors duration-150 hover:bg-surface-subtle/60"
+                  >
+                    <td className="whitespace-nowrap px-4 py-3 font-mono text-xs tabular-nums text-ink">
                       {formatDateTimeWIB(row.checked_at)}
                     </td>
                     <td className="whitespace-nowrap px-4 py-3">
                       <HealthStatusBadge status={row.status} showLatency={false} />
                     </td>
-                    <td className="whitespace-nowrap px-4 py-3 font-mono text-xs text-slate-700">
-                      {row.http_status_code ?? '—'}
+                    <td className="whitespace-nowrap px-4 py-3 font-mono text-xs tabular-nums text-ink">
+                      {row.http_status_code ?? '-'}
                     </td>
-                    <td className="whitespace-nowrap px-4 py-3 font-mono text-xs text-slate-700">
-                      {row.latency_ms !== null ? `${row.latency_ms} ms` : '—'}
+                    <td className="whitespace-nowrap px-4 py-3 font-mono text-xs tabular-nums text-ink">
+                      {row.latency_ms !== null ? `${row.latency_ms} ms` : '-'}
                     </td>
                     <td className="whitespace-nowrap px-4 py-3 text-xs">
                       {row.ssl_days_remaining !== null ? (
                         <span
-                          className={`font-mono font-medium ${
+                          className={`font-mono font-semibold tabular-nums ${
                             row.ssl_days_remaining < 0
-                              ? 'text-red-700'
+                              ? 'text-status-down'
                               : row.ssl_days_remaining < 30
-                                ? 'text-orange-700'
-                                : 'text-emerald-700'
+                                ? 'text-status-error'
+                                : 'text-status-up'
                           }`}
                         >
                           {row.ssl_days_remaining} hari
                         </span>
                       ) : (
-                        <span className="text-slate-400">—</span>
+                        <span className="text-ink-muted">-</span>
                       )}
                     </td>
                     <td className="max-w-md px-4 py-3 text-xs">
                       {row.page_title && (
-                        <p className="truncate font-medium text-slate-800" title={row.page_title}>
+                        <p className="truncate font-medium text-ink" title={row.page_title}>
                           {row.page_title}
                         </p>
                       )}
                       {row.anomaly_flags.length > 0 && (
-                        <p className="mt-0.5 font-medium text-rose-700">
+                        <p className="mt-0.5 font-medium text-status-anomaly">
                           Anomali: {row.anomaly_flags.join(', ')}
                         </p>
                       )}
                       {row.error_message && (
-                        <p className="mt-0.5 text-red-700" title={row.error_message}>
+                        <p className="mt-0.5 text-status-down" title={row.error_message}>
                           {row.error_message}
                         </p>
                       )}
                       {!row.page_title && row.anomaly_flags.length === 0 && !row.error_message && (
-                        <span className="text-slate-400">—</span>
+                        <span className="text-ink-muted">-</span>
                       )}
                     </td>
-                    <td className="whitespace-nowrap px-4 py-3 text-xs text-slate-500">
+                    <td className="whitespace-nowrap px-4 py-3 text-xs text-ink-muted">
                       {row.trigger_source === 'scheduler' ? 'Otomatis' : 'Manual'}
                     </td>
                   </tr>
@@ -708,17 +769,18 @@ export default function ServiceDetailPage() {
         </div>
 
         {/* Pagination riwayat */}
-        <div className="flex flex-wrap items-center justify-between gap-3 border-t border-slate-200 bg-slate-50/70 px-4 py-3 text-xs text-slate-600">
-          <p>
-            Halaman <span className="font-semibold text-slate-800">{meta.page}</span> dari{' '}
-            <span className="font-semibold text-slate-800">{Math.max(meta.total_pages, 1)}</span> ({meta.total} total)
+        <div className="flex flex-wrap items-center justify-between gap-3 border-t border-line bg-surface-subtle/60 px-4 py-3 text-xs text-ink-muted">
+          <p className="tabular-nums">
+            Halaman <span className="font-mono font-semibold text-ink">{meta.page}</span> dari{' '}
+            <span className="font-mono font-semibold text-ink">{Math.max(meta.total_pages, 1)}</span> (
+            <span className="font-mono">{meta.total}</span> total)
           </p>
           <div className="flex items-center gap-2">
             <button
               type="button"
               disabled={page <= 1 || historyLoading}
               onClick={() => setPage((p) => Math.max(1, p - 1))}
-              className="inline-flex items-center gap-1 rounded-md border border-slate-300 bg-white px-2.5 py-1.5 font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-40"
+              className="inline-flex min-h-10 items-center gap-1 rounded-lg border border-line-strong bg-surface px-3 py-1.5 font-medium text-ink transition-colors duration-150 hover:bg-surface-subtle disabled:opacity-40 sm:min-h-9"
             >
               <ChevronLeft className="h-3.5 w-3.5" aria-hidden="true" />
               Sebelumnya
@@ -727,7 +789,7 @@ export default function ServiceDetailPage() {
               type="button"
               disabled={meta.total_pages === 0 || page >= meta.total_pages || historyLoading}
               onClick={() => setPage((p) => p + 1)}
-              className="inline-flex items-center gap-1 rounded-md border border-slate-300 bg-white px-2.5 py-1.5 font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-40"
+              className="inline-flex min-h-10 items-center gap-1 rounded-lg border border-line-strong bg-surface px-3 py-1.5 font-medium text-ink transition-colors duration-150 hover:bg-surface-subtle disabled:opacity-40 sm:min-h-9"
             >
               Berikutnya
               <ChevronRight className="h-3.5 w-3.5" aria-hidden="true" />

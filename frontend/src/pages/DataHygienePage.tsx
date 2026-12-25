@@ -13,9 +13,9 @@ import {
   Pencil,
   RefreshCw,
   Search,
-  Sparkles,
   Ticket,
   X,
+  XCircle,
 } from 'lucide-react';
 import { useCallback, useEffect, useState } from 'react';
 import { Link } from 'react-router';
@@ -41,42 +41,45 @@ import { formatObservationTime } from '../lib/format-date';
 function scoreTone(score: number) {
   if (score >= 85) {
     return {
-      text: 'text-emerald-700',
-      bar: 'bg-emerald-500',
-      badge: 'bg-emerald-50 text-emerald-700 ring-emerald-200',
+      text: 'text-status-up',
+      bar: 'bg-status-up',
+      badge: 'bg-status-up-bg text-status-up ring-status-up-border',
       label: 'Baik',
+      level: 'good' as const,
     };
   }
   if (score >= 65) {
     return {
-      text: 'text-amber-700',
-      bar: 'bg-amber-500',
-      badge: 'bg-amber-50 text-amber-700 ring-amber-200',
+      text: 'text-status-warn',
+      bar: 'bg-status-warn',
+      badge: 'bg-status-warn-bg text-status-warn ring-status-warn-border',
       label: 'Perlu Perbaikan',
+      level: 'warn' as const,
     };
   }
   return {
-    text: 'text-red-700',
-    bar: 'bg-red-500',
-    badge: 'bg-red-50 text-red-700 ring-red-200',
+    text: 'text-status-down',
+    bar: 'bg-status-down',
+    badge: 'bg-status-down-bg text-status-down ring-status-down-border',
     label: 'Kritis',
+    level: 'critical' as const,
   };
 }
 
 const SEVERITY_BADGE: Record<HygieneSeverity, string> = {
-  high: 'bg-red-50 text-red-700 ring-red-200',
-  medium: 'bg-amber-50 text-amber-700 ring-amber-200',
-  low: 'bg-slate-100 text-slate-600 ring-slate-200',
+  high: 'bg-status-down-bg text-status-down ring-status-down-border',
+  medium: 'bg-status-warn-bg text-status-warn ring-status-warn-border',
+  low: 'bg-surface-subtle text-ink-muted ring-line',
 };
 
 const ISSUE_TYPE_BADGE: Record<HygieneIssueType, string> = {
-  dead_url: 'bg-red-100 text-red-800',
-  missing_or_invalid_url: 'bg-rose-100 text-rose-800',
-  duplicate_url: 'bg-orange-100 text-orange-800',
-  duplicate_name: 'bg-amber-100 text-amber-800',
-  missing_pic: 'bg-yellow-100 text-yellow-800',
-  short_or_missing_description: 'bg-sky-100 text-sky-800',
-  metadata_mismatch: 'bg-violet-100 text-violet-800',
+  dead_url: 'bg-status-down-bg text-status-down ring-status-down-border',
+  missing_or_invalid_url: 'bg-status-anomaly-bg text-status-anomaly ring-status-anomaly-border',
+  duplicate_url: 'bg-status-error-bg text-status-error ring-status-error-border',
+  duplicate_name: 'bg-status-warn-bg text-status-warn ring-status-warn-border',
+  missing_pic: 'bg-status-warn-bg text-status-warn ring-status-warn-border',
+  short_or_missing_description: 'bg-brand-soft text-brand-ink ring-brand-border',
+  metadata_mismatch: 'bg-status-error-bg text-status-error ring-status-error-border',
 };
 
 export default function DataHygienePage() {
@@ -203,7 +206,7 @@ export default function DataHygienePage() {
       source: 'data_hygiene',
       category: 'data_hygiene',
       priority: issue.severity,
-      title: `[Data Hygiene] ${HYGIENE_ISSUE_LABELS[issue.issue_type]} — ${issue.service_name}`,
+      title: `[Data Hygiene] ${HYGIENE_ISSUE_LABELS[issue.issue_type]}: ${issue.service_name}`,
       description: [
         `Temuan Audit Data Hygiene: ${issue.title}`,
         `Detail: ${issue.detail}`,
@@ -235,13 +238,15 @@ export default function DataHygienePage() {
   return (
     <div className="mx-auto max-w-7xl space-y-6">
       {/* Header aksi */}
-      <div className="flex flex-wrap items-center justify-between gap-3">
+      <div className="flex flex-wrap items-end justify-between gap-3">
         <div>
-          <h2 className="text-base font-semibold text-slate-900">Audit Kebersihan Data</h2>
-          <p className="text-xs text-slate-500">
-            {formatObservationTime(summary?.audited_at)}
+          <h2 className="font-display text-lg font-bold tracking-tight text-ink">
+            Audit Kebersihan Data
+          </h2>
+          <p className="mt-0.5 flex flex-wrap items-center gap-2 font-mono text-xs text-ink-muted">
+            <span>{formatObservationTime(summary?.audited_at)}</span>
             {summary?.scoped_opd && (
-              <span className="ml-2 inline-flex items-center rounded-full bg-sky-50 px-2 py-0.5 font-medium text-sky-700 ring-1 ring-sky-200">
+              <span className="inline-flex items-center rounded-md bg-brand-soft px-2 py-0.5 font-sans font-semibold text-brand-ink ring-1 ring-inset ring-brand-border">
                 Cakupan OPD: {summary.scoped_opd}
               </span>
             )}
@@ -255,10 +260,10 @@ export default function DataHygienePage() {
             void loadIssues();
           }}
           disabled={summaryLoading || issuesLoading}
-          className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3.5 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-50"
+          className="inline-flex min-h-11 items-center gap-1.5 rounded-lg border border-line-strong bg-surface px-3.5 py-2 text-sm font-medium text-ink transition-colors duration-150 hover:bg-surface-subtle active:bg-line disabled:opacity-50 sm:min-h-10"
         >
           <RefreshCw
-            className={`h-4 w-4 ${summaryLoading || issuesLoading ? 'animate-spin' : ''}`}
+            className={`h-4 w-4 text-ink-muted ${summaryLoading || issuesLoading ? 'animate-spin motion-reduce:animate-none' : ''}`}
             aria-hidden="true"
           />
           Audit Ulang
@@ -268,13 +273,16 @@ export default function DataHygienePage() {
       {notice && (
         <div
           role="status"
-          className="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-emerald-50 px-4 py-2.5 text-sm font-medium text-emerald-800 ring-1 ring-emerald-200"
+          className="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-status-up-bg px-4 py-3 text-sm font-medium text-status-up ring-1 ring-inset ring-status-up-border"
         >
-          <span>{notice}</span>
+          <span className="inline-flex items-center gap-2">
+            <CheckCircle2 className="h-4 w-4 shrink-0" aria-hidden="true" />
+            {notice}
+          </span>
           {createdTicketNotice && (
             <Link
               to={`/tickets/${createdTicketNotice.id}`}
-              className="rounded-md bg-emerald-700 px-2.5 py-1 text-xs font-semibold text-white hover:bg-emerald-800"
+              className="inline-flex min-h-9 items-center rounded-md bg-status-up px-3 py-1 text-xs font-semibold text-white hover:opacity-90"
             >
               Buka {createdTicketNotice.code}
             </Link>
@@ -283,55 +291,74 @@ export default function DataHygienePage() {
       )}
 
       {error && (
-        <div role="alert" className="rounded-lg bg-red-50 px-4 py-2.5 text-sm text-red-700 ring-1 ring-red-200">
-          {error}
+        <div
+          role="alert"
+          className="flex items-start gap-2 rounded-lg bg-status-down-bg px-4 py-3 text-sm font-medium text-status-down ring-1 ring-inset ring-status-down-border"
+        >
+          <XCircle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
+          <span>{error}</span>
         </div>
       )}
 
-      {/* Kartu Skor Data Hygiene & Ringkasan Utama */}
-      <section className="grid gap-4 lg:grid-cols-12">
-        <div className="rounded-2xl border border-slate-200 bg-white p-6 shadow-sm lg:col-span-5">
+      {/* Kartu Skor Data Hygiene & Ringkasan Kategori */}
+      <section className="grid gap-5 lg:grid-cols-12">
+        <div className="rounded-xl border border-line bg-surface p-6 lg:col-span-5">
           <div className="flex items-start justify-between gap-3">
             <div>
-              <p className="text-xs font-semibold uppercase tracking-wider text-slate-500">
+              <p className="font-display text-xs font-bold uppercase tracking-wider text-ink-muted">
                 Skor Kebersihan Data
               </p>
               <div className="mt-2 flex items-baseline gap-2">
-                <span className={`text-4xl font-extrabold tabular-nums ${tone.text}`}>
-                  {summaryLoading && !summary ? '—' : score.toFixed(1)}
+                <span className={`font-display text-4xl font-extrabold tabular-nums ${tone.text}`}>
+                  {summaryLoading && !summary ? '-' : score.toFixed(1)}
                 </span>
-                <span className="text-sm font-medium text-slate-400">/ 100</span>
+                <span className="font-mono text-sm font-medium text-ink-muted">/ 100</span>
               </div>
             </div>
-            <span className={`inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-xs font-semibold ring-1 ${tone.badge}`}>
-              <Sparkles className="h-3.5 w-3.5" aria-hidden="true" />
+            <span
+              className={`inline-flex items-center gap-1.5 rounded-md px-2.5 py-1 text-xs font-semibold ring-1 ring-inset ${tone.badge}`}
+            >
+              {tone.level === 'good' ? (
+                <CheckCircle2 className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+              ) : tone.level === 'warn' ? (
+                <AlertTriangle className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+              ) : (
+                <AlertCircle className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+              )}
               {tone.label}
             </span>
           </div>
 
-          <div className="mt-4 h-2.5 w-full overflow-hidden rounded-full bg-slate-100">
+          <div
+            role="progressbar"
+            aria-valuenow={Math.round(score)}
+            aria-valuemin={0}
+            aria-valuemax={100}
+            aria-label="Skor kebersihan data katalog"
+            className="mt-4 h-2.5 w-full overflow-hidden rounded-full bg-surface-subtle"
+          >
             <div
-              className={`h-full rounded-full transition-all duration-500 ${tone.bar}`}
+              className={`h-full rounded-full transition-all duration-300 ${tone.bar}`}
               style={{ width: `${Math.min(100, Math.max(0, score))}%` }}
             />
           </div>
 
-          <div className="mt-5 grid grid-cols-3 gap-3 border-t border-slate-100 pt-4 text-center">
-            <div>
-              <p className="text-xs text-slate-500">Layanan Aktif</p>
-              <p className="mt-0.5 text-lg font-bold tabular-nums text-slate-900">
+          <div className="mt-5 grid grid-cols-3 gap-px overflow-hidden rounded-lg border border-line bg-line text-center">
+            <div className="bg-surface px-2 py-3">
+              <p className="text-xs text-ink-muted">Layanan Aktif</p>
+              <p className="mt-1 font-display text-lg font-bold tabular-nums text-ink">
                 {summary?.total_services ?? 0}
               </p>
             </div>
-            <div>
-              <p className="text-xs text-slate-500">Bersih</p>
-              <p className="mt-0.5 text-lg font-bold tabular-nums text-emerald-700">
+            <div className="bg-surface px-2 py-3">
+              <p className="text-xs text-ink-muted">Bersih</p>
+              <p className="mt-1 font-display text-lg font-bold tabular-nums text-status-up">
                 {summary?.clean_services ?? 0}
               </p>
             </div>
-            <div>
-              <p className="text-xs text-slate-500">Total Temuan</p>
-              <p className="mt-0.5 text-lg font-bold tabular-nums text-amber-700">
+            <div className="bg-surface px-2 py-3">
+              <p className="text-xs text-ink-muted">Total Temuan</p>
+              <p className="mt-1 font-display text-lg font-bold tabular-nums text-status-warn">
                 {summary?.total_issues ?? 0}
               </p>
             </div>
@@ -339,10 +366,10 @@ export default function DataHygienePage() {
         </div>
 
         {/* Ringkasan jumlah temuan per kategori isu */}
-        <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm lg:col-span-7">
-          <div className="flex items-center justify-between gap-2">
-            <h3 className="text-sm font-semibold text-slate-900">Temuan per Kategori Isu</h3>
-            <span className="text-xs text-slate-400">Klik kategori untuk memfilter daftar isu</span>
+        <div className="rounded-xl border border-line bg-surface p-5 lg:col-span-7">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <h3 className="font-display text-sm font-bold text-ink">Temuan per Kategori Isu</h3>
+            <span className="text-xs text-ink-muted">Pilih kategori untuk memfilter daftar isu</span>
           </div>
 
           <div className="mt-3.5 grid gap-2.5 sm:grid-cols-2 xl:grid-cols-3">
@@ -353,24 +380,25 @@ export default function DataHygienePage() {
                 <button
                   key={type}
                   type="button"
+                  aria-pressed={active}
                   onClick={() => {
                     setIssueType((cur) => (cur === type ? '' : type));
                     setPage(1);
                   }}
-                  className={`flex items-center justify-between rounded-xl border p-3 text-left transition ${
+                  className={`flex min-h-12 items-center justify-between rounded-lg border px-3 py-2.5 text-left transition-colors duration-150 ${
                     active
-                      ? 'border-sky-500 bg-sky-50/70 ring-1 ring-sky-200'
-                      : 'border-slate-200 bg-slate-50/50 hover:border-slate-300 hover:bg-slate-50'
+                      ? 'border-brand bg-brand-soft ring-1 ring-inset ring-brand-border'
+                      : 'border-line bg-surface-subtle/60 hover:border-line-strong hover:bg-surface-subtle'
                   }`}
                 >
-                  <div className="min-w-0 pr-2">
-                    <p className="truncate text-xs font-semibold text-slate-800">
-                      {HYGIENE_ISSUE_LABELS[type]}
-                    </p>
-                  </div>
+                  <span className="min-w-0 truncate pr-2 text-xs font-semibold text-ink">
+                    {HYGIENE_ISSUE_LABELS[type]}
+                  </span>
                   <span
-                    className={`shrink-0 rounded-full px-2.5 py-0.5 text-xs font-bold tabular-nums ${
-                      count > 0 ? ISSUE_TYPE_BADGE[type] : 'bg-slate-100 text-slate-400'
+                    className={`shrink-0 rounded-md px-2 py-0.5 font-mono text-xs font-bold tabular-nums ring-1 ring-inset ${
+                      count > 0
+                        ? ISSUE_TYPE_BADGE[type]
+                        : 'bg-surface text-ink-muted ring-line'
                     }`}
                   >
                     {count}
@@ -383,46 +411,53 @@ export default function DataHygienePage() {
       </section>
 
       {/* Tabel Peringkat Skor Kebersihan per OPD */}
-      <section className="overflow-hidden rounded-xl border border-slate-200 bg-white shadow-sm">
-        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 px-5 py-4">
+      <section className="overflow-hidden rounded-xl border border-line bg-surface">
+        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-line px-5 py-4">
           <div className="flex items-center gap-2">
-            <Building2 className="h-4 w-4 text-sky-600" aria-hidden="true" />
-            <h3 className="font-semibold text-slate-900">Peringkat Skor Kebersihan per OPD</h3>
-            <span className="rounded-full bg-slate-100 px-2 py-0.5 text-xs font-semibold text-slate-600">
+            <Building2 className="h-4 w-4 text-brand" aria-hidden="true" />
+            <h3 className="font-display text-base font-bold text-ink">
+              Peringkat Skor Kebersihan per OPD
+            </h3>
+            <span className="rounded-md bg-surface-subtle px-2 py-0.5 font-mono text-xs font-semibold tabular-nums text-ink-muted">
               {summary?.opd_rankings.length ?? 0} OPD
             </span>
           </div>
           {!isOperator && (
-            <span className="text-xs text-slate-400">Klik baris OPD untuk memfilter daftar isu di bawah</span>
+            <span className="text-xs text-ink-muted">
+              Pilih nama OPD untuk memfilter daftar temuan di bawah
+            </span>
           )}
         </div>
 
         <div className="max-h-80 overflow-auto">
-          <table className="min-w-full divide-y divide-slate-200 text-left text-sm">
-            <thead className="sticky top-0 bg-slate-50 text-xs font-semibold uppercase tracking-wide text-slate-500">
+          <table className="min-w-full divide-y divide-line text-left text-sm">
+            <thead className="sticky top-0 bg-surface-subtle text-xs font-semibold uppercase tracking-wide text-ink-muted">
               <tr>
-                <th className="px-4 py-3 text-center">Peringkat</th>
-                <th className="px-4 py-3">Perangkat Daerah (OPD)</th>
-                <th className="px-4 py-3 text-right">Layanan</th>
-                <th className="px-4 py-3 text-right">Bersih</th>
-                <th className="px-4 py-3 text-right">Terdampak</th>
-                <th className="px-4 py-3 text-right">Temuan</th>
-                <th className="px-4 py-3">Skor Kebersihan</th>
+                <th scope="col" className="px-4 py-3 text-center">Peringkat</th>
+                <th scope="col" className="px-4 py-3">Perangkat Daerah (OPD)</th>
+                <th scope="col" className="px-4 py-3 text-right">Layanan</th>
+                <th scope="col" className="px-4 py-3 text-right">Bersih</th>
+                <th scope="col" className="px-4 py-3 text-right">Terdampak</th>
+                <th scope="col" className="px-4 py-3 text-right">Temuan</th>
+                <th scope="col" className="px-4 py-3">Skor Kebersihan</th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-slate-100">
+            <tbody className="divide-y divide-line">
               {summaryLoading && !summary ? (
                 <tr>
-                  <td colSpan={7} className="px-4 py-8 text-center text-slate-500">
+                  <td colSpan={7} className="px-4 py-8 text-center text-sm text-ink-muted">
                     <span className="inline-flex items-center gap-2">
-                      <Loader2 className="h-4 w-4 animate-spin text-sky-600" aria-hidden="true" />
+                      <Loader2
+                        className="h-4 w-4 animate-spin text-brand motion-reduce:animate-none"
+                        aria-hidden="true"
+                      />
                       Menghitung skor kebersihan per OPD...
                     </span>
                   </td>
                 </tr>
               ) : !summary || summary.opd_rankings.length === 0 ? (
                 <tr>
-                  <td colSpan={7} className="px-4 py-8 text-center text-slate-500">
+                  <td colSpan={7} className="px-4 py-8 text-center text-sm text-ink-muted">
                     Belum ada layanan aktif untuk diaudit.
                   </td>
                 </tr>
@@ -430,35 +465,50 @@ export default function DataHygienePage() {
                 summary.opd_rankings.map((row) => {
                   const rowTone = scoreTone(row.hygiene_score);
                   const selected = !isOperator && opdName === row.opd_name;
+                  const toggleOPD = () => {
+                    if (isOperator) return;
+                    setOpdName((cur) => (cur === row.opd_name ? '' : row.opd_name));
+                    setPage(1);
+                  };
                   return (
                     <tr
                       key={row.opd_name}
-                      onClick={() => {
-                        if (isOperator) return;
-                        setOpdName((cur) => (cur === row.opd_name ? '' : row.opd_name));
-                        setPage(1);
-                      }}
-                      className={`${
-                        isOperator ? '' : 'cursor-pointer'
-                      } transition ${selected ? 'bg-sky-50/80' : 'hover:bg-slate-50/80'}`}
+                      className={`transition-colors duration-150 ${
+                        selected ? 'bg-brand-soft/80' : 'hover:bg-surface-subtle/60'
+                      }`}
                     >
-                      <td className="whitespace-nowrap px-4 py-2.5 text-center font-mono text-xs font-semibold text-slate-500">
+                      <td className="whitespace-nowrap px-4 py-2.5 text-center font-mono text-xs font-semibold tabular-nums text-ink-muted">
                         #{row.rank}
                       </td>
-                      <td className="px-4 py-2.5 font-medium text-slate-900">{row.opd_name}</td>
-                      <td className="whitespace-nowrap px-4 py-2.5 text-right tabular-nums text-slate-700">
+                      <td className="px-4 py-2.5 font-medium text-ink">
+                        {isOperator ? (
+                          row.opd_name
+                        ) : (
+                          <button
+                            type="button"
+                            aria-pressed={selected}
+                            onClick={toggleOPD}
+                            className="text-left font-medium text-ink transition-colors duration-150 hover:text-brand-ink hover:underline"
+                          >
+                            {row.opd_name}
+                          </button>
+                        )}
+                      </td>
+                      <td className="whitespace-nowrap px-4 py-2.5 text-right font-mono tabular-nums text-ink">
                         {row.total_services}
                       </td>
-                      <td className="whitespace-nowrap px-4 py-2.5 text-right tabular-nums text-emerald-700">
+                      <td className="whitespace-nowrap px-4 py-2.5 text-right font-mono tabular-nums text-status-up">
                         {row.clean_services}
                       </td>
-                      <td className="whitespace-nowrap px-4 py-2.5 text-right tabular-nums text-slate-700">
+                      <td className="whitespace-nowrap px-4 py-2.5 text-right font-mono tabular-nums text-ink">
                         {row.affected_services}
                       </td>
                       <td className="whitespace-nowrap px-4 py-2.5 text-right">
                         <span
-                          className={`inline-flex rounded-full px-2 py-0.5 text-xs font-semibold tabular-nums ${
-                            row.issue_count > 0 ? 'bg-amber-100 text-amber-800' : 'bg-emerald-50 text-emerald-700'
+                          className={`inline-flex rounded-md px-2 py-0.5 font-mono text-xs font-semibold tabular-nums ring-1 ring-inset ${
+                            row.issue_count > 0
+                              ? 'bg-status-warn-bg text-status-warn ring-status-warn-border'
+                              : 'bg-status-up-bg text-status-up ring-status-up-border'
                           }`}
                         >
                           {row.issue_count}
@@ -466,13 +516,15 @@ export default function DataHygienePage() {
                       </td>
                       <td className="w-48 px-4 py-2.5">
                         <div className="flex items-center gap-2.5">
-                          <div className="h-2 flex-1 overflow-hidden rounded-full bg-slate-100">
+                          <div className="h-2 flex-1 overflow-hidden rounded-full bg-surface-subtle">
                             <div
                               className={`h-full rounded-full ${rowTone.bar}`}
                               style={{ width: `${Math.min(100, Math.max(0, row.hygiene_score))}%` }}
                             />
                           </div>
-                          <span className={`w-11 text-right font-mono text-xs font-bold tabular-nums ${rowTone.text}`}>
+                          <span
+                            className={`w-11 text-right font-mono text-xs font-bold tabular-nums ${rowTone.text}`}
+                          >
                             {row.hygiene_score.toFixed(1)}
                           </span>
                         </div>
@@ -487,13 +539,13 @@ export default function DataHygienePage() {
       </section>
 
       {/* Filter & Daftar Isu Data Hygiene */}
-      <section className="overflow-hidden rounded-xl border border-slate-200 bg-white shadow-sm">
-        <div className="border-b border-slate-200 p-4">
+      <section className="overflow-hidden rounded-xl border border-line bg-surface shadow-xs">
+        <div className="border-b border-line p-4">
           <div className="flex flex-wrap items-center justify-between gap-2 pb-3">
             <div className="flex items-center gap-2">
-              <ClipboardCheck className="h-4 w-4 text-amber-600" aria-hidden="true" />
-              <h3 className="font-semibold text-slate-900">Daftar Temuan</h3>
-              <span className="rounded-full bg-slate-100 px-2 py-0.5 text-xs font-semibold text-slate-600">
+              <ClipboardCheck className="h-4 w-4 text-status-warn" aria-hidden="true" />
+              <h3 className="font-display text-base font-bold text-ink">Daftar Temuan</h3>
+              <span className="rounded-md bg-surface-subtle px-2 py-0.5 font-mono text-xs font-semibold tabular-nums text-ink-muted">
                 {meta.total} temuan
               </span>
             </div>
@@ -501,7 +553,7 @@ export default function DataHygienePage() {
               <button
                 type="button"
                 onClick={handleResetFilters}
-                className="inline-flex items-center gap-1 rounded-md px-2.5 py-1 text-xs font-medium text-slate-600 hover:bg-slate-100"
+                className="inline-flex min-h-9 items-center gap-1 rounded-lg border border-line-strong bg-surface px-2.5 py-1 text-xs font-medium text-ink transition-colors duration-150 hover:bg-surface-subtle"
               >
                 <X className="h-3.5 w-3.5" aria-hidden="true" />
                 Reset Filter
@@ -512,22 +564,23 @@ export default function DataHygienePage() {
           <div className="grid gap-3 md:grid-cols-12">
             <div className="relative md:col-span-5">
               <Search
-                className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400"
+                className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-ink-muted"
                 aria-hidden="true"
               />
               <input
                 type="search"
+                aria-label="Cari temuan kebersihan data"
                 value={searchInput}
                 onChange={(e) => setSearchInput(e.target.value)}
                 placeholder="Cari nama layanan, URL, OPD, atau detail temuan..."
-                className="w-full rounded-lg border border-slate-300 py-2 pl-9 pr-3 text-sm outline-none focus:border-sky-500 focus:ring-2 focus:ring-sky-200"
+                className="min-h-11 w-full rounded-lg border border-line-strong bg-surface-elevated py-2 pl-9 pr-3 text-sm text-ink transition-colors duration-150 focus:border-brand sm:min-h-10"
               />
             </div>
 
             <div className="md:col-span-4">
               <div className="relative">
                 <Filter
-                  className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-slate-400"
+                  className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-ink-muted"
                   aria-hidden="true"
                 />
                 <select
@@ -537,7 +590,7 @@ export default function DataHygienePage() {
                     setIssueType(e.target.value as HygieneIssueType | '');
                     setPage(1);
                   }}
-                  className="w-full rounded-lg border border-slate-300 py-2 pl-8 pr-3 text-sm outline-none focus:border-sky-500 focus:ring-2 focus:ring-sky-200"
+                  className="min-h-11 w-full rounded-lg border border-line-strong bg-surface-elevated py-2 pl-8 pr-3 text-sm text-ink transition-colors duration-150 focus:border-brand sm:min-h-10"
                 >
                   <option value="">Semua Jenis Isu</option>
                   {HYGIENE_ISSUE_ORDER.map((type) => (
@@ -558,7 +611,7 @@ export default function DataHygienePage() {
                   setOpdName(e.target.value);
                   setPage(1);
                 }}
-                className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm outline-none focus:border-sky-500 focus:ring-2 focus:ring-sky-200 disabled:bg-slate-100 disabled:text-slate-500"
+                className="min-h-11 w-full rounded-lg border border-line-strong bg-surface-elevated px-3 py-2 text-sm text-ink transition-colors duration-150 focus:border-brand disabled:bg-surface-subtle disabled:text-ink-muted sm:min-h-10"
               >
                 {!isOperator && <option value="">Semua OPD</option>}
                 {opdOptions.map((name) => (
@@ -572,32 +625,35 @@ export default function DataHygienePage() {
         </div>
 
         <div className="overflow-x-auto">
-          <table className="min-w-full divide-y divide-slate-200 text-left text-sm">
-            <thead className="bg-slate-50 text-xs font-semibold uppercase tracking-wide text-slate-500">
+          <table className="min-w-full divide-y divide-line text-left text-sm">
+            <thead className="bg-surface-subtle text-xs font-semibold uppercase tracking-wide text-ink-muted">
               <tr>
-                <th className="px-4 py-3">Layanan Terdampak</th>
-                <th className="px-4 py-3">OPD</th>
-                <th className="px-4 py-3">Jenis Isu &amp; Keparahan</th>
-                <th className="px-4 py-3">Detail Temuan</th>
-                <th className="px-4 py-3 text-center">Skor</th>
-                <th className="px-4 py-3 text-right">Aksi</th>
+                <th scope="col" className="px-4 py-3">Layanan Terdampak</th>
+                <th scope="col" className="px-4 py-3">OPD</th>
+                <th scope="col" className="px-4 py-3">Jenis Isu &amp; Keparahan</th>
+                <th scope="col" className="px-4 py-3">Detail Temuan</th>
+                <th scope="col" className="px-4 py-3 text-center">Skor</th>
+                <th scope="col" className="px-4 py-3 text-right">Aksi</th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-slate-100">
+            <tbody className="divide-y divide-line">
               {issuesLoading ? (
                 <tr>
-                  <td colSpan={6} className="px-4 py-12 text-center text-slate-500">
+                  <td colSpan={6} className="px-4 py-12 text-center text-sm text-ink-muted">
                     <span className="inline-flex items-center gap-2">
-                      <Loader2 className="h-4 w-4 animate-spin text-sky-600" aria-hidden="true" />
+                      <Loader2
+                        className="h-4 w-4 animate-spin text-brand motion-reduce:animate-none"
+                        aria-hidden="true"
+                      />
                       Memuat daftar temuan...
                     </span>
                   </td>
                 </tr>
               ) : issues.length === 0 ? (
                 <tr>
-                  <td colSpan={6} className="px-4 py-12 text-center text-slate-500">
-                    <span className="inline-flex items-center gap-2 text-emerald-700">
-                      <CheckCircle2 className="h-4 w-4" aria-hidden="true" />
+                  <td colSpan={6} className="px-4 py-12 text-center text-sm text-ink-muted">
+                    <span className="inline-flex items-center gap-2 font-medium text-status-up">
+                      <CheckCircle2 className="h-4 w-4 shrink-0" aria-hidden="true" />
                       {hasActiveFilter
                         ? 'Tidak ada temuan yang cocok dengan filter saat ini.'
                         : 'Seluruh layanan pada cakupan ini lolos audit kebersihan data.'}
@@ -606,16 +662,19 @@ export default function DataHygienePage() {
                 </tr>
               ) : (
                 issues.map((issue) => (
-                  <tr key={issue.id} className="hover:bg-slate-50/80">
-                    <td className="max-w-xs px-4 py-3">
+                  <tr
+                    key={issue.id}
+                    className="transition-colors duration-150 hover:bg-surface-subtle/60"
+                  >
+                    <td className="max-w-xs px-4 py-3.5">
                       <Link
                         to={`/services/${issue.service_id}`}
-                        className="font-medium text-slate-900 hover:text-sky-700 hover:underline"
+                        className="font-semibold text-ink transition-colors duration-150 hover:text-brand-ink hover:underline"
                       >
                         {issue.service_name}
                       </Link>
                       {issue.acronym && (
-                        <span className="ml-1.5 rounded bg-slate-100 px-1.5 py-0.5 text-[11px] text-slate-600">
+                        <span className="ml-1.5 rounded bg-surface-subtle px-1.5 py-0.5 font-mono text-[11px] font-medium text-ink-muted">
                           {issue.acronym}
                         </span>
                       )}
@@ -624,54 +683,54 @@ export default function DataHygienePage() {
                           href={issue.url}
                           target="_blank"
                           rel="noreferrer"
-                          className="mt-0.5 inline-flex max-w-full items-center gap-1 truncate text-xs text-sky-600 hover:underline"
+                          className="mt-0.5 inline-flex max-w-full items-center gap-1 truncate font-mono text-xs text-brand-ink hover:text-brand-hover hover:underline"
                         >
                           <span className="truncate">{issue.url}</span>
                           <ExternalLink className="h-3 w-3 shrink-0" aria-hidden="true" />
                         </a>
                       ) : (
-                        <p className="mt-0.5 text-xs italic text-slate-400">Tanpa URL</p>
+                        <p className="mt-0.5 text-xs italic text-ink-muted">Tanpa URL</p>
                       )}
                     </td>
-                    <td className="px-4 py-3 text-xs text-slate-700">{issue.opd_name}</td>
-                    <td className="whitespace-nowrap px-4 py-3">
-                      <div className="flex flex-col items-start gap-1">
+                    <td className="px-4 py-3.5 text-xs text-ink">{issue.opd_name}</td>
+                    <td className="whitespace-nowrap px-4 py-3.5">
+                      <div className="flex flex-col items-start gap-1.5">
                         <span
-                          className={`inline-flex rounded px-2 py-0.5 text-xs font-semibold ${ISSUE_TYPE_BADGE[issue.issue_type]}`}
+                          className={`inline-flex rounded-md px-2 py-0.5 text-xs font-semibold ring-1 ring-inset ${ISSUE_TYPE_BADGE[issue.issue_type]}`}
                         >
                           {HYGIENE_ISSUE_LABELS[issue.issue_type]}
                         </span>
                         <span
-                          className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-medium ring-1 ${SEVERITY_BADGE[issue.severity]}`}
+                          className={`inline-flex items-center gap-1 rounded-md px-2 py-0.5 text-[11px] font-medium ring-1 ring-inset ${SEVERITY_BADGE[issue.severity]}`}
                         >
                           {issue.severity === 'high' ? (
-                            <AlertCircle className="h-3 w-3" aria-hidden="true" />
+                            <AlertCircle className="h-3 w-3 shrink-0" aria-hidden="true" />
                           ) : (
-                            <AlertTriangle className="h-3 w-3" aria-hidden="true" />
+                            <AlertTriangle className="h-3 w-3 shrink-0" aria-hidden="true" />
                           )}
                           Prioritas {HYGIENE_SEVERITY_LABELS[issue.severity]}
                         </span>
                       </div>
                     </td>
-                    <td className="max-w-md px-4 py-3 text-xs leading-relaxed text-slate-600">
-                      <p className="font-medium text-slate-800">{issue.title}</p>
+                    <td className="max-w-md px-4 py-3.5 text-xs leading-relaxed text-ink-muted">
+                      <p className="font-semibold text-ink">{issue.title}</p>
                       <p className="mt-0.5">{issue.detail}</p>
                     </td>
-                    <td className="whitespace-nowrap px-4 py-3 text-center">
+                    <td className="whitespace-nowrap px-4 py-3.5 text-center">
                       <span
-                        className={`inline-flex rounded-md px-2 py-0.5 font-mono text-xs font-bold tabular-nums ring-1 ${
+                        className={`inline-flex rounded-md px-2 py-0.5 font-mono text-xs font-bold tabular-nums ring-1 ring-inset ${
                           scoreTone(issue.service_score).badge
                         }`}
                       >
                         {issue.service_score}
                       </span>
                     </td>
-                    <td className="whitespace-nowrap px-4 py-3 text-right">
-                      <div className="inline-flex items-center gap-1">
+                    <td className="whitespace-nowrap px-4 py-3.5 text-right">
+                      <div className="inline-flex items-center gap-1.5">
                         <Link
                           to={`/services/${issue.service_id}`}
                           title="Lihat detail layanan"
-                          className="inline-flex items-center gap-1 rounded-md border border-slate-200 px-2.5 py-1 text-xs font-medium text-slate-700 hover:border-sky-300 hover:bg-sky-50 hover:text-sky-700"
+                          className="inline-flex min-h-10 items-center gap-1 rounded-md border border-line-strong bg-surface px-2.5 py-1 text-xs font-semibold text-ink transition-colors duration-150 hover:border-brand hover:bg-brand-soft hover:text-brand-ink sm:min-h-8"
                         >
                           <Eye className="h-3.5 w-3.5" aria-hidden="true" />
                           Detail
@@ -682,7 +741,7 @@ export default function DataHygienePage() {
                               type="button"
                               onClick={() => openTicketForHygieneIssue(issue)}
                               title="Buat tiket tindak lanjut"
-                              className="inline-flex items-center gap-1 rounded-md border border-amber-200 bg-amber-50 px-2.5 py-1 text-xs font-medium text-amber-800 hover:bg-amber-100"
+                              className="inline-flex min-h-10 items-center gap-1 rounded-md border border-status-warn-border bg-status-warn-bg px-2.5 py-1 text-xs font-semibold text-status-warn transition-colors duration-150 hover:opacity-90 sm:min-h-8"
                             >
                               <Ticket className="h-3.5 w-3.5" aria-hidden="true" />
                               Buat Tiket
@@ -692,10 +751,13 @@ export default function DataHygienePage() {
                               disabled={loadingEditId === issue.service_id}
                               onClick={() => void handleOpenQuickEdit(issue.service_id)}
                               title="Perbaiki data layanan"
-                              className="inline-flex items-center gap-1 rounded-md border border-sky-200 bg-sky-50 px-2.5 py-1 text-xs font-medium text-sky-700 hover:bg-sky-100 disabled:opacity-50"
+                              className="inline-flex min-h-10 items-center gap-1 rounded-md border border-brand-border bg-brand-soft px-2.5 py-1 text-xs font-semibold text-brand-ink transition-colors duration-150 hover:border-brand disabled:opacity-50 sm:min-h-8"
                             >
                               {loadingEditId === issue.service_id ? (
-                                <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
+                                <Loader2
+                                  className="h-3.5 w-3.5 animate-spin motion-reduce:animate-none"
+                                  aria-hidden="true"
+                                />
                               ) : (
                                 <Pencil className="h-3.5 w-3.5" aria-hidden="true" />
                               )}
@@ -713,18 +775,18 @@ export default function DataHygienePage() {
         </div>
 
         {/* Pagination */}
-        <div className="flex flex-wrap items-center justify-between gap-3 border-t border-slate-200 bg-slate-50/70 px-4 py-3 text-xs text-slate-600">
-          <p>
-            Halaman <span className="font-semibold text-slate-800">{meta.page}</span> dari{' '}
-            <span className="font-semibold text-slate-800">{Math.max(meta.total_pages, 1)}</span> ({meta.total}{' '}
-            temuan)
+        <div className="flex flex-wrap items-center justify-between gap-3 border-t border-line bg-surface-subtle/60 px-4 py-3 text-xs text-ink-muted">
+          <p className="tabular-nums">
+            Halaman <span className="font-mono font-semibold text-ink">{meta.page}</span> dari{' '}
+            <span className="font-mono font-semibold text-ink">{Math.max(meta.total_pages, 1)}</span> (
+            <span className="font-mono">{meta.total}</span> temuan)
           </p>
           <div className="flex items-center gap-2">
             <button
               type="button"
               disabled={page <= 1 || issuesLoading}
               onClick={() => setPage((p) => Math.max(1, p - 1))}
-              className="inline-flex items-center gap-1 rounded-md border border-slate-300 bg-white px-2.5 py-1.5 font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-40"
+              className="inline-flex min-h-10 items-center gap-1 rounded-lg border border-line-strong bg-surface px-3 py-1.5 font-medium text-ink transition-colors duration-150 hover:bg-surface-subtle disabled:opacity-40 sm:min-h-9"
             >
               <ChevronLeft className="h-3.5 w-3.5" aria-hidden="true" />
               Sebelumnya
@@ -733,7 +795,7 @@ export default function DataHygienePage() {
               type="button"
               disabled={meta.total_pages === 0 || page >= meta.total_pages || issuesLoading}
               onClick={() => setPage((p) => p + 1)}
-              className="inline-flex items-center gap-1 rounded-md border border-slate-300 bg-white px-2.5 py-1.5 font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-40"
+              className="inline-flex min-h-10 items-center gap-1 rounded-lg border border-line-strong bg-surface px-3 py-1.5 font-medium text-ink transition-colors duration-150 hover:bg-surface-subtle disabled:opacity-40 sm:min-h-9"
             >
               Berikutnya
               <ChevronRight className="h-3.5 w-3.5" aria-hidden="true" />

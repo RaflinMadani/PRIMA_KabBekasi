@@ -3,6 +3,7 @@ import {
   ChevronLeft,
   ChevronRight,
   ClipboardEdit,
+  Clock,
   Copy,
   Download,
   ExternalLink,
@@ -13,10 +14,10 @@ import {
   Play,
   RefreshCw,
   Search,
-  Sparkles,
   Tag,
   Ticket,
   X,
+  XCircle,
 } from 'lucide-react';
 import { useCallback, useEffect, useState } from 'react';
 import { Link } from 'react-router';
@@ -49,16 +50,16 @@ function formatPct(score: number) {
 }
 
 const CATEGORY_BADGE: Record<SimilarityCategory, string> = {
-  duplikat_entri: 'bg-red-100 text-red-800 ring-red-200',
-  indikasi_copy_paste: 'bg-amber-100 text-amber-800 ring-amber-200',
-  potensi_irisan_fungsi: 'bg-violet-100 text-violet-800 ring-violet-200',
+  duplikat_entri: 'bg-status-down-bg text-status-down ring-status-down-border',
+  indikasi_copy_paste: 'bg-status-warn-bg text-status-warn ring-status-warn-border',
+  potensi_irisan_fungsi: 'bg-brand-soft text-brand-ink ring-brand-border',
 };
 
 const REVIEW_BADGE: Record<SimilarityReviewStatus, string> = {
-  perlu_ditinjau: 'bg-slate-100 text-slate-700 ring-slate-200',
-  duplikat_dikonfirmasi: 'bg-rose-50 text-rose-700 ring-rose-200',
-  irisan_rekomendasi_integrasi: 'bg-sky-50 text-sky-700 ring-sky-200',
-  beda_fungsi_abaikan: 'bg-emerald-50 text-emerald-700 ring-emerald-200',
+  perlu_ditinjau: 'bg-surface-subtle text-ink-muted ring-line',
+  duplikat_dikonfirmasi: 'bg-status-anomaly-bg text-status-anomaly ring-status-anomaly-border',
+  irisan_rekomendasi_integrasi: 'bg-brand-soft text-brand-ink ring-brand-border',
+  beda_fungsi_abaikan: 'bg-status-up-bg text-status-up ring-status-up-border',
 };
 
 function ServiceColumn({
@@ -69,47 +70,52 @@ function ServiceColumn({
   svc: SimilarityServiceSnapshot;
 }) {
   return (
-    <div className="flex flex-col rounded-xl border border-slate-200 bg-slate-50/60 p-4">
+    <div className="flex flex-col rounded-xl border border-line bg-surface-subtle/65 p-4">
       <div className="flex items-start justify-between gap-2">
         <div className="min-w-0">
-          <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400">{sideLabel}</span>
-          <h4 className="mt-0.5 text-sm font-semibold text-slate-900">
-            <Link to={`/services/${svc.id}`} className="hover:text-sky-700 hover:underline">
+          <span className="font-mono text-[11px] font-semibold uppercase tracking-wider text-ink-muted">
+            {sideLabel}
+          </span>
+          <h4 className="mt-0.5 font-display text-sm font-bold text-ink">
+            <Link
+              to={`/services/${svc.id}`}
+              className="transition-colors duration-150 hover:text-brand-ink hover:underline"
+            >
               {svc.name}
             </Link>
             {svc.acronym && (
-              <span className="ml-1.5 rounded bg-white px-1.5 py-0.5 text-[11px] font-normal text-slate-600 ring-1 ring-slate-200">
+              <span className="ml-1.5 rounded bg-surface px-1.5 py-0.5 font-mono text-[11px] font-medium text-ink-muted ring-1 ring-inset ring-line">
                 {svc.acronym}
               </span>
             )}
           </h4>
         </div>
-        <span className="shrink-0 rounded-full bg-white px-2 py-0.5 text-[11px] font-medium text-slate-600 ring-1 ring-slate-200">
+        <span className="shrink-0 rounded-md bg-surface px-2 py-0.5 text-[11px] font-semibold text-ink-muted ring-1 ring-inset ring-line">
           {LIFECYCLE_LABELS[svc.lifecycle_status]}
         </span>
       </div>
 
-      <p className="mt-1 text-xs font-medium text-slate-600">{svc.opd_name}</p>
+      <p className="mt-1 text-xs font-medium text-ink-muted">{svc.opd_name}</p>
 
       {svc.url ? (
         <a
           href={svc.url}
           target="_blank"
           rel="noreferrer"
-          className="mt-1.5 inline-flex max-w-full items-center gap-1 truncate text-xs text-sky-600 hover:underline"
+          className="mt-1.5 inline-flex max-w-full items-center gap-1 truncate font-mono text-xs text-brand-ink hover:text-brand-hover hover:underline"
         >
           <span className="truncate">{svc.url}</span>
           <ExternalLink className="h-3 w-3 shrink-0" aria-hidden="true" />
         </a>
       ) : (
-        <p className="mt-1.5 text-xs italic text-slate-400">Tanpa URL</p>
+        <p className="mt-1.5 text-xs italic text-ink-muted">Tanpa URL</p>
       )}
 
-      <p className="mt-3 flex-1 rounded-lg bg-white p-3 text-xs leading-relaxed text-slate-700 ring-1 ring-slate-200/80">
+      <p className="mt-3 flex-1 border-t border-line pt-3 text-xs leading-relaxed text-ink">
         {svc.description.trim() !== '' ? (
           svc.description
         ) : (
-          <span className="italic text-slate-400">Deskripsi kosong</span>
+          <span className="italic text-ink-muted">Deskripsi kosong</span>
         )}
       </p>
     </div>
@@ -253,14 +259,18 @@ export default function SimilarityPage() {
       source: 'similarity',
       category: 'rationalization',
       priority: pair.category === 'duplikat_entri' ? 'high' : 'medium',
-      title: `[Rasionalisasi] ${SIMILARITY_CATEGORY_LABELS[pair.category]}: ${pair.service_a.name} ↔ ${pair.service_b.name}`,
+      title: `[Rasionalisasi] ${SIMILARITY_CATEGORY_LABELS[pair.category]}: ${pair.service_a.name} & ${pair.service_b.name}`,
       description: [
         `Kategori temuan: ${SIMILARITY_CATEGORY_LABELS[pair.category]}`,
         `Tingkat kemiripan: ${formatPct(pair.combined_score)}`,
-        `Layanan A: ${pair.service_a.name} (${pair.service_a.opd_name})${pair.service_a.url ? ` — ${pair.service_a.url}` : ''}`,
-        `Layanan B: ${pair.service_b.name} (${pair.service_b.opd_name})${pair.service_b.url ? ` — ${pair.service_b.url}` : ''}`,
-        pair.shared_keywords.length > 0 ? `Kata kunci beririsan: ${pair.shared_keywords.join(', ')}` : 'URL terdeteksi identik.',
-        pair.review_note ? `Catatan tinjauan: ${pair.review_note}` : 'Mohon lakukan verifikasi tumpang tindih atau rencana konsolidasi.',
+        `Layanan A: ${pair.service_a.name} (${pair.service_a.opd_name})${pair.service_a.url ? ` (${pair.service_a.url})` : ''}`,
+        `Layanan B: ${pair.service_b.name} (${pair.service_b.opd_name})${pair.service_b.url ? ` (${pair.service_b.url})` : ''}`,
+        pair.shared_keywords.length > 0
+          ? `Kata kunci beririsan: ${pair.shared_keywords.join(', ')}`
+          : 'URL terdeteksi identik.',
+        pair.review_note
+          ? `Catatan tinjauan: ${pair.review_note}`
+          : 'Mohon lakukan verifikasi tumpang tindih atau rencana konsolidasi.',
       ].join('\n'),
     });
   }
@@ -284,10 +294,12 @@ export default function SimilarityPage() {
   return (
     <div className="mx-auto max-w-7xl space-y-6">
       {/* Header aksi */}
-      <div className="flex flex-wrap items-center justify-between gap-3">
+      <div className="flex flex-wrap items-end justify-between gap-3">
         <div>
-          <h2 className="text-base font-semibold text-slate-900">Kemiripan &amp; Rasionalisasi Layanan</h2>
-          <p className="text-xs text-slate-500">
+          <h2 className="font-display text-lg font-bold tracking-tight text-ink">
+            Kemiripan &amp; Rasionalisasi Layanan
+          </h2>
+          <p className="mt-0.5 font-mono text-xs text-ink-muted">
             {formatObservationTime(summary?.last_computed_at, 'Belum pernah dijalankan')}
           </p>
         </div>
@@ -297,9 +309,12 @@ export default function SimilarityPage() {
             type="button"
             onClick={() => void loadPairs()}
             disabled={loading}
-            className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-50"
+            className="inline-flex min-h-11 items-center gap-1.5 rounded-lg border border-line-strong bg-surface px-3.5 py-2 text-sm font-medium text-ink transition-colors duration-150 hover:bg-surface-subtle active:bg-line disabled:opacity-50 sm:min-h-10"
           >
-            <RefreshCw className={`h-4 w-4 ${loading ? 'animate-spin' : ''}`} aria-hidden="true" />
+            <RefreshCw
+              className={`h-4 w-4 text-ink-muted ${loading ? 'animate-spin motion-reduce:animate-none' : ''}`}
+              aria-hidden="true"
+            />
             Muat Ulang
           </button>
 
@@ -308,12 +323,12 @@ export default function SimilarityPage() {
               type="button"
               onClick={() => void handleExportCSV()}
               disabled={exportingCsv}
-              className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-50"
+              className="inline-flex min-h-11 items-center gap-1.5 rounded-lg border border-line-strong bg-surface px-3.5 py-2 text-sm font-medium text-ink transition-colors duration-150 hover:bg-surface-subtle active:bg-line disabled:opacity-50 sm:min-h-10"
             >
               {exportingCsv ? (
-                <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
+                <Loader2 className="h-4 w-4 animate-spin motion-reduce:animate-none" aria-hidden="true" />
               ) : (
-                <Download className="h-4 w-4" aria-hidden="true" />
+                <Download className="h-4 w-4 text-ink-muted" aria-hidden="true" />
               )}
               Ekspor CSV
             </button>
@@ -324,10 +339,10 @@ export default function SimilarityPage() {
               type="button"
               onClick={() => void handleRunAnalysis()}
               disabled={running}
-              className="inline-flex items-center gap-1.5 rounded-lg bg-sky-600 px-3.5 py-2 text-sm font-semibold text-white shadow-sm hover:bg-sky-700 disabled:cursor-not-allowed disabled:opacity-60"
+              className="inline-flex min-h-11 items-center gap-1.5 rounded-lg bg-brand px-4 py-2 text-sm font-semibold text-white transition-colors duration-150 hover:bg-brand-hover active:bg-brand-hover disabled:opacity-60 sm:min-h-10"
             >
               {running ? (
-                <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
+                <Loader2 className="h-4 w-4 animate-spin motion-reduce:animate-none" aria-hidden="true" />
               ) : (
                 <Play className="h-4 w-4" aria-hidden="true" />
               )}
@@ -340,13 +355,16 @@ export default function SimilarityPage() {
       {notice && (
         <div
           role="status"
-          className="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-emerald-50 px-4 py-2.5 text-sm font-medium text-emerald-800 ring-1 ring-emerald-200"
+          className="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-status-up-bg px-4 py-3 text-sm font-medium text-status-up ring-1 ring-inset ring-status-up-border"
         >
-          <span>{notice}</span>
+          <span className="inline-flex items-center gap-2">
+            <CheckCircle2 className="h-4 w-4 shrink-0" aria-hidden="true" />
+            {notice}
+          </span>
           {createdTicketNotice && (
             <Link
               to={`/tickets/${createdTicketNotice.id}`}
-              className="rounded-md bg-emerald-700 px-2.5 py-1 text-xs font-semibold text-white hover:bg-emerald-800"
+              className="inline-flex min-h-9 items-center rounded-md bg-status-up px-3 py-1 text-xs font-semibold text-white hover:opacity-90"
             >
               Buka {createdTicketNotice.code}
             </Link>
@@ -355,131 +373,148 @@ export default function SimilarityPage() {
       )}
 
       {error && (
-        <div role="alert" className="rounded-lg bg-red-50 px-4 py-2.5 text-sm text-red-700 ring-1 ring-red-200">
-          {error}
+        <div
+          role="alert"
+          className="flex items-start gap-2 rounded-lg bg-status-down-bg px-4 py-3 text-sm font-medium text-status-down ring-1 ring-inset ring-status-down-border"
+        >
+          <XCircle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
+          <span>{error}</span>
         </div>
       )}
 
-      {/* Ringkasan KPI Kemiripan */}
-      <section className="grid gap-3 sm:grid-cols-2 lg:grid-cols-5">
+      {/* Ringkasan KPI Kemiripan (panel hairline terpadu, bukan 5 kartu terpisah identik) */}
+      <section
+        aria-label="Ringkasan kategori kemiripan"
+        className="grid grid-cols-2 gap-px overflow-hidden rounded-xl border border-line bg-line sm:grid-cols-3 lg:grid-cols-5"
+      >
         <button
           type="button"
+          aria-pressed={!category && !reviewStatus}
           onClick={handleResetFilters}
-          className={`rounded-xl border bg-white p-4 text-left shadow-sm transition ${
-            !category && !reviewStatus ? 'border-sky-400 ring-1 ring-sky-200' : 'border-slate-200 hover:border-slate-300'
+          className={`flex flex-col justify-between p-4 text-left transition-colors duration-150 ${
+            !category && !reviewStatus
+              ? 'bg-brand-soft/75'
+              : 'bg-surface hover:bg-surface-subtle/75'
           }`}
         >
-          <div className="flex items-center justify-between">
-            <p className="text-xs font-semibold uppercase tracking-wide text-slate-500">Total Pasangan</p>
-            <GitCompareArrows className="h-4 w-4 text-sky-600" aria-hidden="true" />
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-xs font-semibold text-ink-muted">Total Pasangan</span>
+            <GitCompareArrows className="h-4 w-4 shrink-0 text-brand" aria-hidden="true" />
           </div>
-          <p className="mt-2 text-2xl font-bold tabular-nums text-slate-900">{summary?.total_pairs ?? 0}</p>
-          <p className="mt-0.5 text-xs text-slate-500">Melewati ambang batas</p>
+          <p className="mt-2 font-display text-2xl font-extrabold tabular-nums text-ink">
+            {summary?.total_pairs ?? 0}
+          </p>
+          <p className="mt-1 text-xs text-ink-muted">Melewati ambang batas</p>
         </button>
 
         <button
           type="button"
+          aria-pressed={category === 'duplikat_entri'}
           onClick={() => {
             setCategory((cur) => (cur === 'duplikat_entri' ? '' : 'duplikat_entri'));
             setPage(1);
           }}
-          className={`rounded-xl border bg-white p-4 text-left shadow-sm transition ${
+          className={`flex flex-col justify-between p-4 text-left transition-colors duration-150 ${
             category === 'duplikat_entri'
-              ? 'border-red-400 bg-red-50/30 ring-1 ring-red-200'
-              : 'border-red-200 hover:border-red-300'
+              ? 'bg-status-down-bg'
+              : 'bg-surface hover:bg-surface-subtle/75'
           }`}
         >
-          <div className="flex items-center justify-between">
-            <p className="text-xs font-semibold uppercase tracking-wide text-slate-500">Duplikat Entri</p>
-            <Link2 className="h-4 w-4 text-red-600" aria-hidden="true" />
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-xs font-semibold text-ink-muted">Duplikat Entri</span>
+            <Link2 className="h-4 w-4 shrink-0 text-status-down" aria-hidden="true" />
           </div>
-          <p className="mt-2 text-2xl font-bold tabular-nums text-red-700">
+          <p className="mt-2 font-display text-2xl font-extrabold tabular-nums text-status-down">
             {summary?.category_counts.duplikat_entri ?? 0}
           </p>
-          <p className="mt-0.5 text-xs text-slate-500">URL sama atau skor &ge; 90%</p>
+          <p className="mt-1 text-xs text-ink-muted">URL sama atau skor &ge; 90%</p>
         </button>
 
         <button
           type="button"
+          aria-pressed={category === 'indikasi_copy_paste'}
           onClick={() => {
             setCategory((cur) => (cur === 'indikasi_copy_paste' ? '' : 'indikasi_copy_paste'));
             setPage(1);
           }}
-          className={`rounded-xl border bg-white p-4 text-left shadow-sm transition ${
+          className={`flex flex-col justify-between p-4 text-left transition-colors duration-150 ${
             category === 'indikasi_copy_paste'
-              ? 'border-amber-400 bg-amber-50/30 ring-1 ring-amber-200'
-              : 'border-amber-200 hover:border-amber-300'
+              ? 'bg-status-warn-bg'
+              : 'bg-surface hover:bg-surface-subtle/75'
           }`}
         >
-          <div className="flex items-center justify-between">
-            <p className="text-xs font-semibold uppercase tracking-wide text-slate-500">Copy-Paste</p>
-            <Copy className="h-4 w-4 text-amber-600" aria-hidden="true" />
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-xs font-semibold text-ink-muted">Copy-Paste</span>
+            <Copy className="h-4 w-4 shrink-0 text-status-warn" aria-hidden="true" />
           </div>
-          <p className="mt-2 text-2xl font-bold tabular-nums text-amber-700">
+          <p className="mt-2 font-display text-2xl font-extrabold tabular-nums text-status-warn">
             {summary?.category_counts.indikasi_copy_paste ?? 0}
           </p>
-          <p className="mt-0.5 text-xs text-slate-500">Deskripsi mirip &ge; 85%</p>
+          <p className="mt-1 text-xs text-ink-muted">Deskripsi mirip &ge; 85%</p>
         </button>
 
         <button
           type="button"
+          aria-pressed={category === 'potensi_irisan_fungsi'}
           onClick={() => {
             setCategory((cur) => (cur === 'potensi_irisan_fungsi' ? '' : 'potensi_irisan_fungsi'));
             setPage(1);
           }}
-          className={`rounded-xl border bg-white p-4 text-left shadow-sm transition ${
+          className={`flex flex-col justify-between p-4 text-left transition-colors duration-150 ${
             category === 'potensi_irisan_fungsi'
-              ? 'border-violet-400 bg-violet-50/30 ring-1 ring-violet-200'
-              : 'border-violet-200 hover:border-violet-300'
+              ? 'bg-brand-soft'
+              : 'bg-surface hover:bg-surface-subtle/75'
           }`}
         >
-          <div className="flex items-center justify-between">
-            <p className="text-xs font-semibold uppercase tracking-wide text-slate-500">Irisan Fungsi</p>
-            <Layers className="h-4 w-4 text-violet-600" aria-hidden="true" />
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-xs font-semibold text-ink-muted">Irisan Fungsi</span>
+            <Layers className="h-4 w-4 shrink-0 text-brand" aria-hidden="true" />
           </div>
-          <p className="mt-2 text-2xl font-bold tabular-nums text-violet-700">
+          <p className="mt-2 font-display text-2xl font-extrabold tabular-nums text-brand-ink">
             {summary?.category_counts.potensi_irisan_fungsi ?? 0}
           </p>
-          <p className="mt-0.5 text-xs text-slate-500">Kandidat konsolidasi SPBE</p>
+          <p className="mt-1 text-xs text-ink-muted">Kandidat konsolidasi SPBE</p>
         </button>
 
         <button
           type="button"
+          aria-pressed={reviewStatus === 'perlu_ditinjau'}
           onClick={() => {
             setReviewStatus((cur) => (cur === 'perlu_ditinjau' ? '' : 'perlu_ditinjau'));
             setPage(1);
           }}
-          className={`rounded-xl border bg-white p-4 text-left shadow-sm transition ${
+          className={`col-span-2 flex flex-col justify-between p-4 text-left transition-colors duration-150 sm:col-span-2 lg:col-span-1 ${
             reviewStatus === 'perlu_ditinjau'
-              ? 'border-sky-400 bg-sky-50/30 ring-1 ring-sky-200'
-              : 'border-slate-200 hover:border-slate-300'
+              ? 'bg-surface-subtle'
+              : 'bg-surface hover:bg-surface-subtle/75'
           }`}
         >
-          <div className="flex items-center justify-between">
-            <p className="text-xs font-semibold uppercase tracking-wide text-slate-500">Perlu Ditinjau</p>
-            <Sparkles className="h-4 w-4 text-slate-500" aria-hidden="true" />
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-xs font-semibold text-ink-muted">Perlu Ditinjau</span>
+            <Clock className="h-4 w-4 shrink-0 text-ink-muted" aria-hidden="true" />
           </div>
-          <p className="mt-2 text-2xl font-bold tabular-nums text-slate-900">
+          <p className="mt-2 font-display text-2xl font-extrabold tabular-nums text-ink">
             {summary?.review_counts.perlu_ditinjau ?? 0}
           </p>
-          <p className="mt-0.5 text-xs text-slate-500">Menunggu verifikasi admin</p>
+          <p className="mt-1 text-xs text-ink-muted">Menunggu verifikasi admin</p>
         </button>
       </section>
 
       {/* Bar Filter */}
-      <section className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
+      <section aria-label="Filter pasangan kemiripan" className="rounded-xl border border-line bg-surface p-4">
         <div className="grid gap-3 md:grid-cols-12">
           <div className="relative md:col-span-5">
             <Search
-              className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400"
+              className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-ink-muted"
               aria-hidden="true"
             />
             <input
               type="search"
+              aria-label="Cari pasangan layanan"
               value={searchInput}
               onChange={(e) => setSearchInput(e.target.value)}
               placeholder="Cari nama layanan, OPD, atau URL..."
-              className="w-full rounded-lg border border-slate-300 py-2 pl-9 pr-3 text-sm outline-none focus:border-sky-500 focus:ring-2 focus:ring-sky-200"
+              className="min-h-11 w-full rounded-lg border border-line-strong bg-surface-elevated py-2 pl-9 pr-3 text-sm text-ink transition-colors duration-150 focus:border-brand sm:min-h-10"
             />
           </div>
 
@@ -491,7 +526,7 @@ export default function SimilarityPage() {
                 setCategory(e.target.value as SimilarityCategory | '');
                 setPage(1);
               }}
-              className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm outline-none focus:border-sky-500 focus:ring-2 focus:ring-sky-200"
+              className="min-h-11 w-full rounded-lg border border-line-strong bg-surface-elevated px-3 py-2 text-sm text-ink transition-colors duration-150 focus:border-brand sm:min-h-10"
             >
               <option value="">Semua Kategori Temuan</option>
               <option value="duplikat_entri">Duplikat Entri</option>
@@ -508,12 +543,12 @@ export default function SimilarityPage() {
                 setReviewStatus(e.target.value as SimilarityReviewStatus | '');
                 setPage(1);
               }}
-              className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm outline-none focus:border-sky-500 focus:ring-2 focus:ring-sky-200"
+              className="min-h-11 w-full rounded-lg border border-line-strong bg-surface-elevated px-3 py-2 text-sm text-ink transition-colors duration-150 focus:border-brand sm:min-h-10"
             >
               <option value="">Semua Status Tinjauan</option>
               <option value="perlu_ditinjau">Perlu Ditinjau</option>
               <option value="duplikat_dikonfirmasi">Duplikat Dikonfirmasi</option>
-              <option value="irisan_rekomendasi_integrasi">Irisan — Rekomendasi Integrasi</option>
+              <option value="irisan_rekomendasi_integrasi">Irisan: Rekomendasi Integrasi</option>
               <option value="beda_fungsi_abaikan">Beda Fungsi (Abaikan)</option>
             </select>
           </div>
@@ -523,7 +558,7 @@ export default function SimilarityPage() {
               <button
                 type="button"
                 onClick={handleResetFilters}
-                className="inline-flex items-center gap-1 rounded-lg border border-slate-200 px-2.5 py-2 text-xs font-medium text-slate-600 hover:bg-slate-50"
+                className="inline-flex min-h-11 items-center gap-1 rounded-lg border border-line-strong bg-surface px-3 py-2 text-xs font-medium text-ink transition-colors duration-150 hover:bg-surface-subtle sm:min-h-10"
               >
                 <X className="h-3.5 w-3.5" aria-hidden="true" />
                 Reset
@@ -536,23 +571,29 @@ export default function SimilarityPage() {
       {/* Daftar Perbandingan Pasangan Berdampingan */}
       <section className="space-y-4">
         {loading ? (
-          <div className="rounded-xl border border-slate-200 bg-white px-6 py-16 text-center text-sm text-slate-500 shadow-sm">
+          <div
+            role="status"
+            className="rounded-xl border border-line bg-surface px-6 py-16 text-center text-sm text-ink-muted"
+          >
             <span className="inline-flex items-center gap-2">
-              <Loader2 className="h-4 w-4 animate-spin text-sky-600" aria-hidden="true" />
+              <Loader2
+                className="h-4 w-4 animate-spin text-brand motion-reduce:animate-none"
+                aria-hidden="true"
+              />
               Memuat hasil analisis kemiripan fungsi...
             </span>
           </div>
         ) : pairs.length === 0 ? (
-          <div className="rounded-xl border border-slate-200 bg-white px-6 py-16 text-center shadow-sm">
-            <GitCompareArrows className="mx-auto h-8 w-8 text-slate-300" aria-hidden="true" />
-            <p className="mt-3 text-sm font-medium text-slate-800">
+          <div className="rounded-xl border border-line bg-surface px-6 py-16 text-center">
+            <GitCompareArrows className="mx-auto h-8 w-8 text-ink-muted" aria-hidden="true" />
+            <p className="mt-3 font-display text-sm font-bold text-ink">
               {hasActiveFilter
                 ? 'Tidak ada pasangan layanan yang cocok dengan filter saat ini.'
                 : 'Belum ada hasil analisis kemiripan fungsi.'}
             </p>
-            <p className="mt-1 text-xs text-slate-500">
+            <p className="mt-1 text-xs text-ink-muted">
               {hasActiveFilter
-                ? 'Coba ubah atau reset filter kategori dan status tinjauan.'
+                ? 'Ubah atau reset filter kategori dan status tinjauan untuk menampilkan pasangan lain.'
                 : isAdmin
                   ? 'Klik tombol "Jalankan Analisis Kemiripan" di kanan atas untuk menghitung kemiripan seluruh layanan aktif.'
                   : 'Hubungi Admin Diskominfosantik untuk menjalankan analisis kemiripan fungsi katalog.'}
@@ -562,27 +603,27 @@ export default function SimilarityPage() {
           pairs.map((pair) => (
             <article
               key={pair.id}
-              className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm"
+              className="overflow-hidden rounded-xl border border-line bg-surface shadow-xs"
             >
               {/* Header skor & kategori */}
-              <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 bg-slate-50/80 px-5 py-3.5">
+              <div className="flex flex-wrap items-center justify-between gap-3 border-b border-line bg-surface-subtle/80 px-5 py-3.5">
                 <div className="flex flex-wrap items-center gap-2">
                   <span
-                    className={`inline-flex items-center rounded-full px-2.5 py-0.5 text-xs font-semibold ring-1 ${CATEGORY_BADGE[pair.category]}`}
+                    className={`inline-flex items-center rounded-md px-2 py-0.5 text-xs font-semibold ring-1 ring-inset ${CATEGORY_BADGE[pair.category]}`}
                   >
                     {SIMILARITY_CATEGORY_LABELS[pair.category]}
                   </span>
                   {pair.same_url && (
-                    <span className="inline-flex items-center gap-1 rounded-full bg-red-600 px-2 py-0.5 text-[11px] font-semibold text-white">
-                      <Link2 className="h-3 w-3" aria-hidden="true" />
+                    <span className="inline-flex items-center gap-1 rounded-md bg-status-down px-2 py-0.5 text-[11px] font-semibold text-white">
+                      <Link2 className="h-3 w-3 shrink-0" aria-hidden="true" />
                       URL Identik
                     </span>
                   )}
                   <span
-                    className={`inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-xs font-medium ring-1 ${REVIEW_BADGE[pair.review_status]}`}
+                    className={`inline-flex items-center gap-1 rounded-md px-2 py-0.5 text-xs font-medium ring-1 ring-inset ${REVIEW_BADGE[pair.review_status]}`}
                   >
                     {pair.review_status !== 'perlu_ditinjau' && (
-                      <CheckCircle2 className="h-3 w-3" aria-hidden="true" />
+                      <CheckCircle2 className="h-3 w-3 shrink-0" aria-hidden="true" />
                     )}
                     {SIMILARITY_REVIEW_LABELS[pair.review_status]}
                   </span>
@@ -590,11 +631,11 @@ export default function SimilarityPage() {
 
                 {/* Skor kemiripan */}
                 <div className="flex flex-wrap items-center gap-2 text-xs">
-                  <span className="rounded-lg bg-slate-900 px-2.5 py-1 font-mono font-bold text-white">
+                  <span className="rounded-md bg-sidebar px-2.5 py-1 font-mono font-bold tabular-nums text-sidebar-ink-active">
                     Kemiripan {formatPct(pair.combined_score)}
                   </span>
                   {pair.description_cosine >= 0.85 && (
-                    <span className="rounded-lg bg-amber-50 px-2.5 py-1 font-mono font-semibold text-amber-800 ring-1 ring-amber-200">
+                    <span className="rounded-md bg-status-warn-bg px-2.5 py-1 font-mono font-semibold tabular-nums text-status-warn ring-1 ring-inset ring-status-warn-border">
                       Deskripsi {formatPct(pair.description_cosine)}
                     </span>
                   )}
@@ -610,21 +651,21 @@ export default function SimilarityPage() {
 
                 {/* Kata kunci beririsan */}
                 <div className="mt-4 flex flex-wrap items-center gap-1.5">
-                  <span className="inline-flex items-center gap-1 text-xs font-semibold text-slate-500">
-                    <Tag className="h-3.5 w-3.5" aria-hidden="true" />
+                  <span className="inline-flex items-center gap-1 text-xs font-semibold text-ink-muted">
+                    <Tag className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
                     Kata kunci beririsan:
                   </span>
                   {pair.shared_keywords.length > 0 ? (
                     pair.shared_keywords.map((kw) => (
                       <span
                         key={kw}
-                        className="rounded-md bg-sky-50 px-2 py-0.5 font-mono text-xs font-medium text-sky-800 ring-1 ring-sky-200/80"
+                        className="rounded-md bg-brand-soft px-2 py-0.5 font-mono text-xs font-medium text-brand-ink ring-1 ring-inset ring-brand-border"
                       >
                         {kw}
                       </span>
                     ))
                   ) : (
-                    <span className="text-xs italic text-slate-400">
+                    <span className="text-xs italic text-ink-muted">
                       Terdeteksi melalui kesamaan URL (tidak ada irisan kata kunci teks)
                     </span>
                   )}
@@ -632,40 +673,46 @@ export default function SimilarityPage() {
               </div>
 
               {/* Footer review manusia */}
-              <div className="flex flex-wrap items-center justify-between gap-3 border-t border-slate-100 bg-slate-50/50 px-5 py-3">
-                <div className="min-w-0 flex-1 text-xs text-slate-600">
+              <div className="flex flex-wrap items-center justify-between gap-3 border-t border-line bg-surface-subtle/50 px-5 py-3.5">
+                <div className="min-w-0 flex-1 text-xs text-ink-muted">
                   {pair.review_note ? (
                     <p>
-                      <span className="font-semibold text-slate-800">Catatan tinjauan:</span> {pair.review_note}
+                      <span className="font-semibold text-ink">Catatan tinjauan:</span>{' '}
+                      {pair.review_note}
                     </p>
                   ) : (
-                    <p className="italic text-slate-400">Belum ada catatan tinjauan.</p>
+                    <p className="italic text-ink-muted">Belum ada catatan tinjauan.</p>
                   )}
                   {pair.reviewed_at && (
-                    <p className="mt-0.5 text-[11px] text-slate-400">
-                      Ditinjau oleh <span className="font-medium text-slate-600">{pair.reviewed_by_name ?? 'Admin'}</span>{' '}
-                      pada {formatDateTimeWIB(pair.reviewed_at)}
+                    <p className="mt-0.5 text-[11px] text-ink-muted">
+                      Ditinjau oleh{' '}
+                      <span className="font-semibold text-ink">{pair.reviewed_by_name ?? 'Admin'}</span>{' '}
+                      pada{' '}
+                      <span className="font-mono tabular-nums">
+                        {formatDateTimeWIB(pair.reviewed_at)}
+                      </span>
                     </p>
                   )}
                 </div>
 
                 <div className="flex flex-wrap items-center gap-2">
-                  {pair.review_status !== 'beda_fungsi_abaikan' && getEligibleChoicesForPair(pair).length > 0 && (
-                    <button
-                      type="button"
-                      onClick={() => openTicketForPair(pair)}
-                      className="inline-flex shrink-0 items-center gap-1.5 rounded-lg border border-violet-200 bg-violet-50 px-3 py-1.5 text-xs font-semibold text-violet-800 shadow-sm hover:bg-violet-100"
-                    >
-                      <Ticket className="h-3.5 w-3.5" aria-hidden="true" />
-                      Buat Tiket
-                    </button>
-                  )}
+                  {pair.review_status !== 'beda_fungsi_abaikan' &&
+                    getEligibleChoicesForPair(pair).length > 0 && (
+                      <button
+                        type="button"
+                        onClick={() => openTicketForPair(pair)}
+                        className="inline-flex min-h-10 shrink-0 items-center gap-1.5 rounded-lg border border-status-warn-border bg-status-warn-bg px-3 py-1.5 text-xs font-semibold text-status-warn transition-opacity duration-150 hover:opacity-90 sm:min-h-9"
+                      >
+                        <Ticket className="h-3.5 w-3.5" aria-hidden="true" />
+                        Buat Tiket
+                      </button>
+                    )}
 
                   {isAdmin && (
                     <button
                       type="button"
                       onClick={() => setReviewingPair(pair)}
-                      className="inline-flex shrink-0 items-center gap-1.5 rounded-lg border border-sky-200 bg-white px-3 py-1.5 text-xs font-semibold text-sky-700 shadow-sm hover:bg-sky-50"
+                      className="inline-flex min-h-10 shrink-0 items-center gap-1.5 rounded-lg border border-brand-border bg-brand-soft px-3 py-1.5 text-xs font-semibold text-brand-ink transition-colors duration-150 hover:border-brand sm:min-h-9"
                     >
                       <ClipboardEdit className="h-3.5 w-3.5" aria-hidden="true" />
                       {pair.review_status === 'perlu_ditinjau' ? 'Tinjau Keputusan' : 'Ubah Keputusan'}
@@ -680,18 +727,18 @@ export default function SimilarityPage() {
 
       {/* Pagination */}
       {meta && meta.total > 0 && (
-        <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-200 bg-white px-4 py-3 text-xs text-slate-600 shadow-sm">
-          <p>
-            Halaman <span className="font-semibold text-slate-800">{meta.page}</span> dari{' '}
-            <span className="font-semibold text-slate-800">{Math.max(meta.total_pages, 1)}</span> ({meta.total}{' '}
-            pasangan)
+        <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-line bg-surface px-4 py-3 text-xs text-ink-muted">
+          <p className="tabular-nums">
+            Halaman <span className="font-mono font-semibold text-ink">{meta.page}</span> dari{' '}
+            <span className="font-mono font-semibold text-ink">{Math.max(meta.total_pages, 1)}</span> (
+            <span className="font-mono">{meta.total}</span> pasangan)
           </p>
           <div className="flex items-center gap-2">
             <button
               type="button"
               disabled={page <= 1 || loading}
               onClick={() => setPage((p) => Math.max(1, p - 1))}
-              className="inline-flex items-center gap-1 rounded-md border border-slate-300 bg-white px-2.5 py-1.5 font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-40"
+              className="inline-flex min-h-10 items-center gap-1 rounded-lg border border-line-strong bg-surface px-3 py-1.5 font-medium text-ink transition-colors duration-150 hover:bg-surface-subtle disabled:opacity-40 sm:min-h-9"
             >
               <ChevronLeft className="h-3.5 w-3.5" aria-hidden="true" />
               Sebelumnya
@@ -700,7 +747,7 @@ export default function SimilarityPage() {
               type="button"
               disabled={meta.total_pages === 0 || page >= meta.total_pages || loading}
               onClick={() => setPage((p) => p + 1)}
-              className="inline-flex items-center gap-1 rounded-md border border-slate-300 bg-white px-2.5 py-1.5 font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-40"
+              className="inline-flex min-h-10 items-center gap-1 rounded-lg border border-line-strong bg-surface px-3 py-1.5 font-medium text-ink transition-colors duration-150 hover:bg-surface-subtle disabled:opacity-40 sm:min-h-9"
             >
               Berikutnya
               <ChevronRight className="h-3.5 w-3.5" aria-hidden="true" />

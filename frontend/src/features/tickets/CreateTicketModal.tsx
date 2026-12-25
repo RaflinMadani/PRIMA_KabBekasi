@@ -89,6 +89,18 @@ export default function CreateTicketModal({
     scrollToTopAlert();
   }, [conflict, error]);
 
+  // Tutup modal dengan tombol Escape saat tidak sedang menyimpan.
+  useEffect(() => {
+    if (!open) return;
+    function handleKeyDown(e: KeyboardEvent) {
+      if (e.key === 'Escape' && !submitting) {
+        onClose();
+      }
+    }
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [open, submitting, onClose]);
+
   // Inisialisasi nilai form saat modal dibuka.
   useEffect(() => {
     if (!open) return;
@@ -234,67 +246,74 @@ export default function CreateTicketModal({
     navigate(`/tickets/${targetId}`);
   }
 
+  const hasServiceSelect = Boolean(
+    !prefill || (prefill.service_choices && prefill.service_choices.length > 1),
+  );
+
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4 backdrop-blur-xs"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-sidebar/55 p-4"
       role="dialog"
       aria-modal="true"
       aria-labelledby="create-ticket-modal-title"
+      onClick={() => {
+        if (!submitting) onClose();
+      }}
     >
       <div
         ref={modalScrollRef}
-        className="max-h-[90vh] w-full max-w-2xl overflow-y-auto rounded-2xl border border-slate-200 bg-white shadow-xl"
+        onClick={(e) => e.stopPropagation()}
+        className="max-h-[90dvh] w-full max-w-2xl overflow-y-auto rounded-2xl border border-line bg-surface shadow-lg"
       >
-        <div className="flex items-center justify-between border-b border-slate-200 px-5 py-4">
+        <div className="flex items-center justify-between border-b border-line px-6 py-4">
           <div className="flex items-center gap-2.5">
-            <span className="rounded-lg bg-sky-50 p-2 text-sky-700">
-              <Ticket className="h-5 w-5" aria-hidden="true" />
-            </span>
+            <Ticket className="h-5 w-5 shrink-0 text-brand" aria-hidden="true" />
             <div>
-              <h2 id="create-ticket-modal-title" className="text-base font-semibold text-slate-900">
+              <h2 id="create-ticket-modal-title" className="font-display text-base font-bold text-ink">
                 {prefill ? 'Buat Tiket dari Temuan' : 'Buat Tiket Baru'}
               </h2>
               {prefill && (
-                <p className="text-xs text-slate-500">Sumber: {TICKET_SOURCE_LABELS[prefill.source]}</p>
+                <p className="text-xs text-ink-muted">Sumber: {TICKET_SOURCE_LABELS[prefill.source]}</p>
               )}
             </div>
           </div>
           <button
             type="button"
             onClick={onClose}
-            className="rounded-lg p-1.5 text-slate-400 hover:bg-slate-100 hover:text-slate-700"
+            disabled={submitting}
+            className="inline-flex min-h-11 min-w-11 items-center justify-center rounded-lg text-ink-muted transition-colors duration-150 hover:bg-surface-subtle hover:text-ink disabled:opacity-50 sm:min-h-9 sm:min-w-9"
             aria-label="Tutup modal"
           >
-            <X className="h-5 w-5" />
+            <X className="h-5 w-5" aria-hidden="true" />
           </button>
         </div>
 
-        <form onSubmit={(e) => void handleSubmit(e)} className="space-y-4 p-5">
-          {/* Peringatan 409 Conflict — Tiket aktif sudah ada */}
+        <form onSubmit={(e) => void handleSubmit(e)} className="space-y-4 p-6">
+          {/* Peringatan 409 Conflict: Tiket aktif sudah ada */}
           {conflict && (
             <div
               ref={alertRef}
               role="alert"
-              className="rounded-xl border border-amber-300 bg-amber-50 p-4 text-sm text-amber-950"
+              className="rounded-xl border border-status-warn-border bg-status-warn-bg p-4 text-sm text-ink"
             >
               <div className="flex items-start gap-3">
-                <AlertTriangle className="mt-0.5 h-5 w-5 shrink-0 text-amber-600" aria-hidden="true" />
+                <AlertTriangle className="mt-0.5 h-5 w-5 shrink-0 text-status-warn" aria-hidden="true" />
                 <div className="min-w-0 flex-1">
                   <div className="flex flex-wrap items-center gap-2">
-                    <p className="font-semibold">Tiket Aktif Sudah Ada</p>
+                    <p className="font-semibold text-status-warn">Tiket Aktif Sudah Ada</p>
                     {conflict.code && (
-                      <span className="rounded bg-amber-200/80 px-2 py-0.5 font-mono text-xs font-bold text-amber-950">
+                      <span className="rounded-md bg-surface px-2 py-0.5 font-mono text-xs font-bold text-status-warn ring-1 ring-inset ring-status-warn-border">
                         {conflict.code}
                       </span>
                     )}
                   </div>
-                  <p className="mt-1 text-xs leading-relaxed text-amber-900">{conflict.message}</p>
+                  <p className="mt-1 text-xs leading-relaxed text-ink">{conflict.message}</p>
                   {conflict.id !== null && (
                     <div className="mt-3">
                       <button
                         type="button"
                         onClick={handleOpenExistingTicket}
-                        className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg bg-amber-600 px-3.5 py-2 text-xs font-semibold text-white shadow-xs hover:bg-amber-700"
+                        className="inline-flex min-h-10 items-center gap-1.5 rounded-lg bg-status-warn px-3.5 py-2 text-xs font-semibold text-white transition-opacity duration-150 hover:opacity-90"
                       >
                         Buka Tiket yang Ada
                         <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
@@ -310,7 +329,7 @@ export default function CreateTicketModal({
             <div
               ref={conflict ? undefined : alertRef}
               role="alert"
-              className="rounded-lg bg-red-50 px-3.5 py-2.5 text-sm text-red-700 ring-1 ring-red-200"
+              className="rounded-lg bg-status-down-bg px-3.5 py-2.5 text-sm font-medium text-status-down ring-1 ring-inset ring-status-down-border"
             >
               {error}
             </div>
@@ -318,40 +337,48 @@ export default function CreateTicketModal({
 
           {/* Layanan Terdampak */}
           <div>
-            <label className="block text-xs font-semibold text-slate-700">
-              Layanan Terdampak <span className="text-red-500">*</span>
+            <label
+              htmlFor={hasServiceSelect ? 'ticket-service-select' : undefined}
+              className="block text-xs font-semibold text-ink"
+            >
+              Layanan Terdampak <span className="text-status-down">*</span>
             </label>
 
             {prefill?.service_choices && prefill.service_choices.length > 1 ? (
               <select
+                id="ticket-service-select"
                 value={serviceId}
                 onChange={(e) => {
                   setServiceId(Number(e.target.value));
                   setConflict(null);
                 }}
-                className="mt-1.5 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm outline-none focus:border-sky-500 focus:ring-2 focus:ring-sky-200"
+                className="mt-1.5 min-h-11 w-full rounded-lg border border-line-strong bg-surface-elevated px-3 py-2 text-sm text-ink transition-colors duration-150 focus:border-brand sm:min-h-10"
               >
                 {prefill.service_choices.map((choice) => (
                   <option key={choice.id} value={choice.id}>
-                    {choice.name} — {choice.opd_name}
+                    {choice.name} ({choice.opd_name})
                   </option>
                 ))}
               </select>
             ) : prefill ? (
-              <div className="mt-1.5 rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-sm">
-                <p className="font-semibold text-slate-900">{prefill.service_label ?? `Layanan #${prefill.service_id}`}</p>
-                {prefill.service_opd && <p className="text-xs text-slate-500">{prefill.service_opd}</p>}
+              <div className="mt-1.5 rounded-lg border border-line bg-surface-subtle px-3.5 py-2.5 text-sm">
+                <p className="font-semibold text-ink">
+                  {prefill.service_label ?? `Layanan #${prefill.service_id}`}
+                </p>
+                {prefill.service_opd && <p className="text-xs text-ink-muted">{prefill.service_opd}</p>}
               </div>
             ) : (
               <div className="mt-1.5 space-y-2">
                 <input
                   type="search"
+                  aria-label="Saring daftar layanan atau OPD"
                   value={serviceSearch}
                   onChange={(e) => setServiceSearch(e.target.value)}
-                  placeholder="Ketik untuk menyaring daftar layanan / OPD..."
-                  className="w-full rounded-lg border border-slate-300 px-3 py-1.5 text-xs outline-none focus:border-sky-500 focus:ring-2 focus:ring-sky-200"
+                  placeholder="Ketik untuk menyaring daftar layanan atau OPD..."
+                  className="min-h-10 w-full rounded-lg border border-line-strong bg-surface-elevated px-3 py-1.5 text-xs text-ink transition-colors duration-150 focus:border-brand"
                 />
                 <select
+                  id="ticket-service-select"
                   required
                   value={serviceId || ''}
                   onChange={(e) => {
@@ -359,15 +386,15 @@ export default function CreateTicketModal({
                     setConflict(null);
                   }}
                   disabled={servicesLoading}
-                  className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm outline-none focus:border-sky-500 focus:ring-2 focus:ring-sky-200 disabled:bg-slate-100"
+                  className="min-h-11 w-full rounded-lg border border-line-strong bg-surface-elevated px-3 py-2 text-sm text-ink transition-colors duration-150 focus:border-brand disabled:bg-surface-subtle disabled:text-ink-muted sm:min-h-10"
                 >
                   <option value="">
-                    {servicesLoading ? 'Memuat daftar layanan...' : '— Pilih Layanan Digital —'}
+                    {servicesLoading ? 'Memuat daftar layanan...' : 'Pilih Layanan Digital'}
                   </option>
                   {filteredServices.map((svc) => (
                     <option key={svc.id} value={svc.id}>
                       {svc.name}
-                      {svc.acronym ? ` (${svc.acronym})` : ''} — {svc.opd_name}
+                      {svc.acronym ? ` (${svc.acronym})` : ''} - {svc.opd_name}
                     </option>
                   ))}
                 </select>
@@ -378,8 +405,8 @@ export default function CreateTicketModal({
           {/* Kategori & Prioritas */}
           <div className="grid gap-4 sm:grid-cols-2">
             <div>
-              <label htmlFor="ticket-category" className="block text-xs font-semibold text-slate-700">
-                Kategori Masalah <span className="text-red-500">*</span>
+              <label htmlFor="ticket-category" className="block text-xs font-semibold text-ink">
+                Kategori Masalah <span className="text-status-down">*</span>
               </label>
               <select
                 id="ticket-category"
@@ -392,7 +419,7 @@ export default function CreateTicketModal({
                     setPriority('critical');
                   }
                 }}
-                className="mt-1.5 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm outline-none focus:border-sky-500 focus:ring-2 focus:ring-sky-200"
+                className="mt-1.5 min-h-11 w-full rounded-lg border border-line-strong bg-surface-elevated px-3 py-2 text-sm text-ink transition-colors duration-150 focus:border-brand sm:min-h-10"
               >
                 {availableCategories.map((cat) => (
                   <option key={cat} value={cat}>
@@ -403,14 +430,14 @@ export default function CreateTicketModal({
             </div>
 
             <div>
-              <label htmlFor="ticket-priority" className="block text-xs font-semibold text-slate-700">
-                Prioritas <span className="text-red-500">*</span>
+              <label htmlFor="ticket-priority" className="block text-xs font-semibold text-ink">
+                Prioritas <span className="text-status-down">*</span>
               </label>
               <select
                 id="ticket-priority"
                 value={priority}
                 onChange={(e) => setPriority(e.target.value as TicketPriority)}
-                className="mt-1.5 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm outline-none focus:border-sky-500 focus:ring-2 focus:ring-sky-200"
+                className="mt-1.5 min-h-11 w-full rounded-lg border border-line-strong bg-surface-elevated px-3 py-2 text-sm text-ink transition-colors duration-150 focus:border-brand sm:min-h-10"
               >
                 {ALL_PRIORITIES.map((p) => (
                   <option key={p} value={p}>
@@ -423,8 +450,8 @@ export default function CreateTicketModal({
 
           {/* Judul */}
           <div>
-            <label htmlFor="ticket-title" className="block text-xs font-semibold text-slate-700">
-              Judul Tiket <span className="text-red-500">*</span>
+            <label htmlFor="ticket-title" className="block text-xs font-semibold text-ink">
+              Judul Tiket <span className="text-status-down">*</span>
             </label>
             <input
               id="ticket-title"
@@ -433,14 +460,14 @@ export default function CreateTicketModal({
               maxLength={200}
               value={title}
               onChange={(e) => setTitle(e.target.value)}
-              placeholder="Contoh: Layanan tidak dapat diakses (HTTP 503) / Indikasi anomali konten"
-              className="mt-1.5 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm outline-none focus:border-sky-500 focus:ring-2 focus:ring-sky-200"
+              placeholder="Contoh: Layanan tidak dapat diakses (HTTP 503) atau indikasi anomali konten"
+              className="mt-1.5 min-h-11 w-full rounded-lg border border-line-strong bg-surface-elevated px-3 py-2 text-sm text-ink transition-colors duration-150 focus:border-brand sm:min-h-10"
             />
           </div>
 
           {/* Deskripsi */}
           <div>
-            <label htmlFor="ticket-desc" className="block text-xs font-semibold text-slate-700">
+            <label htmlFor="ticket-desc" className="block text-xs font-semibold text-ink">
               Deskripsi Temuan &amp; Kronologi
             </label>
             <textarea
@@ -450,14 +477,14 @@ export default function CreateTicketModal({
               value={description}
               onChange={(e) => setDescription(e.target.value)}
               placeholder="Jelaskan detail temuan, kode error, atau langkah perbaikan yang disarankan..."
-              className="mt-1.5 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm outline-none focus:border-sky-500 focus:ring-2 focus:ring-sky-200"
+              className="mt-1.5 w-full rounded-lg border border-line-strong bg-surface-elevated px-3 py-2 text-sm text-ink transition-colors duration-150 focus:border-brand"
             />
           </div>
 
           {/* Opsi Eskalasi CSIRT & Penugasan (khusus admin_kominfo & tim_csirt) */}
           {canEscalateCSIRT ? (
-            <div className="space-y-3 rounded-xl border border-slate-200 bg-slate-50/70 p-3.5">
-              <label className="flex cursor-pointer items-center gap-2.5">
+            <div className="space-y-3 rounded-xl border border-line bg-surface-subtle p-4">
+              <label className="flex min-h-9 items-center gap-2.5">
                 <input
                   type="checkbox"
                   checked={escalateCSIRT}
@@ -465,26 +492,26 @@ export default function CreateTicketModal({
                     setEscalateCSIRT(e.target.checked);
                     if (e.target.checked) setPriority('critical');
                   }}
-                  className="h-4 w-4 rounded border-rose-300 text-rose-600 focus:ring-rose-500"
+                  className="h-4 w-4 rounded border-status-anomaly-border accent-status-anomaly"
                 />
-                <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-rose-700">
-                  <ShieldAlert className="h-3.5 w-3.5" aria-hidden="true" />
+                <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-status-anomaly">
+                  <ShieldAlert className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
                   Eskalasi langsung ke BEKASIKAB-CSIRT
                 </span>
               </label>
 
               {assignees.length > 0 && (
                 <div>
-                  <label htmlFor="ticket-assignee" className="block text-xs font-semibold text-slate-700">
+                  <label htmlFor="ticket-assignee" className="block text-xs font-semibold text-ink">
                     Penanggung Jawab Awal
                   </label>
                   <select
                     id="ticket-assignee"
                     value={assigneeId}
                     onChange={(e) => setAssigneeId(e.target.value)}
-                    className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-sm outline-none focus:border-sky-500 focus:ring-2 focus:ring-sky-200"
+                    className="mt-1.5 min-h-11 w-full rounded-lg border border-line-strong bg-surface-elevated px-3 py-2 text-sm text-ink transition-colors duration-150 focus:border-brand sm:min-h-10"
                   >
-                    <option value="">— Belum Ditugaskan —</option>
+                    <option value="">Belum Ditugaskan</option>
                     {assignees.map((u) => (
                       <option key={u.id} value={u.id}>
                         {formatUserIdentity(u.full_name, u.role)}
@@ -496,27 +523,30 @@ export default function CreateTicketModal({
               )}
             </div>
           ) : prefill?.suggest_csirt ? (
-            <div className="rounded-xl border border-rose-200 bg-rose-50 p-3 text-xs text-rose-800">
-              <span className="font-semibold">Saran Keamanan:</span> Layanan ini terindikasi anomali konten. Setelah
-              tiket dibuat, Admin Kominfo atau Tim BEKASIKAB-CSIRT dapat melakukan eskalasi keamanan.
+            <div className="rounded-xl border border-status-anomaly-border bg-status-anomaly-bg p-3.5 text-xs text-status-anomaly">
+              <span className="font-semibold">Saran Keamanan:</span> Layanan ini terindikasi anomali
+              konten. Setelah tiket dibuat, Admin Kominfo atau Tim BEKASIKAB-CSIRT dapat melakukan
+              eskalasi keamanan.
             </div>
           ) : null}
 
-          <div className="flex items-center justify-end gap-2 border-t border-slate-200 pt-4">
+          <div className="flex items-center justify-end gap-2.5 border-t border-line pt-4">
             <button
               type="button"
               onClick={onClose}
               disabled={submitting}
-              className="rounded-lg border border-slate-300 bg-white px-4 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50"
+              className="min-h-11 rounded-lg border border-line-strong bg-surface px-4 py-2 text-sm font-medium text-ink transition-colors duration-150 hover:bg-surface-subtle active:bg-line disabled:opacity-50 sm:min-h-10"
             >
               Batal
             </button>
             <button
               type="submit"
               disabled={submitting}
-              className="inline-flex items-center gap-1.5 rounded-lg bg-sky-600 px-4 py-2 text-sm font-semibold text-white shadow-sm hover:bg-sky-700 disabled:cursor-not-allowed disabled:opacity-60"
+              className="inline-flex min-h-11 items-center gap-1.5 rounded-lg bg-brand px-4 py-2 text-sm font-semibold text-white transition-colors duration-150 hover:bg-brand-hover active:bg-brand-hover disabled:opacity-60 sm:min-h-10"
             >
-              {submitting && <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />}
+              {submitting && (
+                <Loader2 className="h-4 w-4 animate-spin motion-reduce:animate-none" aria-hidden="true" />
+              )}
               {submitting ? 'Menyimpan...' : 'Buat Tiket'}
             </button>
           </div>
