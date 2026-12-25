@@ -9,7 +9,9 @@ import (
 	"errors"
 	"io"
 	"net/http"
+	"net/http/httptest"
 	"net/netip"
+	"net/url"
 	"strings"
 	"testing"
 	"time"
@@ -307,6 +309,146 @@ func TestDetectAnomaliesAndBodyLimit(t *testing.T) {
 		}
 		if res.SSLDaysRemaining == nil || *res.SSLDaysRemaining < 43 || *res.SSLDaysRemaining > 45 {
 			t.Fatalf("expected SSLDaysRemaining ~44, got %v", res.SSLDaysRemaining)
+		}
+	})
+}
+
+func TestDevAllowlistPolicyAndEnforcement(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/ok":
+			w.Header().Set("Content-Type", "text/html; charset=utf-8")
+			_, _ = w.Write([]byte(`<html><head><title>Sandbox OK</title></head><body>Halo</body></html>`))
+		case "/redirect-ok":
+			http.Redirect(w, r, "/ok", http.StatusFound)
+		case "/redirect-other-port":
+			http.Redirect(w, r, "http://127.0.0.1:8080/api/v1/health", http.StatusFound)
+		case "/redirect-metadata":
+			http.Redirect(w, r, "http://169.254.169.254/latest/meta-data/", http.StatusFound)
+		case "/redirect-private":
+			http.Redirect(w, r, "http://192.168.1.10/admin", http.StatusFound)
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer srv.Close()
+
+	srvURL, err := url.Parse(srv.URL)
+	if err != nil {
+		t.Fatalf("failed parsing httptest url: %v", err)
+	}
+	allowedHostPort := srvURL.Host // e.g. 127.0.0.1:<ephemeral-port>
+
+	t.Run("blocked when DevAllowlistHosts is empty", func(t *testing.T) {
+		checker := NewChecker(CheckerConfig{Timeout: 3 * time.Second})
+		res := checker.Check(context.Background(), srv.URL+"/ok")
+		if res.Status != StatusError {
+			t.Fatalf("expected StatusError without allowlist, got %q (err=%v)", res.Status, res.ErrorMessage)
+		}
+		if res.ErrorMessage == nil || !strings.Contains(strings.ToLower(*res.ErrorMessage), "anti-ssrf") {
+			t.Fatalf("expected anti-SSRF error, got %v", res.ErrorMessage)
+		}
+	})
+
+	t.Run("allowed when exact host:port matches DevAllowlistHosts", func(t *testing.T) {
+		checker := NewChecker(CheckerConfig{
+			Timeout:           3 * time.Second,
+			DevAllowlistHosts: []string{allowedHostPort},
+		})
+		res := checker.Check(context.Background(), srv.URL+"/ok")
+		if res.Status != StatusUp {
+			t.Fatalf("expected StatusUp for allowlisted host, got %q (err=%v)", res.Status, res.ErrorMessage)
+		}
+		if res.PageTitle == nil || *res.PageTitle != "Sandbox OK" {
+			t.Fatalf("expected PageTitle 'Sandbox OK', got %v", res.PageTitle)
+		}
+
+		// Redirect internal dalam host:port allowlist tetap diizinkan.
+		resRedir := checker.Check(context.Background(), srv.URL+"/redirect-ok")
+		if resRedir.Status != StatusUp {
+			t.Fatalf("expected StatusUp for internal allowlist redirect, got %q (err=%v)", resRedir.Status, resRedir.ErrorMessage)
+		}
+	})
+
+	t.Run("other loopback port, private IP, metadata, and non-loopback entries stay blocked", func(t *testing.T) {
+		checker := NewChecker(CheckerConfig{
+			Timeout: 3 * time.Second,
+			// Entri non-loopback harus diabaikan secara fail-closed walau disuntikkan langsung.
+			DevAllowlistHosts: []string{allowedHostPort, "10.0.0.1:80", "169.254.169.254:80"},
+		})
+
+		blockedTargets := []string{
+			"http://127.0.0.1:8080/api/v1/health",
+			"http://127.0.0.1/default-port",
+			"http://localhost:" + srvURL.Port() + "/ok",
+			"http://[::1]:" + srvURL.Port() + "/ok",
+			"http://10.0.0.1/internal",
+			"http://169.254.169.254/latest/meta-data/",
+			"http://user:pass@" + allowedHostPort + "/ok",
+			"ftp://" + allowedHostPort + "/ok",
+		}
+		for _, target := range blockedTargets {
+			res := checker.Check(context.Background(), target)
+			if res.Status != StatusError {
+				t.Errorf("target %s: expected StatusError, got %q (err=%v)", target, res.Status, res.ErrorMessage)
+			}
+			if res.ErrorMessage == nil || !strings.Contains(strings.ToLower(*res.ErrorMessage), "anti-ssrf") {
+				t.Errorf("target %s: expected anti-SSRF error, got %v", target, res.ErrorMessage)
+			}
+		}
+	})
+
+	t.Run("redirect from allowlisted host to forbidden targets is blocked", func(t *testing.T) {
+		checker := NewChecker(CheckerConfig{
+			Timeout:           3 * time.Second,
+			DevAllowlistHosts: []string{allowedHostPort},
+		})
+		for _, path := range []string{"/redirect-other-port", "/redirect-metadata", "/redirect-private"} {
+			res := checker.Check(context.Background(), srv.URL+path)
+			if res.Status != StatusError {
+				t.Errorf("redirect %s: expected StatusError, got %q (err=%v)", path, res.Status, res.ErrorMessage)
+			}
+			if res.ErrorMessage == nil || !strings.Contains(strings.ToLower(*res.ErrorMessage), "anti-ssrf") {
+				t.Errorf("redirect %s: expected anti-SSRF error, got %v", path, res.ErrorMessage)
+			}
+			if res.LatencyMs != nil {
+				t.Errorf("redirect %s: expected nil LatencyMs on SSRF block, got %v", path, *res.LatencyMs)
+			}
+		}
+	})
+
+	t.Run("default port normalization matches 80/443 and localhost requires loopback DNS", func(t *testing.T) {
+		policy := newSSRFPolicy([]string{"127.0.0.1:80", "localhost:443"})
+		if _, err := policy.validateURL("http://127.0.0.1/sites/normal"); err != nil {
+			t.Fatalf("expected default port 80 to match 127.0.0.1:80, got %v", err)
+		}
+		if _, err := policy.validateURL("https://127.0.0.1/sites/normal"); !errors.Is(err, ErrSSRFBlocked) {
+			t.Fatalf("expected https default port 443 not to match 127.0.0.1:80, got %v", err)
+		}
+		if _, err := policy.validateURL("https://localhost/sites/normal"); err != nil {
+			t.Fatalf("expected default port 443 to match localhost:443, got %v", err)
+		}
+
+		// Bila localhost di-allowlist tetapi DNS meresolusi ke IP non-loopback, DialContext tetap memblokir.
+		evilResolver := stubResolver{
+			ips: map[string][]netip.Addr{
+				"localhost": {netip.MustParseAddr("127.0.0.1"), netip.MustParseAddr("169.254.169.254")},
+			},
+		}
+		dialFn := safeDialContextWithPolicy(evilResolver, nil, newSSRFPolicy([]string{"localhost:9090"}))
+		conn, err := dialFn(context.Background(), "tcp", "localhost:9090")
+		if conn != nil {
+			_ = conn.Close()
+			t.Fatal("expected nil conn when localhost resolves to non-loopback IP")
+		}
+		if !errors.Is(err, ErrSSRFBlocked) {
+			t.Fatalf("expected ErrSSRFBlocked for non-loopback localhost resolution, got %v", err)
+		}
+	})
+
+	t.Run("package-level ValidateURL remains strictly blocking loopback", func(t *testing.T) {
+		if _, err := ValidateURL("http://127.0.0.1:9090/sites/normal"); !errors.Is(err, ErrSSRFBlocked) {
+			t.Fatalf("expected package-level ValidateURL to keep blocking 127.0.0.1:9090, got %v", err)
 		}
 	})
 }

@@ -9,6 +9,7 @@ import (
 	"net"
 	"net/netip"
 	"net/url"
+	"strconv"
 	"strings"
 )
 
@@ -82,9 +83,89 @@ func ValidateIP(raw netip.Addr) error {
 	return nil
 }
 
+// ssrfPolicy menyimpan daftar host:port loopback opsional (development-only) yang diizinkan
+// melewati pemblokiran loopback pada URL validation, redirect hop, dan DialContext.
+// Kebijakan ini bersifat fail-closed: entri non-loopback atau tidak valid selalu diabaikan.
+type ssrfPolicy struct {
+	allowedLoopback map[string]struct{}
+}
+
+func newSSRFPolicy(devAllowlistHosts []string) ssrfPolicy {
+	if len(devAllowlistHosts) == 0 {
+		return ssrfPolicy{}
+	}
+	allowed := make(map[string]struct{}, len(devAllowlistHosts))
+	for _, raw := range devAllowlistHosts {
+		key, ok := normalizeLoopbackHostPort(raw)
+		if !ok {
+			continue
+		}
+		allowed[key] = struct{}{}
+	}
+	if len(allowed) == 0 {
+		return ssrfPolicy{}
+	}
+	return ssrfPolicy{allowedLoopback: allowed}
+}
+
+func (p ssrfPolicy) isAllowedHostPort(host, port string) bool {
+	if len(p.allowedLoopback) == 0 {
+		return false
+	}
+	key, ok := canonicalLoopbackHostPort(host, port)
+	if !ok {
+		return false
+	}
+	_, exists := p.allowedLoopback[key]
+	return exists
+}
+
+func normalizeLoopbackHostPort(entry string) (string, bool) {
+	trimmed := strings.TrimSpace(entry)
+	if trimmed == "" || strings.Contains(trimmed, "://") || strings.ContainsAny(trimmed, " \t\r\n/@") {
+		return "", false
+	}
+	host, port, err := net.SplitHostPort(trimmed)
+	if err != nil {
+		return "", false
+	}
+	return canonicalLoopbackHostPort(host, port)
+}
+
+func canonicalLoopbackHostPort(rawHost, rawPort string) (string, bool) {
+	port, err := strconv.Atoi(strings.TrimSpace(rawPort))
+	if err != nil || port < 1 || port > 65535 {
+		return "", false
+	}
+
+	host := strings.TrimSpace(rawHost)
+	if host == "" {
+		return "", false
+	}
+
+	lower := strings.ToLower(strings.TrimSuffix(host, "."))
+	if lower == "localhost" {
+		return net.JoinHostPort("localhost", strconv.Itoa(port)), true
+	}
+
+	ip, err := netip.ParseAddr(host)
+	if err != nil || ip.Zone() != "" {
+		return "", false
+	}
+	unmapped := ip.Unmap()
+	if !unmapped.IsLoopback() {
+		return "", false
+	}
+	return net.JoinHostPort(unmapped.String(), strconv.Itoa(port)), true
+}
+
 // ValidateURL memvalidasi sintaks URL, memastikan hanya skema http/https,
 // menolak userinfo, menolak hostname kosong/localhost, dan langsung memvalidasi IP literal.
 func ValidateURL(rawURL string) (*url.URL, error) {
+	return (ssrfPolicy{}).validateURL(rawURL)
+}
+
+func (p ssrfPolicy) validateURL(rawURL string) (*url.URL, error) {
 	trimmed := strings.TrimSpace(rawURL)
 	if trimmed == "" {
 		return nil, fmt.Errorf("%w: URL kosong", ErrInvalidURL)
@@ -109,6 +190,19 @@ func ValidateURL(rawURL string) (*url.URL, error) {
 		return nil, fmt.Errorf("%w: host URL tidak boleh kosong", ErrInvalidURL)
 	}
 
+	effectivePort := parsed.Port()
+	if effectivePort == "" {
+		if scheme == "https" {
+			effectivePort = "443"
+		} else {
+			effectivePort = "80"
+		}
+	}
+
+	if p.isAllowedHostPort(host, effectivePort) {
+		return parsed, nil
+	}
+
 	lowerHost := strings.ToLower(strings.TrimSuffix(host, "."))
 	if lowerHost == "localhost" || strings.HasSuffix(lowerHost, ".localhost") {
 		return nil, fmt.Errorf("%w: host localhost tidak diizinkan", ErrSSRFBlocked)
@@ -128,6 +222,10 @@ func ValidateURL(rawURL string) (*url.URL, error) {
 // memvalidasi seluruh hasil resolusi DNS melalui ValidateIP sebelum membuka soket TCP.
 // Koneksi dibuat langsung ke IP literal yang sudah lolos validasi guna mencegah DNS rebinding.
 func SafeDialContext(resolver HostResolver, dialer *net.Dialer) func(ctx context.Context, network, addr string) (net.Conn, error) {
+	return safeDialContextWithPolicy(resolver, dialer, ssrfPolicy{})
+}
+
+func safeDialContextWithPolicy(resolver HostResolver, dialer *net.Dialer, policy ssrfPolicy) func(ctx context.Context, network, addr string) (net.Conn, error) {
 	if resolver == nil {
 		resolver = net.DefaultResolver
 	}
@@ -141,12 +239,21 @@ func SafeDialContext(resolver HostResolver, dialer *net.Dialer) func(ctx context
 			return nil, fmt.Errorf("alamat tujuan tidak valid: %w", err)
 		}
 
-		var addrs []netip.Addr
+		allowedLoopback := policy.isAllowedHostPort(host, port)
+
+		var validated []netip.Addr
 		if ip, parseErr := netip.ParseAddr(host); parseErr == nil {
-			addrs = []netip.Addr{ip}
+			if allowedLoopback && ip.Zone() == "" && ip.Unmap().IsLoopback() {
+				validated = []netip.Addr{ip.Unmap()}
+			} else {
+				if err := ValidateIP(ip); err != nil {
+					return nil, err
+				}
+				validated = []netip.Addr{ip.Unmap()}
+			}
 		} else {
 			lowerHost := strings.ToLower(strings.TrimSuffix(strings.TrimSpace(host), "."))
-			if lowerHost == "localhost" || strings.HasSuffix(lowerHost, ".localhost") {
+			if !allowedLoopback && (lowerHost == "localhost" || strings.HasSuffix(lowerHost, ".localhost")) {
 				return nil, fmt.Errorf("%w: host localhost tidak diizinkan", ErrSSRFBlocked)
 			}
 
@@ -157,16 +264,26 @@ func SafeDialContext(resolver HostResolver, dialer *net.Dialer) func(ctx context
 			if len(resolved) == 0 {
 				return nil, fmt.Errorf("resolusi DNS tidak mengembalikan alamat IP untuk %s", host)
 			}
-			addrs = resolved
-		}
 
-		// Validasi SELURUH IP yang dikembalikan DNS; jika satu saja tidak aman, tolak.
-		validated := make([]netip.Addr, 0, len(addrs))
-		for _, ip := range addrs {
-			if err := ValidateIP(ip); err != nil {
-				return nil, err
+			validated = make([]netip.Addr, 0, len(resolved))
+			if allowedLoopback {
+				// Bila localhost:<port> diizinkan di dev allowlist, SELURUH IP hasil resolusi
+				// wajib benar-benar loopback agar tidak bisa dibelokkan ke IP privat/metadata.
+				for _, ip := range resolved {
+					if !ip.IsValid() || ip.Zone() != "" || !ip.Unmap().IsLoopback() {
+						return nil, fmt.Errorf("%w: host allowlist %s meresolusi ke IP non-loopback (%s)", ErrSSRFBlocked, host, ip.Unmap())
+					}
+					validated = append(validated, ip.Unmap())
+				}
+			} else {
+				// Validasi SELURUH IP yang dikembalikan DNS; jika satu saja tidak aman, tolak.
+				for _, ip := range resolved {
+					if err := ValidateIP(ip); err != nil {
+						return nil, err
+					}
+					validated = append(validated, ip.Unmap())
+				}
 			}
-			validated = append(validated, ip.Unmap())
 		}
 
 		var lastErr error

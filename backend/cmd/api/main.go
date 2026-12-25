@@ -70,9 +70,17 @@ func run() error {
 	serviceSvc := service.NewServiceCatalogService(serviceRepo)
 
 	healthCheckRepo := repository.NewHealthCheckRepository(pool)
+	var devAllowlist []string
+	if !cfg.IsProduction() {
+		devAllowlist = cfg.MonitorDevAllowlistHosts
+		if len(devAllowlist) > 0 {
+			logger.Warn("anti-SSRF dev allowlist aktif (khusus development)", "hosts", devAllowlist)
+		}
+	}
 	urlChecker := monitor.NewChecker(monitor.CheckerConfig{
-		Timeout:         cfg.MonitorTimeout,
-		SlowThresholdMs: cfg.MonitorSlowMs,
+		Timeout:           cfg.MonitorTimeout,
+		SlowThresholdMs:   cfg.MonitorSlowMs,
+		DevAllowlistHosts: devAllowlist,
 	})
 	monitoringSvc := service.NewMonitoringService(healthCheckRepo, serviceRepo, urlChecker, cfg.MonitorWorkers, logger)
 	if cfg.MonitorEnabled {
