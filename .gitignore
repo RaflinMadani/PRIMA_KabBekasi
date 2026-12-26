@@ -45,6 +45,14 @@ GEMINI.md
 .windsurfrules
 .github/copilot-instructions.md
 
+# Laporan Akhir KP (dokumen pribadi, hasil generate, & generator)
+docs/laporan akhir/
+# Office lock files
+~$*
+# Python cache
+__pycache__/
+*.py[cod]
+
 # OS, editor, & temporary files
 Thumbs.db
 desktop.ini
