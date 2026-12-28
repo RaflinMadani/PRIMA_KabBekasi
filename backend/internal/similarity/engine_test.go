@@ -164,7 +164,7 @@ func TestComputePairs_RealPemdigiCSVDataset(t *testing.T) {
 
 	pairs := ComputePairs(docs, DefaultThreshold)
 	if len(pairs) == 0 {
-		t.Fatalf("tidak ada pasangan mirip terdeteksi pada 102 layanan Pemdigi")
+		t.Fatalf("tidak ada pasangan mirip terdeteksi pada 101 layanan Pemdigi")
 	}
 
 	findPairByNames := func(substrA, substrB string) *PairResult {
@@ -180,10 +180,10 @@ func TestComputePairs_RealPemdigiCSVDataset(t *testing.T) {
 		return nil
 	}
 
-	// 1. Duplikat entri nyata: Banpin (Disdik) vs Banpin (Disbudpora)
+	// 1. Banpin duplikat (Dinas Pendidikan) telah dihapus; hanya tersisa 1 entri Banpin (Disbudpora).
 	banpin := findPairByNames("banpin", "banpin")
-	if banpin == nil || banpin.Category != CategoryDuplikatEntri || !banpin.SameURL {
-		t.Errorf("Banpin duplikat nyata tidak terdeteksi sebagai duplikat_entri: %+v", banpin)
+	if banpin != nil {
+		t.Errorf("Banpin seharusnya tidak lagi terdeteksi duplikat, ditemukan pasangan: %+v", banpin)
 	}
 
 	// 2. Duplikat URL nyata: SIASN vs Sistem Informasi Aparatur Sipil Negara (SIASN)

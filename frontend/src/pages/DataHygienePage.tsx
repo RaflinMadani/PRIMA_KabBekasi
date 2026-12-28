@@ -17,7 +17,7 @@ import {
   X,
   XCircle,
 } from 'lucide-react';
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router';
 import { useToast } from '../components/ui/Toast';
 import { useAuth } from '../features/auth/AuthContext';
@@ -107,6 +107,14 @@ export default function DataHygienePage() {
   const [editingService, setEditingService] = useState<ServiceItem | null>(null);
   const [loadingEditId, setLoadingEditId] = useState<number | null>(null);
   const [ticketPrefill, setTicketPrefill] = useState<TicketPrefill | null>(null);
+  const findingsSectionRef = useRef<HTMLElement>(null);
+
+  const scrollToFindings = useCallback(() => {
+    const behavior: ScrollBehavior = window.matchMedia('(prefers-reduced-motion: reduce)').matches
+      ? 'auto'
+      : 'smooth';
+    findingsSectionRef.current?.scrollIntoView({ behavior, block: 'start' });
+  }, []);
 
   useEffect(() => {
     const timer = window.setTimeout(() => {
@@ -372,8 +380,12 @@ export default function DataHygienePage() {
                   type="button"
                   aria-pressed={active}
                   onClick={() => {
-                    setIssueType((cur) => (cur === type ? '' : type));
+                    const next = issueType === type ? '' : type;
+                    setIssueType(next);
                     setPage(1);
+                    if (next !== '') {
+                      scrollToFindings();
+                    }
                   }}
                   className={`flex min-h-12 items-center justify-between rounded-lg border px-3 py-2.5 text-left transition-colors duration-150 ${
                     active
@@ -457,8 +469,12 @@ export default function DataHygienePage() {
                   const selected = !isOperator && opdName === row.opd_name;
                   const toggleOPD = () => {
                     if (isOperator) return;
-                    setOpdName((cur) => (cur === row.opd_name ? '' : row.opd_name));
+                    const next = opdName === row.opd_name ? '' : row.opd_name;
+                    setOpdName(next);
                     setPage(1);
+                    if (next !== '') {
+                      scrollToFindings();
+                    }
                   };
                   return (
                     <tr
@@ -529,7 +545,10 @@ export default function DataHygienePage() {
       </section>
 
       {/* Filter & Daftar Isu Data Hygiene */}
-      <section className="overflow-hidden rounded-xl border border-line bg-surface shadow-xs">
+      <section
+        ref={findingsSectionRef}
+        className="scroll-mt-4 overflow-hidden rounded-xl border border-line bg-surface shadow-xs"
+      >
         <div className="border-b border-line p-4">
           <div className="flex flex-wrap items-center justify-between gap-2 pb-3">
             <div className="flex items-center gap-2">
@@ -623,7 +642,7 @@ export default function DataHygienePage() {
                 <th scope="col" className="px-4 py-3">Jenis Isu &amp; Keparahan</th>
                 <th scope="col" className="px-4 py-3">Detail Temuan</th>
                 <th scope="col" className="px-4 py-3 text-center">Skor</th>
-                <th scope="col" className="px-4 py-3 text-right">Aksi</th>
+                <th scope="col" className="px-4 py-3 text-center">Aksi</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-line">
@@ -721,8 +740,8 @@ export default function DataHygienePage() {
                         {issue.service_score}
                       </span>
                     </td>
-                    <td className="whitespace-nowrap px-4 py-3.5 text-right">
-                      <div className="inline-flex items-center gap-1.5">
+                    <td className="whitespace-nowrap px-4 py-3.5 text-center">
+                      <div className="inline-flex items-center justify-center gap-1.5">
                         <Link
                           to={`/services/${issue.service_id}`}
                           title="Lihat detail layanan"

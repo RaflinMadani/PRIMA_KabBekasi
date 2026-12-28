@@ -134,8 +134,8 @@
 
 @media print {
   @page {
-    size: A4 portrait;
-    margin: 12mm;
+    size: A4 landscape;
+    margin: 0;
   }
 
   html,
@@ -144,6 +144,10 @@
     color: #111827 !important;
     -webkit-print-color-adjust: exact;
     print-color-adjust: exact;
+  }
+
+  body {
+    padding: 12mm !important;
   }
 
   main,
@@ -159,9 +163,21 @@
 
   main {
     padding: 0 !important;
+    overflow: visible !important;
   }
 
-  section,
+  table {
+    width: 100% !important;
+    table-layout: fixed !important;
+  }
+
+  th,
+  td {
+    overflow-wrap: anywhere !important;
+    word-break: break-word !important;
+    white-space: normal !important;
+  }
+
   article,
   tr {
     break-inside: avoid;

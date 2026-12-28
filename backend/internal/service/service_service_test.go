@@ -82,9 +82,24 @@ func TestImportRealPemdigiCatalogCSV(t *testing.T) {
 	if err != nil {
 		t.Fatalf("expected no error importing pemdigi_katalog.csv, got %v", err)
 	}
-	if res.TotalRows != 102 || res.ImportedCount != 102 || res.FailedCount != 0 {
-		t.Fatalf("expected 102/102 imported, got total=%d imported=%d failed=%d errors=%v",
+	if res.TotalRows != 101 || res.ImportedCount != 101 || res.FailedCount != 0 {
+		t.Fatalf("expected 101/101 imported, got total=%d imported=%d failed=%d errors=%v",
 			res.TotalRows, res.ImportedCount, res.FailedCount, res.Errors)
+	}
+}
+
+func TestIsValidHealthStatusFilter(t *testing.T) {
+	valid := []string{"up", "degraded", "down", "down_or_error", "anomaly", "error", "skipped", "unchecked", "ssl_critical"}
+	for _, v := range valid {
+		if !isValidHealthStatusFilter(v) {
+			t.Errorf("expected health_status %q to be valid", v)
+		}
+	}
+	invalid := []string{"", "unknown", "UP", "ssl_expired"}
+	for _, v := range invalid {
+		if isValidHealthStatusFilter(v) {
+			t.Errorf("expected health_status %q to be invalid", v)
+		}
 	}
 }
 

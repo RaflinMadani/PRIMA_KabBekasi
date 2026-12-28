@@ -14,7 +14,7 @@ import {
   XCircle,
 } from 'lucide-react';
 import { useCallback, useEffect, useState } from 'react';
-import { Link } from 'react-router';
+import { Link, useSearchParams } from 'react-router';
 import { useToast } from '../components/ui/Toast';
 import { useAuth } from '../features/auth/AuthContext';
 import HealthStatusBadge from '../features/monitoring/HealthStatusBadge';
@@ -46,9 +46,28 @@ const LIFECYCLE_BADGE: Record<ServiceLifecycleStatus, string> = {
   diarsipkan: 'bg-surface-subtle text-ink-muted ring-line',
 };
 
+const VALID_HEALTH_STATUS_FILTERS = new Set([
+  'up',
+  'degraded',
+  'down',
+  'down_or_error',
+  'anomaly',
+  'error',
+  'skipped',
+  'unchecked',
+  'ssl_critical',
+]);
+
+function parseHealthStatusParam(raw: string | null): string {
+  if (!raw) return '';
+  const trimmed = raw.trim();
+  return VALID_HEALTH_STATUS_FILTERS.has(trimmed) ? trimmed : '';
+}
+
 export default function ServicesPage() {
   const { user } = useAuth();
   const { showToast } = useToast();
+  const [searchParams, setSearchParams] = useSearchParams();
   const isAdmin = user?.role === 'admin_kominfo';
   const isOperator = user?.role === 'operator_opd';
   const canCreate = isAdmin || isOperator;
@@ -62,7 +81,9 @@ export default function ServicesPage() {
   const [category, setCategory] = useState('');
   const [opd, setOpd] = useState('');
   const [lifecycleStatus, setLifecycleStatus] = useState('');
-  const [healthStatus, setHealthStatus] = useState('');
+  const [healthStatus, setHealthStatus] = useState(() =>
+    parseHealthStatusParam(searchParams.get('health_status')),
+  );
   const [includeArchived, setIncludeArchived] = useState(false);
   const [page, setPage] = useState(1);
 
@@ -75,6 +96,16 @@ export default function ServicesPage() {
   const [csvOpen, setCsvOpen] = useState(false);
   const [archivingId, setArchivingId] = useState<number | null>(null);
   const [exportingCsv, setExportingCsv] = useState(false);
+
+  const healthStatusFromUrl = parseHealthStatusParam(searchParams.get('health_status'));
+
+  useEffect(() => {
+    setHealthStatus((prev) => {
+      if (prev === healthStatusFromUrl) return prev;
+      setPage(1);
+      return healthStatusFromUrl;
+    });
+  }, [healthStatusFromUrl]);
 
   // Debounce pencarian agar tidak spam request saat mengetik.
   useEffect(() => {
@@ -316,17 +347,32 @@ export default function ServicesPage() {
               aria-label="Filter Kesehatan"
               value={healthStatus}
               onChange={(e) => {
-                setHealthStatus(e.target.value);
+                const next = parseHealthStatusParam(e.target.value);
+                setHealthStatus(next);
                 setPage(1);
+                setSearchParams(
+                  (prev) => {
+                    const updated = new URLSearchParams(prev);
+                    if (next) {
+                      updated.set('health_status', next);
+                    } else {
+                      updated.delete('health_status');
+                    }
+                    return updated;
+                  },
+                  { replace: true },
+                );
               }}
               className="min-h-11 w-full rounded-lg border border-line-strong bg-surface-elevated px-3 py-2 text-sm text-ink transition-colors duration-150 focus:border-brand sm:min-h-10"
             >
               <option value="">Semua Kesehatan</option>
               <option value="up">UP</option>
               <option value="degraded">Lambat</option>
+              <option value="down_or_error">DOWN / Error</option>
               <option value="down">DOWN</option>
-              <option value="anomaly">Anomali</option>
               <option value="error">Error</option>
+              <option value="ssl_critical">SSL Kritis (&lt; 30 Hari)</option>
+              <option value="anomaly">Anomali Konten</option>
               <option value="unchecked">Belum Dicek</option>
             </select>
           </div>

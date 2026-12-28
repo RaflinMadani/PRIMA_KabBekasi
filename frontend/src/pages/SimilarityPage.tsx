@@ -374,7 +374,7 @@ export default function SimilarityPage() {
           type="button"
           aria-pressed={!category && !reviewStatus}
           onClick={handleResetFilters}
-          className={`flex flex-col justify-between p-4 text-left transition-colors duration-150 ${
+          className={`flex flex-col p-4 text-left transition-colors duration-150 ${
             !category && !reviewStatus
               ? 'bg-brand-soft/75'
               : 'bg-surface hover:bg-surface-subtle/75'
@@ -387,7 +387,6 @@ export default function SimilarityPage() {
           <p className="mt-2 font-display text-2xl font-extrabold tabular-nums text-ink">
             {summary?.total_pairs ?? 0}
           </p>
-          <p className="mt-1 text-xs text-ink-muted">Melewati ambang batas</p>
         </button>
 
         <button
@@ -397,7 +396,7 @@ export default function SimilarityPage() {
             setCategory((cur) => (cur === 'duplikat_entri' ? '' : 'duplikat_entri'));
             setPage(1);
           }}
-          className={`flex flex-col justify-between p-4 text-left transition-colors duration-150 ${
+          className={`flex flex-col p-4 text-left transition-colors duration-150 ${
             category === 'duplikat_entri'
               ? 'bg-status-down-bg'
               : 'bg-surface hover:bg-surface-subtle/75'
@@ -410,7 +409,7 @@ export default function SimilarityPage() {
           <p className="mt-2 font-display text-2xl font-extrabold tabular-nums text-status-down">
             {summary?.category_counts.duplikat_entri ?? 0}
           </p>
-          <p className="mt-1 text-xs text-ink-muted">URL sama atau skor &ge; 90%</p>
+          <p className="mt-1.5 text-xs leading-snug text-ink-muted">Kesamaan URL</p>
         </button>
 
         <button
@@ -420,7 +419,7 @@ export default function SimilarityPage() {
             setCategory((cur) => (cur === 'indikasi_copy_paste' ? '' : 'indikasi_copy_paste'));
             setPage(1);
           }}
-          className={`flex flex-col justify-between p-4 text-left transition-colors duration-150 ${
+          className={`flex flex-col p-4 text-left transition-colors duration-150 ${
             category === 'indikasi_copy_paste'
               ? 'bg-status-warn-bg'
               : 'bg-surface hover:bg-surface-subtle/75'
@@ -433,7 +432,9 @@ export default function SimilarityPage() {
           <p className="mt-2 font-display text-2xl font-extrabold tabular-nums text-status-warn">
             {summary?.category_counts.indikasi_copy_paste ?? 0}
           </p>
-          <p className="mt-1 text-xs text-ink-muted">Deskripsi mirip &ge; 85%</p>
+          <p className="mt-1.5 text-xs leading-snug text-ink-muted">
+            Kesamaan Deskripsi Website di Katalog Pemdigi
+          </p>
         </button>
 
         <button
@@ -443,7 +444,7 @@ export default function SimilarityPage() {
             setCategory((cur) => (cur === 'potensi_irisan_fungsi' ? '' : 'potensi_irisan_fungsi'));
             setPage(1);
           }}
-          className={`flex flex-col justify-between p-4 text-left transition-colors duration-150 ${
+          className={`flex flex-col p-4 text-left transition-colors duration-150 ${
             category === 'potensi_irisan_fungsi'
               ? 'bg-brand-soft'
               : 'bg-surface hover:bg-surface-subtle/75'
@@ -456,7 +457,7 @@ export default function SimilarityPage() {
           <p className="mt-2 font-display text-2xl font-extrabold tabular-nums text-brand-ink">
             {summary?.category_counts.potensi_irisan_fungsi ?? 0}
           </p>
-          <p className="mt-1 text-xs text-ink-muted">Kandidat konsolidasi SPBE</p>
+          <p className="mt-1.5 text-xs leading-snug text-ink-muted">Kandidat konsolidasi SPBE</p>
         </button>
 
         <button
@@ -466,7 +467,7 @@ export default function SimilarityPage() {
             setReviewStatus((cur) => (cur === 'perlu_ditinjau' ? '' : 'perlu_ditinjau'));
             setPage(1);
           }}
-          className={`col-span-2 flex flex-col justify-between p-4 text-left transition-colors duration-150 sm:col-span-2 lg:col-span-1 ${
+          className={`col-span-2 flex flex-col p-4 text-left transition-colors duration-150 sm:col-span-2 lg:col-span-1 ${
             reviewStatus === 'perlu_ditinjau'
               ? 'bg-surface-subtle'
               : 'bg-surface hover:bg-surface-subtle/75'
@@ -479,7 +480,7 @@ export default function SimilarityPage() {
           <p className="mt-2 font-display text-2xl font-extrabold tabular-nums text-ink">
             {summary?.review_counts.perlu_ditinjau ?? 0}
           </p>
-          <p className="mt-1 text-xs text-ink-muted">Menunggu verifikasi admin</p>
+          <p className="mt-1.5 text-xs leading-snug text-ink-muted">Menunggu verifikasi admin</p>
         </button>
       </section>
 
@@ -529,10 +530,14 @@ export default function SimilarityPage() {
               className="min-h-11 w-full rounded-lg border border-line-strong bg-surface-elevated px-3 py-2 text-sm text-ink transition-colors duration-150 focus:border-brand sm:min-h-10"
             >
               <option value="">Semua Status Tinjauan</option>
-              <option value="perlu_ditinjau">Perlu Ditinjau</option>
-              <option value="duplikat_dikonfirmasi">Duplikat Dikonfirmasi</option>
-              <option value="irisan_rekomendasi_integrasi">Irisan: Rekomendasi Integrasi</option>
-              <option value="beda_fungsi_abaikan">Beda Fungsi (Abaikan)</option>
+              <option value="perlu_ditinjau">{SIMILARITY_REVIEW_LABELS.perlu_ditinjau}</option>
+              <option value="duplikat_dikonfirmasi">
+                {SIMILARITY_REVIEW_LABELS.duplikat_dikonfirmasi}
+              </option>
+              <option value="irisan_rekomendasi_integrasi">
+                {SIMILARITY_REVIEW_LABELS.irisan_rekomendasi_integrasi}
+              </option>
+              <option value="beda_fungsi_abaikan">{SIMILARITY_REVIEW_LABELS.beda_fungsi_abaikan}</option>
             </select>
           </div>
 

@@ -134,6 +134,24 @@ func scanServiceWithHealth(row pgx.Row) (ServiceRecord, error) {
 	return s, err
 }
 
+func appendHealthStatusFilter(where []string, args []any, healthStatus string) ([]string, []any) {
+	switch healthStatus {
+	case "":
+		return where, args
+	case "unchecked":
+		return append(where, "s.last_health_status IS NULL"), args
+	case "down_or_error":
+		return append(where, "s.last_health_status IN ('down', 'error')"), args
+	case "ssl_critical":
+		return append(where, "(lhc.ssl_days_remaining IS NOT NULL AND lhc.ssl_days_remaining < 30)"), args
+	case "anomaly":
+		return append(where, "(s.last_health_status = 'anomaly' OR COALESCE(lhc.anomaly_count, 0) > 0)"), args
+	default:
+		args = append(args, healthStatus)
+		return append(where, fmt.Sprintf("s.last_health_status = $%d", len(args))), args
+	}
+}
+
 // List mengembalikan daftar layanan berpaginasi beserta total baris yang cocok filter.
 func (r *ServiceRepository) List(ctx context.Context, filter ServiceFilter) ([]ServiceRecord, int, error) {
 	where := make([]string, 0, 6)
@@ -161,21 +179,14 @@ func (r *ServiceRepository) List(ctx context.Context, filter ServiceFilter) ([]S
 	} else if !filter.IncludeArchived {
 		where = append(where, "s.lifecycle_status <> 'diarsipkan'")
 	}
-	if filter.HealthStatus != "" {
-		if filter.HealthStatus == "unchecked" {
-			where = append(where, "s.last_health_status IS NULL")
-		} else {
-			args = append(args, filter.HealthStatus)
-			where = append(where, fmt.Sprintf("s.last_health_status = $%d", len(args)))
-		}
-	}
+	where, args = appendHealthStatusFilter(where, args, filter.HealthStatus)
 
 	clause := ""
 	if len(where) > 0 {
 		clause = "WHERE " + strings.Join(where, " AND ")
 	}
 
-	countQuery := "SELECT COUNT(*) FROM services s " + clause
+	countQuery := "SELECT COUNT(*) FROM services s " + latestHealthJoin + " " + clause
 	var total int
 	if err := r.pool.QueryRow(ctx, countQuery, args...).Scan(&total); err != nil {
 		return nil, 0, err
@@ -235,14 +246,7 @@ func (r *ServiceRepository) ListAllForExport(ctx context.Context, filter Service
 	} else if !filter.IncludeArchived {
 		where = append(where, "s.lifecycle_status <> 'diarsipkan'")
 	}
-	if filter.HealthStatus != "" {
-		if filter.HealthStatus == "unchecked" {
-			where = append(where, "s.last_health_status IS NULL")
-		} else {
-			args = append(args, filter.HealthStatus)
-			where = append(where, fmt.Sprintf("s.last_health_status = $%d", len(args)))
-		}
-	}
+	where, args = appendHealthStatusFilter(where, args, filter.HealthStatus)
 
 	clause := ""
 	if len(where) > 0 {

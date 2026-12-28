@@ -34,6 +34,7 @@ import {
   downloadSimilarityReportCsv,
   downloadTicketsReportCsv,
 } from '../features/reports/api';
+import { exportExecutivePdf } from '../features/reports/exportExecutivePdf';
 import { ApiError } from '../lib/api-client';
 import { formatDateTimeWIB, formatObservationTime } from '../lib/format-date';
 
@@ -56,9 +57,19 @@ function TelemetryMetric({
 }: TelemetryMetricProps) {
   const content = (
     <div className="flex h-full flex-col justify-between px-4 py-3.5 transition-colors duration-150">
-      <div className="flex items-center gap-2">
-        <span className={`h-2 w-2 shrink-0 rounded-full ${dotClass}`} aria-hidden="true" />
-        <span className="text-xs font-semibold text-ink-muted">{label}</span>
+      <div className="flex items-center justify-between gap-2">
+        <div className="flex items-center gap-2">
+          <span className={`h-2 w-2 shrink-0 rounded-full ${dotClass}`} aria-hidden="true" />
+          <span className="text-xs font-semibold text-ink-muted transition-colors duration-150 group-hover:text-brand-ink group-focus-visible:text-brand-ink">
+            {label}
+          </span>
+        </div>
+        {to && (
+          <ArrowRight
+            className="h-3.5 w-3.5 shrink-0 text-ink-muted/60 transition-transform duration-150 group-hover:translate-x-0.5 group-hover:text-brand-ink group-focus-visible:text-brand-ink print:hidden"
+            aria-hidden="true"
+          />
+        )}
       </div>
       <p className={`mt-2 font-display text-2xl font-bold tabular-nums leading-none ${valueClass}`}>
         {value}
@@ -71,7 +82,7 @@ function TelemetryMetric({
     return (
       <Link
         to={to}
-        className="block bg-surface transition-colors duration-150 hover:bg-surface-subtle/80 active:bg-surface-subtle print:bg-white"
+        className="group block bg-surface transition-colors duration-150 hover:bg-brand-soft/60 active:bg-brand-soft focus-visible:relative focus-visible:z-10 focus-visible:bg-brand-soft/60 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-brand print:bg-white"
       >
         {content}
       </Link>
@@ -91,7 +102,7 @@ export default function DashboardPage() {
   const [batch, setBatch] = useState<BatchRunStatus | null>(null);
   const [loading, setLoading] = useState(true);
   const [triggering, setTriggering] = useState(false);
-  const [exporting, setExporting] = useState<'services' | 'similarity' | 'tickets' | null>(null);
+  const [exporting, setExporting] = useState<'services' | 'similarity' | 'tickets' | 'pdf' | null>(null);
   const [error, setError] = useState<string | null>(null);
 
   const wasRunningRef = useRef(false);
@@ -186,6 +197,29 @@ export default function DashboardPage() {
       }
     } catch (err) {
       setError(err instanceof ApiError ? err.message : 'Gagal mengekspor laporan CSV.');
+    } finally {
+      setExporting(null);
+    }
+  }
+
+  async function handleExportPdf() {
+    if (!summary) {
+      showToast('Data ringkasan belum siap untuk diekspor ke PDF.', 'info');
+      return;
+    }
+    setExporting('pdf');
+    setError(null);
+    try {
+      const filename = await exportExecutivePdf({
+        summary,
+        hygieneSummary,
+        printedBy: user?.full_name ?? null,
+      });
+      showToast(`Ekspor PDF selesai (${filename}).`, 'success');
+    } catch {
+      const message = 'Gagal membuat file PDF laporan eksekutif.';
+      setError(message);
+      showToast(message, 'error');
     } finally {
       setExporting(null);
     }
@@ -341,11 +375,16 @@ export default function DashboardPage() {
           </button>
           <button
             type="button"
-            onClick={() => window.print()}
-            className="inline-flex min-h-11 items-center gap-1.5 rounded-lg border border-line-strong bg-surface px-3 py-1.5 text-xs font-medium text-ink transition-colors duration-150 hover:border-brand hover:bg-brand-soft hover:text-brand-ink active:bg-brand-soft sm:min-h-9"
+            disabled={exporting !== null || !summary}
+            onClick={() => void handleExportPdf()}
+            className="inline-flex min-h-11 items-center gap-1.5 rounded-lg border border-line-strong bg-surface px-3 py-1.5 text-xs font-medium text-ink transition-colors duration-150 hover:border-brand hover:bg-brand-soft hover:text-brand-ink active:bg-brand-soft disabled:opacity-50 sm:min-h-9"
           >
-            <Printer className="h-3.5 w-3.5" aria-hidden="true" />
-            Cetak PDF
+            {exporting === 'pdf' ? (
+              <Loader2 className="h-3.5 w-3.5 animate-spin motion-reduce:animate-none" aria-hidden="true" />
+            ) : (
+              <Printer className="h-3.5 w-3.5" aria-hidden="true" />
+            )}
+            Ekspor PDF
           </button>
         </div>
       </section>
@@ -474,7 +513,7 @@ export default function DashboardPage() {
               sublabel="Respons normal"
               dotClass="bg-status-up"
               valueClass={upCount > 0 ? 'text-status-up' : 'text-ink'}
-              to="/services"
+              to="/services?health_status=up"
             />
             <TelemetryMetric
               label="Lambat"
@@ -482,7 +521,7 @@ export default function DashboardPage() {
               sublabel="Respons lambat"
               dotClass="bg-status-warn"
               valueClass={degradedCount > 0 ? 'text-status-warn' : 'text-ink'}
-              to="/services"
+              to="/services?health_status=degraded"
             />
             <TelemetryMetric
               label="DOWN"
@@ -494,14 +533,14 @@ export default function DashboardPage() {
               }
               dotClass="bg-status-down"
               valueClass={downAndErrorCount > 0 ? 'text-status-down' : 'text-ink'}
-              to="/services"
+              to="/services?health_status=down_or_error"
             />
             <TelemetryMetric
               label="Belum Dicek"
               value={uncheckedCount}
               sublabel="Menunggu pengecekan"
               dotClass="bg-ink-muted"
-              to="/services"
+              to="/services?health_status=unchecked"
             />
             <TelemetryMetric
               label="SSL Kritis"
@@ -513,6 +552,7 @@ export default function DashboardPage() {
               }
               dotClass="bg-status-error"
               valueClass={(summary?.ssl_critical_count ?? 0) > 0 ? 'text-status-error' : 'text-ink'}
+              to="/services?health_status=ssl_critical"
             />
             <TelemetryMetric
               label="Anomali Konten"
@@ -520,6 +560,7 @@ export default function DashboardPage() {
               sublabel="Judol / Defacement"
               dotClass="bg-status-anomaly"
               valueClass={(summary?.anomaly_count ?? 0) > 0 ? 'text-status-anomaly' : 'text-ink'}
+              to="/services?health_status=anomaly"
             />
           </div>
         </article>
@@ -613,8 +654,8 @@ export default function DashboardPage() {
           </Link>
         </div>
 
-        <div className="overflow-x-auto">
-          <table className="min-w-full divide-y divide-line text-left text-sm">
+        <div className="overflow-x-auto print:overflow-visible">
+          <table className="min-w-full divide-y divide-line text-left text-sm print:w-full print:table-fixed">
             <thead className="bg-surface-subtle text-xs font-semibold uppercase tracking-wide text-ink-muted">
               <tr>
                 <th scope="col" className="px-4 py-3">
@@ -695,13 +736,13 @@ export default function DashboardPage() {
                           )}
                         </div>
                         {issue.url && (
-                          <p className="truncate font-mono text-xs text-ink-muted">
+                          <p className="truncate font-mono text-xs text-ink-muted print:whitespace-normal print:break-all">
                             {issue.url}
                           </p>
                         )}
                       </div>
                     </td>
-                    <td className="px-4 py-3.5 text-ink">{issue.opd_name}</td>
+                    <td className="px-4 py-3.5 text-ink print:whitespace-normal print:break-words">{issue.opd_name}</td>
                     <td className="whitespace-nowrap px-4 py-3.5">
                       <HealthStatusBadge
                         status={issue.last_health_status}
@@ -736,13 +777,13 @@ export default function DashboardPage() {
                         )}
                       </div>
                       {issue.anomaly_flags.length > 0 && (
-                        <p className="mt-1.5 flex items-center gap-1 truncate text-xs font-medium text-status-anomaly">
+                        <p className="mt-1.5 flex items-center gap-1 truncate text-xs font-medium text-status-anomaly print:whitespace-normal print:break-words">
                           <AlertOctagon className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-                          <span className="truncate">Kata kunci: {issue.anomaly_flags.join(', ')}</span>
+                          <span className="truncate print:whitespace-normal print:break-words">Kata kunci: {issue.anomaly_flags.join(', ')}</span>
                         </p>
                       )}
                       {issue.error_message && (
-                        <p className="mt-1 truncate text-xs text-ink-muted" title={issue.error_message}>
+                        <p className="mt-1 truncate text-xs text-ink-muted print:whitespace-normal print:break-words" title={issue.error_message}>
                           {issue.error_message}
                         </p>
                       )}

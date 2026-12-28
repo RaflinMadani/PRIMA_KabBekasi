@@ -594,7 +594,7 @@ func isValidCatalogSource(v string) bool {
 
 func isValidHealthStatusFilter(v string) bool {
 	switch v {
-	case "up", "degraded", "down", "anomaly", "error", "skipped", "unchecked":
+	case "up", "degraded", "down", "down_or_error", "anomaly", "error", "skipped", "unchecked", "ssl_critical":
 		return true
 	default:
 		return false
