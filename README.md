@@ -1,33 +1,289 @@
-# PRIMA Kabupaten Bekasi (Tahap 6: Konsistensi 409 Tiket, Waktu WIB & Polish Konsol)
+# PRIMA: Pemantauan, Rasionalisasi, Inventaris, & Monitoring Aplikasi Kabupaten Bekasi
 
-**PRIMA** (*Pemantauan, Rasionalisasi, Inventaris, & Monitoring Aplikasi*) adalah platform tata kelola, audit kualitas data, rasionalisasi aplikasi SPBE, dan pemantauan kesehatan layanan digital **Pemerintah Kabupaten Bekasi** untuk **Diskominfosantik**.
+[![Go](https://img.shields.io/badge/Go-1.27.5-00ADD8?style=for-the-badge&logo=go&logoColor=white)](https://go.dev/)
+[![Chi](https://img.shields.io/badge/Chi-v5.5.0-00ADD8?style=for-the-badge&logo=go&logoColor=white)](https://go-chi.io/)
+[![PostgreSQL](https://img.shields.io/badge/PostgreSQL-14+-4169E1?style=for-the-badge&logo=postgresql&logoColor=white)](https://www.postgresql.org/)
+[![React](https://img.shields.io/badge/React-19.3-61DAFB?style=for-the-badge&logo=react&logoColor=black)](https://react.dev/)
+[![TypeScript](https://img.shields.io/badge/TypeScript-7.1-3178C6?style=for-the-badge&logo=typescript&logoColor=white)](https://www.typescriptlang.org/)
+[![Vite](https://img.shields.io/badge/Vite-8.4-646CFF?style=for-the-badge&logo=vite&logoColor=white)](https://vite.dev/)
+[![Tailwind CSS](https://img.shields.io/badge/Tailwind_CSS-v4.3-06B6D4?style=for-the-badge&logo=tailwindcss&logoColor=white)](https://tailwindcss.com/)
 
-Branch `Tahap_6` berfokus pada penyempurnaan konsistensi respons API anti-duplikasi tiket, standardisasi waktu pengamatan WIB, serta penyempurnaan antarmuka konsol operasional lintas seluruh modul.
+**PRIMA** adalah platform terpadu tata kelola, audit kualitas data, rasionalisasi aplikasi SPBE, dan pemantauan kesehatan layanan digital milik **Pemerintah Kabupaten Bekasi** yang dikembangkan untuk **Dinas Komunikasi, Informatika, Persandian dan Statistik (Diskominfosantik)**. Sistem ini menyatukan inventaris **101 layanan digital Pemdigi lintas 21 Perangkat Daerah (OPD)** ke dalam satu dasbor operasional yang cepat, deterministik, transparan, dan dapat diaudit.
 
-## Cakupan Fitur hingga Tahap 6
-- **Seluruh 4 Pilar Lengkap (Tahap 1-5):** Auth RBAC 3 peran, Katalog Layanan + Import CSV, Pilar 1 External Health Check + Anti-SSRF, Pilar 2 Data Hygiene Audit, Pilar 3 Kemiripan Fungsi TF-IDF Cosine + Jaccard, serta Pilar 4 Tiket, Eskalasi BEKASIKAB-CSIRT, Audit Trail *append-only*, dan Ekspor CSV UTF-8 BOM.
-- **Konsistensi `409 Conflict` Anti-Duplikasi Tiket:** Pengecekan pra-insert dan fallback PostgreSQL `SQLSTATE 23505` sama-sama mengembalikan `error.details.existing_ticket_id` dan `existing_ticket_code`, dilengkapi *auto-scroll* ke banner peringatan dan tombol langsung **"Buka Tiket yang Ada"** pada `CreateTicketModal`.
-- **Standardisasi Waktu WIB & Polish UI:** Formatter waktu WIB terpusat (`src/lib/format-date.ts`), pembersihan istilah teknis `snake_case` pada tampilan pengguna, sidebar tetap setinggi layar (`select-none`) dengan logo Diskominfosantik, serta judul tab dan favicon konsol `PRIMA KABUPATEN BEKASI`.
+---
 
-## Menjalankan Secara Lokal (Windows PowerShell)
+## Deskripsi Proyek
+
+Pengelolaan lebih dari seratus aplikasi daerah lintas OPD kerap menghadapi empat tantangan operasional utama: gangguan layanan dan sertifikat SSL kedaluwarsa yang terlambat diketahui, data katalog Pemdigi yang tidak seragam atau mengandung entri duplikat, tingginya beban audit manual untuk membandingkan ribuan pasangan aplikasi guna rasionalisasi SPBE, serta tindak lanjut gangguan antar-OPD dan tim keamanan siber tanpa jejak akuntabilitas yang jelas.
+
+PRIMA menyelesaikan masalah tersebut melalui **Manajemen Katalog Terpadu** dan **4 Pilar Fungsional Utama**:
+
+- **Manajemen Katalog Layanan & Kontrol Akses (RBAC):** Inventarisasi terpusat 101 layanan digital Pemdigi dan aplikasi internal lintas 21 OPD, lengkap dengan impor massal CSV, pencarian dan filter multi-kriteria (tersinkronisasi lewat URL), pengarsipan aman (*soft delete*), serta pemisahan hak akses untuk **Admin Kominfo**, **Tim CSIRT**, dan **Operator OPD**.
+- **Pilar 1 (Pemantauan Kesehatan Layanan / External Health Check):** Pengecekan ketersediaan HTTP, waktu respons (latensi), masa aktif sertifikat SSL/TLS, judul halaman, serta deteksi dini anomali konten (indikasi *defacement* maupun sisipan konten judi online) secara manual maupun terjadwal. Secara default, pemantauan otomatis difokuskan pada **58 layanan `lokal_pemkab`** agar bebas *false alarm* dari 41 aplikasi pusat dan 2 aplikasi non-web. Seluruh **6 kartu status di Dashboard** (`UP`, `Lambat`, `DOWN`, `Belum Dicek`, `SSL Kritis`, `Anomali Konten`) dapat diklik langsung menuju filter Katalog Layanan.
+- **Pilar 2 (Audit Kebersihan Data / Data Hygiene Audit):** Penilaian otomatis kualitas katalog berdasarkan 7 aturan objektif (URL kosong/tidak valid, duplikat URL, duplikat nama layanan, kontak PIC kosong, deskripsi kosong/terlalu pendek, URL tidak aktif, dan ketidaksesuaian metadata halaman), lengkap dengan **Skor Kebersihan Data (0-100)** keseluruhan, peringkat per OPD, serta *auto-scroll* otomatis ke daftar temuan saat kategori isu atau OPD dipilih.
+- **Pilar 3 (Penyaring Kemiripan Fungsi & Rasionalisasi SPBE):** Pemindaian otomatis 5.050 kombinasi pasangan dari 101 layanan aktif (terverifikasi mendeteksi 17 pasangan nyata) dengan ringkasan kategori ramah pengguna (*Kesamaan URL*, *Kesamaan Deskripsi Website di Katalog Pemdigi*, *Irisan Fungsi*) beserta bukti kata kunci beririsan dan alur tinjauan manusia (`Perlu Ditinjau`, `Duplikat Dikonfirmasi`, `Beririsan dapat di Integrasikan`, `Beda Fungsi`).
+- **Pilar 4 (Manajemen Tiket, Eskalasi BEKASIKAB-CSIRT, & Pelaporan):** Pencatatan tindak lanjut insiden secara manual maupun 1-klik langsung dari temuan Pilar 1-3 dengan alur status terkendali, proteksi anti-duplikasi tiket aktif, jalur eskalasi ke **BEKASIKAB-CSIRT**, riwayat audit yang tidak dapat diubah (*append-only*), **Ekspor PDF Laporan Eksekutif A4 Landscape** (unduh langsung tanpa watermark header/footer browser), serta ekspor CSV UTF-8 BOM siap buka di Microsoft Excel.
+
+---
+
+## Pratinjau Antarmuka & Skenario
+
+Berikut tangkapan layar tampilan utama aplikasi PRIMA serta lingkungan simulasi Virtual Mock Website pada resolusi desktop (`1440x900`):
+
+### 1. Halaman Login
+Tampilan autentikasi berbasis sesi cookie `HttpOnly` untuk Admin Diskominfo, Tim CSIRT, dan Operator OPD.
+
+![Halaman Login PRIMA](./docs/screenshots/01-login.png)
+
+### 2. Dashboard Utama
+Ringkasan KPI kesehatan layanan aktif, 6 kartu status pemantauan yang seluruhnya dapat diklik langsung ke filter Katalog Layanan (`UP`, `Lambat`, `DOWN`, `Belum Dicek`, `SSL Kritis`, `Anomali Konten`), tombol **Ekspor PDF** A4 Landscape & CSV, indikator tata kelola, serta tabel layanan prioritas bermasalah.
+
+![Dashboard Utama PRIMA](./docs/screenshots/02-dashboard.png)
+
+### 3. Katalog Layanan
+Daftar inventaris 101 layanan digital Pemdigi lintas 21 OPD dengan pencarian, filter multi-kriteria (termasuk sinkronisasi query URL `?health_status=...`), impor CSV, dan ekspor data.
+
+![Katalog Layanan PRIMA](./docs/screenshots/03-katalog-layanan.png)
+
+### 4. Detail Layanan & Grafik Latensi
+Rincian status kesehatan terakhir, informasi masa aktif sertifikat TLS/SSL, grafik riwayat latensi respons, dan log pengecekan per layanan.
+
+![Detail Layanan PRIMA](./docs/screenshots/04-detail-layanan.png)
+
+### 5. Audit Kebersihan Data (*Data Hygiene*)
+Ringkasan skor kebersihan katalog keseluruhan, 7 kategori pelanggaran dengan *auto-scroll* ke daftar temuan, peringkat kepatuhan per OPD, dan tabel temuan dengan tombol aksi rata tengah.
+
+![Audit Kebersihan Data PRIMA](./docs/screenshots/05-audit-hygiene.png)
+
+### 6. Kemiripan & Rasionalisasi Layanan
+Hasil pemindaian TF-IDF Cosine dan Jaccard terhadap pasangan layanan yang beririsan lengkap dengan ringkasan kategori sederhana, kata kunci pemicu, dan filter status tinjauan (`Perlu Ditinjau`, `Duplikat Dikonfirmasi`, `Beririsan dapat di Integrasikan`, `Beda Fungsi`).
+
+![Kemiripan dan Rasionalisasi Layanan PRIMA](./docs/screenshots/06-kemiripan-rasionalisasi.png)
+
+### 7. Daftar Tiket & Eskalasi
+Daftar tiket penanganan insiden lintas pilar beserta ringkasan status, filter prioritas, dan akses langsung ke rincian tindak lanjut.
+
+![Daftar Tiket dan Eskalasi PRIMA](./docs/screenshots/07-tiket-eskalasi.png)
+
+### 8. Detail Tiket & Audit Trail
+Rincian tiket insiden lengkap dengan stepper transisi status terkendali, catatan penyelesaian, dan kronologi aktivitas *append-only*.
+
+![Detail Tiket dan Audit Trail PRIMA](./docs/screenshots/08-detail-tiket.png)
+
+### 9. Panel Kontrol Virtual Mock Website (Sandbox)
+Antarmuka kendali skenario pengujian lokal (`127.0.0.1:9090/control`) untuk mengubah status HTTP, latensi, dan simulasi anomali secara langsung.
+
+![Panel Kontrol Virtual Mock Website](./docs/screenshots/09-sandbox-control.png)
+
+### 10. Contoh Halaman Target Sandbox (Anomali Konten)
+Contoh halaman simulasi portal layanan OPD (`/sites/anomali-judol`) yang memuat indikasi sisipan konten untuk menguji detektor anomali PRIMA.
+
+![Contoh Halaman Target Sandbox](./docs/screenshots/10-sandbox-target.png)
+
+---
+
+## Tech Stack
+
+- **Backend:** [Go 1.27.5](https://go.dev/) dengan router [Chi v5](https://go-chi.io/) (`v5.5.0`), driver native [pgx/v5](https://github.com/jackc/pgx) (`v5.13.0` / `pgxpool`), dan [godotenv](https://github.com/joho/godotenv) (`v1.5.1`).
+- **Sandbox Uji Lokal:** `cmd/mocksite` (Go `net/http` + `html/template`), biner Virtual Mock Website Sandbox terpisah pada `127.0.0.1:9090` dengan panel kontrol real-time dan 11 skenario uji Pilar 1-4.
+- **Database:** [PostgreSQL 14+](https://www.postgresql.org/) lokal dengan migrasi SQL transaksional di folder `migrations/`.
+- **Frontend:** [React 19](https://react.dev/) (`19.3.1`), [TypeScript](https://www.typescriptlang.org/) (`7.1.2`), [Vite](https://vite.dev/) (`8.4.5`), [React Router](https://reactrouter.com/) (`8.5.5`), [Tailwind CSS v4](https://tailwindcss.com/) (`4.3.5`, tema EMQX-Warm Emerald), ikon [Lucide React](https://lucide.dev/) (`1.96.0`), serta [jsPDF](https://github.com/parallax/jsPDF) (`4.2.1`) dan [jsPDF-AutoTable](https://github.com/simonbengtsson/jsPDF-AutoTable) (`5.0.9`) untuk ekspor langsung PDF Laporan Eksekutif A4 Landscape.
+- **Keamanan:** Hash kata sandi [`bcrypt`](https://pkg.go.dev/golang.org/x/crypto/bcrypt), sesi JWT HS256 ([`golang-jwt/jwt/v5`](https://github.com/golang-jwt/jwt)) dalam cookie `HttpOnly` (`SameSite=Lax`), CORS *allowlist* ketat, proteksi Anti-SSRF (dengan gerbang dev-only *fail-closed* `MONITOR_DEV_ALLOWLIST_HOSTS`), kueri SQL terparameterisasi, serta sanitasi ekspor CSV.
+- **Lingkungan Runtime:** Native **Windows (PowerShell)**, berjalan langsung secara lokal tanpa Docker.
+
+---
+
+## Struktur Direktori Utama
+
+```text
+PRIMA_KabBekasi/
+├── README.md                              # Dokumentasi ringkas & panduan instalasi lokal
+├── ARCHITECTURE.md                        # Spesifikasi teknis lengkap, ERD, algoritma, & katalog API
+├── docs/
+│   ├── hasil ekspor/                      # Contoh keluaran ekspor PDF A4 Landscape & CSV UTF-8 BOM
+│   └── screenshots/                       # 10 tangkapan layar aplikasi & Virtual Mock Website (1440x900)
+├── migrations/                            # Skema & migrasi SQL PostgreSQL (berurutan 001-004)
+│   ├── 001_init_schema.sql                # 6 tabel inti, constraint CHECK, index, & trigger append-only
+│   ├── 002_health_checks_metadata.sql     # Penambahan kolom final_url & ssl_issuer pada health_checks
+│   ├── 003_similarity_metadata.sql        # Metadata kategori, kata kunci beririsan, & status tinjauan Pilar 3
+│   └── 004_tickets_metadata.sql           # Sequence kode tiket, relasi lintas pilar, & indeks anti-duplikasi
+├── backend/                               # REST API Server, CLI Seeder, & Sandbox Mocksite (Go)
+│   ├── .env.example                       # Template konfigurasi environment backend
+│   ├── go.mod                             # Definisi modul & dependensi Go
+│   ├── seed/
+│   │   ├── pemdigi_katalog.csv            # Dataset 101 layanan digital Pemdigi lintas 21 OPD
+│   │   └── sandbox_mock_services.csv      # 12 layanan uji virtual untuk skenario Pilar 1-4 (127.0.0.1:9090)
+│   ├── cmd/
+│   │   ├── api/main.go                    # Entry point HTTP server, scheduler opsional, & graceful shutdown
+│   │   ├── seed/main.go                   # CLI pembuat akun admin awal & impor katalog CSV
+│   │   └── mocksite/                      # Server Virtual Mock Website Sandbox (127.0.0.1:9090)
+│   └── internal/
+│       ├── auth/                          # Konstanta RBAC, JWT HS256 manager, & context identity
+│       ├── config/                        # Pemetaan & validasi konfigurasi .env / OS environment
+│       ├── database/                      # Konfigurasi connection pool PostgreSQL (pgxpool)
+│       ├── httpx/                         # Helper envelope response JSON standar & kode error
+│       ├── middleware/                    # Auth, RBAC, CORS allowlist, logging, recoverer, security headers
+│       ├── monitor/                       # Anti-SSRF DialContext, HTTP/TLS checker, & detektor anomali konten
+│       ├── hygiene/                       # Engine audit deterministik Data Hygiene (7 aturan & skor 0-100)
+│       ├── similarity/                    # Engine TF-IDF Cosine + Jaccard murni Go & stopword pemerintahan
+│       ├── router/                        # Registrasi middleware global & seluruh 30 route /api/v1
+│       ├── handler/                       # Lapisan HTTP handler untuk seluruh modul API
+│       ├── service/                       # Logika bisnis, worker pool, state machine tiket, & ekspor CSV
+│       └── repository/                    # Kueri SQL PostgreSQL terparameterisasi & transaksi atomik
+└── frontend/                              # Single Page Application (React + TypeScript + Vite)
+    ├── .env.example                       # Template konfigurasi base URL API frontend
+    ├── index.html                         # Dokumen utama, Google Fonts, favicon PRIMA, & judul PRIMA KABUPATEN BEKASI
+    ├── package.json                       # Script & dependensi npm frontend (termasuk jspdf & jspdf-autotable)
+    ├── vite.config.ts                     # Konfigurasi Vite + Tailwind CSS v4 (port tetap 5173)
+    ├── public/                            # Aset statis, logo resmi PRIMA, & logo Diskominfosantik
+    └── src/
+        ├── App.tsx                        # Definisi rute aplikasi, AuthProvider, ToastProvider, & ProtectedRoute
+        ├── config/                        # Validasi env frontend & konfigurasi menu navigasi sidebar
+        ├── lib/                           # API client terpusat (cookie + ApiError) & formatter waktu WIB
+        ├── types/                         # Tipe TypeScript envelope respons API
+        ├── components/
+        │   ├── layout/                    # Kerangka AppLayout, Sidebar tetap, & Header + dukungan cetak
+        │   └── ui/                        # Toast.tsx (notifikasi terpusat) & CursorLogoTrail.tsx
+        ├── features/
+        │   ├── reports/                   # api.ts (CSV UTF-8 BOM) & exportExecutivePdf.ts (PDF A4 Landscape)
+        │   └── ...                        # Modul domain: auth, health, services, monitoring, hygiene, similarity, tickets
+        └── pages/                         # Halaman Login, Dashboard, Katalog, Detail Layanan, Hygiene, Kemiripan, & Tiket
+```
+
+---
+
+## Panduan Instalasi Lokal
+
+Seluruh perintah di bawah ini dirancang untuk dijalankan langsung pada **Windows PowerShell**.
+
+### 1. Prasyarat
+Pastikan perangkat telah terpasang:
+- **Go** versi `1.27.5` (atau sesuai `backend/go.mod`)
+- **Node.js** versi `20+` beserta **npm**
+- **PostgreSQL** versi `14+` beserta utilitas CLI `psql` yang terdaftar di `PATH`
+- **Git**
+
+### 2. Kloning Repositori
 ```powershell
-# 1. Jalankan migrasi 001-004
+git clone -b main https://github.com/RaflinMadani/PRIMA_KabBekasi.git
+cd PRIMA_KabBekasi
+```
+
+### 3. Persiapan Database PostgreSQL & Migrasi Skema
+Buat role dan database `prima_db`, lalu jalankan seluruh file migrasi SQL secara berurutan dari `001` hingga `004`:
+
+```powershell
+psql -U postgres -c "CREATE ROLE prima LOGIN PASSWORD 'ganti_password_ini';"
+psql -U postgres -c "CREATE DATABASE prima_db OWNER prima;"
+
 psql -U prima -d prima_db -f migrations/001_init_schema.sql
 psql -U prima -d prima_db -f migrations/002_health_checks_metadata.sql
 psql -U prima -d prima_db -f migrations/003_similarity_metadata.sql
 psql -U prima -d prima_db -f migrations/004_tickets_metadata.sql
+```
 
-# 2. Backend
+### 4. Konfigurasi File `.env` Backend & Frontend
+Salin template `.env.example` pada masing-masing direktori:
+
+```powershell
+Copy-Item backend\.env.example backend\.env
+Copy-Item frontend\.env.example frontend\.env
+```
+
+Buka `backend\.env` dan sesuaikan minimal variabel wajib berikut (`JWT_SECRET` wajib minimal **32 karakter**):
+
+```env
+APP_ENV=development
+HTTP_ADDR=:8080
+DATABASE_URL=postgres://prima:ganti_password_ini@localhost:5432/prima_db?sslmode=disable
+CORS_ALLOWED_ORIGINS=http://localhost:5173
+JWT_SECRET=ganti_dengan_secret_acak_minimal_32_karakter
+JWT_TTL_HOURS=24
+MONITOR_ENABLED=false
+```
+
+Pastikan isi `frontend\.env` mengarah ke alamat REST API backend lokal:
+
+```env
+VITE_API_BASE_URL=http://localhost:8080/api/v1
+```
+
+### 5. Seeding Akun Awal & Katalog 101 Layanan Pemdigi
+Jalankan CLI seeder dari direktori `backend` untuk membuat akun awal `admin_kominfo` sekaligus mengimpor dataset 101 layanan Pemdigi lintas 21 OPD:
+
+```powershell
 cd backend
-Copy-Item .env.example .env
-go test ./...
 go run ./cmd/seed -csv seed/pemdigi_katalog.csv
-go run ./cmd/api
+```
 
-# 3. Frontend (terminal terpisah)
+> Bila hanya ingin membuat akun admin tanpa mengimpor CSV, jalankan `go run ./cmd/seed`.
+
+### 6. Menjalankan Backend & Frontend
+Buka **dua jendela PowerShell terpisah**:
+
+**Terminal 1 (Backend API - Go):**
+```powershell
+cd backend
+go run ./cmd/api
+```
+- Endpoint pemeriksaan kesehatan API: `http://localhost:8080/api/v1/health`
+
+**Terminal 2 (Frontend SPA - Vite):**
+```powershell
 cd frontend
-Copy-Item .env.example .env
 npm install
-npm run typecheck
 npm run dev
 ```
+- Alamat aplikasi web PRIMA: `http://localhost:5173`
+
+### 7. Opsional: Menjalankan Virtual Mock Website Sandbox (Development)
+Untuk demonstrasi atau pengujian deterministik seluruh skenario Pilar 1-4 tanpa bergantung pada situs eksternal:
+1. Tambahkan `MONITOR_DEV_ALLOWLIST_HOSTS=127.0.0.1:9090` pada `backend\.env` (hanya aktif saat `APP_ENV=development`), lalu mulai ulang `go run ./cmd/api`.
+2. Jalankan server sandbox di terminal terpisah dan (opsional) impor 12 layanan uji virtual:
+
+```powershell
+cd backend
+go run ./cmd/seed -csv seed/sandbox_mock_services.csv
+go run ./cmd/mocksite
+```
+- Panel kontrol sandbox: `http://127.0.0.1:9090/control`
+
+### 8. Menjalankan Pengujian & Validasi Build
+Jalankan seluruh 40 unit test backend (9 paket) dan verifikasi kompilasi TypeScript + bundle produksi frontend:
+
+```powershell
+# Pengujian backend (unit test seluruh modul inti)
+cd backend
+go test ./...
+
+# Verifikasi typecheck & production build frontend
+cd ..\frontend
+npm run typecheck
+npm run build
+```
+
+---
+
+## Kredensial Dasbor (Demo / Development Mode)
+
+CLI `go run ./cmd/seed` secara default membuat satu akun administrator awal menggunakan nilai dari `SEED_ADMIN_USERNAME`, `SEED_ADMIN_PASSWORD`, dan `SEED_ADMIN_FULL_NAME` di `backend/.env` (atau nilai bawaan berikut bila variabel tersebut tidak diisi):
+
+| Username | Password Default | Peran (Role) | Unit / OPD |
+|----------|------------------|--------------|------------|
+| `admin` | `AdminPRIMA2026!` | `admin_kominfo` | Diskominfosantik Kabupaten Bekasi |
+
+> **Peringatan Keamanan:** Kredensial di atas beserta contoh `JWT_SECRET` hanya diperuntukkan bagi pengembangan dan demonstrasi lokal. Segera ganti `JWT_SECRET`, kata sandi database PostgreSQL, dan kata sandi akun `admin` serta atur `APP_ENV=production` sebelum digunakan pada lingkungan produksi.
+
+---
+
+## Dokumentasi Teknis Lengkap
+
+Untuk pembahasan teknis yang menyeluruh (mencakup arsitektur tingkat tinggi, *Architecture Decision Records* (ADR), skema ERD dan detail seluruh tabel PostgreSQL, bedah matematis & alur kerja keempat pilar, matriks RBAC, katalog lengkap 30 endpoint REST `/api/v1`, serta strategi pengujian 40 test case), silakan merujuk langsung ke:
+
+**[ARCHITECTURE.md](./ARCHITECTURE.md)**
+
+---
+
+## Lisensi
+
+Dikembangkan secara khusus untuk mendukung inisiatif tata kelola layanan digital, audit inventaris aplikasi, keamanan layanan web, dan rasionalisasi **Sistem Pemerintahan Berbasis Elektronik (SPBE)** di lingkungan **Dinas Komunikasi, Informatika, Persandian dan Statistik (Diskominfosantik) Pemerintah Kabupaten Bekasi**.
