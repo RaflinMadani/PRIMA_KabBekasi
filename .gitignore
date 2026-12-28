@@ -49,9 +49,12 @@ GEMINI.md
 .github/copilot-instructions.md
 
 # Local reports & presentation generators
-docs/laporan akhir/
+docs/Laporan dan PPT/
 scripts/
 *.pptx
+ppt_cache/
+ppt_qa/
+qa_preview/
 ~$*
 
 # Python cache

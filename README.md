@@ -33,52 +33,52 @@ Berikut tangkapan layar tampilan utama aplikasi PRIMA serta lingkungan simulasi 
 ### 1. Halaman Login
 Tampilan autentikasi berbasis sesi cookie `HttpOnly` untuk Admin Diskominfo, Tim CSIRT, dan Operator OPD.
 
-![Halaman Login PRIMA](./docs/screenshots/01-login.png)
+![Halaman Login PRIMA](./docs/Dokumentasi%20Program/01-login.png)
 
 ### 2. Dashboard Utama
 Ringkasan KPI kesehatan layanan aktif, 6 kartu status pemantauan yang seluruhnya dapat diklik langsung ke filter Katalog Layanan (`UP`, `Lambat`, `DOWN`, `Belum Dicek`, `SSL Kritis`, `Anomali Konten`), tombol **Ekspor PDF** A4 Landscape & CSV, indikator tata kelola, serta tabel layanan prioritas bermasalah.
 
-![Dashboard Utama PRIMA](./docs/screenshots/02-dashboard.png)
+![Dashboard Utama PRIMA](./docs/Dokumentasi%20Program/02-dashboard.png)
 
 ### 3. Katalog Layanan
 Daftar inventaris 101 layanan digital Pemdigi lintas 21 OPD dengan pencarian, filter multi-kriteria (termasuk sinkronisasi query URL `?health_status=...`), impor CSV, dan ekspor data.
 
-![Katalog Layanan PRIMA](./docs/screenshots/03-katalog-layanan.png)
+![Katalog Layanan PRIMA](./docs/Dokumentasi%20Program/03-katalog-layanan.png)
 
 ### 4. Detail Layanan & Grafik Latensi
 Rincian status kesehatan terakhir, informasi masa aktif sertifikat TLS/SSL, grafik riwayat latensi respons, dan log pengecekan per layanan.
 
-![Detail Layanan PRIMA](./docs/screenshots/04-detail-layanan.png)
+![Detail Layanan PRIMA](./docs/Dokumentasi%20Program/04-detail-layanan.png)
 
 ### 5. Audit Kebersihan Data (*Data Hygiene*)
 Ringkasan skor kebersihan katalog keseluruhan, 7 kategori pelanggaran dengan *auto-scroll* ke daftar temuan, peringkat kepatuhan per OPD, dan tabel temuan dengan tombol aksi rata tengah.
 
-![Audit Kebersihan Data PRIMA](./docs/screenshots/05-audit-hygiene.png)
+![Audit Kebersihan Data PRIMA](./docs/Dokumentasi%20Program/05-audit-hygiene.png)
 
 ### 6. Kemiripan & Rasionalisasi Layanan
 Hasil pemindaian TF-IDF Cosine dan Jaccard terhadap pasangan layanan yang beririsan lengkap dengan ringkasan kategori sederhana, kata kunci pemicu, dan filter status tinjauan (`Perlu Ditinjau`, `Duplikat Dikonfirmasi`, `Beririsan dapat di Integrasikan`, `Beda Fungsi`).
 
-![Kemiripan dan Rasionalisasi Layanan PRIMA](./docs/screenshots/06-kemiripan-rasionalisasi.png)
+![Kemiripan dan Rasionalisasi Layanan PRIMA](./docs/Dokumentasi%20Program/06-kemiripan-rasionalisasi.png)
 
 ### 7. Daftar Tiket & Eskalasi
 Daftar tiket penanganan insiden lintas pilar beserta ringkasan status, filter prioritas, dan akses langsung ke rincian tindak lanjut.
 
-![Daftar Tiket dan Eskalasi PRIMA](./docs/screenshots/07-tiket-eskalasi.png)
+![Daftar Tiket dan Eskalasi PRIMA](./docs/Dokumentasi%20Program/07-tiket-eskalasi.png)
 
 ### 8. Detail Tiket & Audit Trail
 Rincian tiket insiden lengkap dengan stepper transisi status terkendali, catatan penyelesaian, dan kronologi aktivitas *append-only*.
 
-![Detail Tiket dan Audit Trail PRIMA](./docs/screenshots/08-detail-tiket.png)
+![Detail Tiket dan Audit Trail PRIMA](./docs/Dokumentasi%20Program/08-detail-tiket.png)
 
 ### 9. Panel Kontrol Virtual Mock Website (Sandbox)
 Antarmuka kendali skenario pengujian lokal (`127.0.0.1:9090/control`) untuk mengubah status HTTP, latensi, dan simulasi anomali secara langsung.
 
-![Panel Kontrol Virtual Mock Website](./docs/screenshots/09-sandbox-control.png)
+![Panel Kontrol Virtual Mock Website](./docs/Dokumentasi%20Program/09-sandbox-control.png)
 
 ### 10. Contoh Halaman Target Sandbox (Anomali Konten)
 Contoh halaman simulasi portal layanan OPD (`/sites/anomali-judol`) yang memuat indikasi sisipan konten untuk menguji detektor anomali PRIMA.
 
-![Contoh Halaman Target Sandbox](./docs/screenshots/10-sandbox-target.png)
+![Contoh Halaman Target Sandbox](./docs/Dokumentasi%20Program/10-sandbox-target.png)
 
 ---
 
@@ -100,8 +100,8 @@ PRIMA_KabBekasi/
 ├── README.md                              # Dokumentasi ringkas & panduan instalasi lokal
 ├── ARCHITECTURE.md                        # Spesifikasi teknis lengkap, ERD, algoritma, & katalog API
 ├── docs/
-│   ├── hasil ekspor/                      # Contoh keluaran ekspor PDF A4 Landscape & CSV UTF-8 BOM
-│   └── screenshots/                       # 10 tangkapan layar aplikasi & Virtual Mock Website (1440x900)
+│   ├── Dokumentasi Program/               # 10 tangkapan layar aplikasi & Virtual Mock Website (1440x900)
+│   └── Export Format/                     # Contoh keluaran ekspor PDF A4 Landscape & CSV UTF-8 BOM
 ├── migrations/                            # Skema & migrasi SQL PostgreSQL (berurutan 001-004)
 │   ├── 001_init_schema.sql                # 6 tabel inti, constraint CHECK, index, & trigger append-only
 │   ├── 002_health_checks_metadata.sql     # Penambahan kolom final_url & ssl_issuer pada health_checks
