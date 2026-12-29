@@ -13,6 +13,7 @@
 *.secret
 *credentials*.json
 *.dump
+backups/
 *.sqlite
 *.db
 

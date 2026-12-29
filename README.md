@@ -116,7 +116,7 @@ PRIMA_KabBekasi/
 │   ├── .env.example                       # Template konfigurasi environment backend
 │   ├── go.mod                             # Definisi modul & dependensi Go
 │   ├── seed/
-│   │   ├── pemdigi_katalog.csv            # Dataset 101 layanan digital Pemdigi lintas 21 OPD
+│   │   ├── pemdigi_katalog.csv            # Dataset 101 layanan digital Pemdigi lintas 21 OPD (kolom PIC dikosongkan)
 │   │   └── sandbox_mock_services.csv      # 12 layanan uji virtual untuk skenario Pilar 1-4 (127.0.0.1:9090)
 │   ├── cmd/
 │   │   ├── api/main.go                    # Entry point HTTP server, scheduler opsional, & graceful shutdown
@@ -230,6 +230,7 @@ go run ./cmd/seed -csv seed/pemdigi_katalog.csv
 ```
 
 > Bila hanya ingin membuat akun admin tanpa mengimpor CSV, jalankan `go run ./cmd/seed`.
+> Kolom `pic_name` dan `pic_contact` pada `backend/seed/pemdigi_katalog.csv` sengaja dikosongkan (tanpa data PIC/nomor telepon fiktif), sehingga pemindaian awal Pilar 2 (*Data Hygiene*) secara akurat menandai `missing_pic` pada seluruh 101 layanan hingga data PIC resmi diisi oleh masing-masing OPD/Diskominfosantik.
 > Untuk pengujian E2E multi-role (opt-in, **bukan** untuk produksi), tambahkan flag `-e2e-users` agar akun uji `tim_csirt` (`csirt_e2e`) dan `operator_opd` (`operator_e2e`) ikut dibuat secara idempoten.
 
 ### 6. Menjalankan Backend & Frontend

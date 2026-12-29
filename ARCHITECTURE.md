@@ -184,7 +184,7 @@ backend/
 │       ├── templates.go                 # Template HTML/CSS/JS EMQX-Warm Emerald + favicon SVG PRIMA
 │       └── main_test.go                 # Uji seluruh skenario mocksite terhadap monitor.Checker
 ├── seed/
-│   ├── pemdigi_katalog.csv              # 101 layanan digital Pemdigi lintas 21 OPD (14 kolom)
+│   ├── pemdigi_katalog.csv              # 101 layanan digital Pemdigi lintas 21 OPD (14 kolom; pic_name & pic_contact kosong)
 │   └── sandbox_mock_services.csv        # 12 layanan sandbox uji Pilar 1-4 (127.0.0.1:9090/sites/*)
 └── internal/
     ├── auth/
@@ -676,6 +676,7 @@ Audit dijalankan secara deterministik terhadap seluruh layanan non-arsip (`lifec
 - **Skor Keseluruhan / per OPD:** $\text{HygieneScore} = \text{round}_1\!\left(\frac{1}{M}\sum_{i=1}^{M} \text{ServiceScore}_i\right)$ (dibulatkan 1 angka di belakang koma; bernilai `100.0` bila $M = 0$).
 - **Peringkat OPD (`opd_rankings`):** Diurutkan dari `hygiene_score` tertinggi → `issue_count` tersedikit → `total_services` terbanyak → nama OPD alfabetis.
 - **Pelestarian Deteksi Duplikat Lintas-OPD (`operator_opd`):** Saat `operator_opd` mengakses `/hygiene/summary` atau `/hygiene/issues`, `hygiene.Audit` **terlebih dahulu membangun indeks global** `urlGroups` dan `nameGroups` dari seluruh layanan aktif lintas 21 OPD, baru kemudian menyaring hasil evaluasi ke `scopedOPD`. Dengan demikian, jika sebuah layanan milik OPD A memiliki URL atau nama yang bertabrakan dengan layanan milik OPD B, isu duplikat tetap terdeteksi secara akurat.
+- **Baseline Data PIC (`missing_pic`):** Dataset awal `backend/seed/pemdigi_katalog.csv` sengaja mengosongkan kolom `pic_name` dan `pic_contact` (tidak menggunakan nama/nomor telepon simulasi), sehingga hasil pemindaian awal Data Hygiene secara objektif menandai `missing_pic` (`-15` poin) pada seluruh 101 layanan hingga kontak PIC resmi OPD terverifikasi dan dilengkapi melalui katalog.
 
 ### 6.4 Pilar 3 — Penyaring Kemiripan Fungsi & Rasionalisasi SPBE (`internal/similarity/`)
 
@@ -1092,7 +1093,7 @@ Delapan berkas antarmuka terbesar (`557–850` baris) telah direfaktorisasi menj
 
 ### 10.3 CLI Seeder (`backend/cmd/seed/main.go`) & Operasional Lokal Windows
 - **Idempotensi Akun Admin & Akun Uji Multi-Role:** `userRepo.EnsureUser` / `EnsureAdmin` memeriksa keberadaan username secara *case-insensitive*. Jika sudah ada, seeder melompati pembuatan akun (`[SKIP]`) tanpa menimpa password. Flag opt-in `-e2e-users` (default `false`, khusus dev/CI) menambahkan akun `tim_csirt` (`csirt_e2e`) dan `operator_opd` (`operator_e2e`, OPD `Dinas Komunikasi, Informatika, Persandian dan Statistik`) dengan override env `SEED_CSIRT_*` dan `SEED_OPERATOR_*`.
-- **Impor Katalog Awal:** Menambahkan flag `-csv seed/pemdigi_katalog.csv` memanfaatkan `ServiceCatalogService.ImportCSV` secara langsung untuk mengimpor **101 layanan Pemdigi** atas nama akun admin tersebut. Khusus pengujian lokal sandbox & E2E, tersedia `go run ./cmd/seed -e2e-users -csv seed/sandbox_mock_services.csv` (12 layanan uji virtual).
+- **Impor Katalog Awal:** Menambahkan flag `-csv seed/pemdigi_katalog.csv` memanfaatkan `ServiceCatalogService.ImportCSV` secara langsung untuk mengimpor **101 layanan Pemdigi** atas nama akun admin tersebut (dengan `pic_name` & `pic_contact` kosong agar bebas dari data PIC fiktif; backup lokal database/CSV disimpan di `backups/` yang diabaikan oleh `.gitignore`). Khusus pengujian lokal sandbox & E2E, tersedia `go run ./cmd/seed -e2e-users -csv seed/sandbox_mock_services.csv` (12 layanan uji virtual).
 - **Operasional Produksi Lokal Windows:** Kompilasi biner API (`go build -ldflags "-X main.appVersion=1.0.0" -o bin/prima-api.exe ./cmd/api`) dan hasil build statis frontend (`npm run build` → `frontend/dist/`) dapat disajikan di balik reverse proxy lokal (mis. Nginx/IIS dengan HTTPS), dengan `APP_ENV=production` dan `MONITOR_ENABLED=true`.
 
 ---
