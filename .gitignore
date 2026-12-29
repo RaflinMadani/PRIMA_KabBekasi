@@ -53,6 +53,7 @@ GEMINI.md
 .github/copilot-instructions.md
 
 # Local reports & presentation generators
+docs/Backup Data/
 docs/Laporan dan PPT/
 scripts/
 *.pptx
