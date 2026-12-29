@@ -51,7 +51,7 @@ Pada skala operasional **101 layanan aktif**, PRIMA secara sadar memilih pendeka
 | Dimensi | Cakupan yang Diimplementasikan |
 |---------|--------------------------------|
 | **Fungsional** | Autentikasi sesi berbasis cookie `HttpOnly` & RBAC 3 role; CRUD katalog layanan + impor CSV massal + *soft delete*; Pilar 1 (*External Health Check*, TLS/SSL, deteksi anomali konten, worker pool, scheduler opsional, riwayat & grafik latensi, serta navigasi klik-langsung 6 kartu status Dashboard ke filter Katalog Layanan); Pilar 2 (Audit *Data Hygiene* 7 aturan & skor 0-100 + peringkat OPD + auto-scroll ke daftar temuan); Pilar 3 (Analisis kemiripan TF-IDF Cosine + Jaccard + review manusia); Pilar 4 (Manajemen tiket lintas pilar, eskalasi BEKASIKAB-CSIRT, anti-duplikasi aktif, *audit trail append-only*); Ekspor CSV UTF-8 BOM & Ekspor PDF Laporan Eksekutif A4 Landscape langsung terunduh; Virtual Mock Website Sandbox (`cmd/mocksite`) untuk pengujian deterministik lokal; serta sistem desain EMQX-Warm Emerald. |
-| **Non-Fungsional** | Berjalan native pada Windows PowerShell tanpa Docker; keamanan lapis ganda (Anti-SSRF `net/netip` + gerbang dev-only *fail-closed* `MONITOR_DEV_ALLOWLIST_HOSTS`, CORS *allowlist*, `bcrypt`, JWT HS256, kueri terparameterisasi, sanitasi formula CSV, trigger DB *append-only*); batas waktu koneksi HTTP server & client; aksesibilitas WCAG AA (`>= 4.5:1`, `:focus-visible`, `prefers-reduced-motion`); kode teruji otomatis (`go test ./...` & `tsc --noEmit && vite build`). |
+| **Non-Fungsional** | Berjalan native pada Windows PowerShell tanpa Docker; keamanan lapis ganda (Anti-SSRF `net/netip` + gerbang dev-only *fail-closed* `MONITOR_DEV_ALLOWLIST_HOSTS`, in-memory sliding-window Rate Limiter login `429 TOO_MANY_REQUESTS` anti-spoofing IP, isolasi cache frontend lintas-role `queryClient.clear()`, CORS *allowlist* + `Retry-After`, `bcrypt`, JWT HS256, kueri terparameterisasi, sanitasi formula CSV, trigger DB *append-only*); batas waktu koneksi HTTP server & client; aksesibilitas WCAG AA (`>= 4.5:1`, `:focus-visible`, `prefers-reduced-motion`); kode teruji otomatis di CI GitHub Actions (`go vet`, `go test -race -count=1 ./...`, `go build`, `tsc --noEmit && vite build`). |
 
 ---
 
@@ -62,12 +62,12 @@ PRIMA menerapkan arsitektur **client-server terpisah (*decoupled*)** antara Sing
 ```mermaid
 flowchart LR
     subgraph Client["Peramban Pengguna (SPA)"]
-        UI["React 19 + TypeScript + Vite\n(http://localhost:5173)\nAuthContext · Feature Slices · api-client.ts"]
+        UI["React 19 + TypeScript + Vite\n(http://localhost:5173)\nTanStack Query v5 · AuthContext (queryClient.clear)\nFeature Slices (< 400 baris/halaman) · api-client.ts"]
     end
 
     subgraph Backend["PRIMA API Server — Go 1.27.5 (http://localhost:8080)"]
         direction TB
-        MW["Middleware Pipeline (chi v5)\nRequestID → Logging → Recoverer → SecurityHeaders → CORS"]
+        MW["Middleware Pipeline (chi v5)\nRequestID → Logging → Recoverer → SecurityHeaders → CORS (+Retry-After)\n+ LoginRateLimit (In-Memory 429 pada POST /auth/login)"]
         AuthMW["RBAC Middleware\nRequireAuth (Cookie JWT HS256) · RequireRole"]
         Handlers["HTTP Handlers\nHealth · Auth · Services · Monitoring\nHygiene · Similarity · Tickets · Reports"]
         Services["Service Layer (Interface-Driven)\nAuth · Catalog · Monitoring · Hygiene\nSimilarity · Ticket · Report CSV"]
@@ -131,6 +131,8 @@ flowchart LR
 | **TypeScript** | `^7.1.2` | Pemeriksaan tipe statis ketat (`strict: true`, `noUncheckedIndexedAccess: true`, `verbatimModuleSyntax: true`) yang menyinkronkan kontrak API backend dan frontend. |
 | **Vite** & `@vitejs/plugin-react` | `^8.4.5` / `^6.4.0` | Dev server HMR instan dan bundler produksi ringan tanpa konfigurasi rumit. |
 | **React Router** | `^8.5.5` | Routing SPA deklaratif dengan dukungan nested layout (`AppLayout`, `ProtectedRoute`), sinkronisasi query URL (`useSearchParams`), dan navigasi terprogram. |
+| `@tanstack/react-query` | `^5.109.0` | Manajemen *server-state* deklaratif (caching `staleTime` 30 detik, *smart retry* menolak 4xx, `keepPreviousData`, `refetchInterval` otomatis untuk batch monitoring, invalidasi lintas domain, & `queryClient.clear()` untuk isolasi sesi RBAC). |
+| `@tanstack/react-query-devtools` | `^5.109.0` | *(devDependencies)* Inspektor cache & query yang hanya dirender saat `import.meta.env.DEV` sehingga tidak masuk ke *production bundle*. |
 | **Tailwind CSS** & `@tailwindcss/vite` | `^4.3.5` | Utilitas CSS modern (CSS-first `@import 'tailwindcss'` dan `@theme` EMQX-Warm Emerald) termasuk fallback `@media print` A4 Landscape. |
 | **Lucide React** | `^1.96.0` | Set ikon SVG konsisten, ringan, dan *tree-shakeable* untuk seluruh navigasi, status badge, dan aksi tabel. |
 | **jsPDF** | `^4.2.1` | Generasi langsung file PDF Laporan Eksekutif (A4 Landscape, kop berlogo PRIMA, footer nomor halaman) di sisi klien tanpa watermark header/footer bawaan browser. |
@@ -148,6 +150,8 @@ flowchart LR
 | **ADR-06** | *Soft delete* katalog layanan (`lifecycle_status = 'diarsipkan'` + `monitoring_enabled = FALSE`) | Menghapus layanan secara fisik akan merusak riwayat *health check*, histori tiket (`ON DELETE RESTRICT`), dan jejak audit SPBE. Pengarsipan menjaga integritas historis sekaligus otomatis mengeluarkan layanan dari target monitoring dan audit aktif. |
 | **ADR-07** | Algoritma kemiripan TF-IDF Cosine + Jaccard ditulis murni di Go | Menghilangkan kebutuhan layanan Python terpisah, model ML eksternal, atau biaya token LLM. Proses 101 layanan (5.050 pasangan) selesai dalam ~10 ms secara deterministik dengan bukti `shared_keywords` yang dapat diaudit. |
 | **ADR-08** | Sesi autentikasi JWT HS256 disimpan di **`HttpOnly` cookie (`prima_session`)** dengan `SameSite=Lax` | Melindungi token dari pencurian via skrip lintas situs (XSS) dibandingkan penyimpanan di `localStorage`/`sessionStorage`, sementara `SameSite=Lax` + CORS *allowlist* ketat memitigasi risiko CSRF. |
+| **ADR-09** | *In-memory sliding-window rate limiter* murni Go pada `POST /api/v1/auth/login` (`AUTH_RATE_LIMIT_TRUST_PROXY=false` default) | Meredam serangan *brute-force* tanpa menambah dependensi eksternal maupun Redis pada deployment *single-node* lokal. Ekstraksi IP secara default hanya membaca `r.RemoteAddr` agar kebal terhadap pemalsuan header `X-Forwarded-For`/`X-Real-IP`, dilengkapi batas 10.000 entri dengan *eviction* anti-OOM dan pembersihan berkala yang berhenti bersih saat `ctx.Done()`. |
+| **ADR-10** | Migrasi *data fetching* ke **TanStack Query v5** + isolasi cache `queryClient.clear()` + modularisasi *Feature Slices* (`< 400` baris/halaman) | Menghapus seluruh boilerplate `useEffect` + `AbortController` dan `setInterval` manual, menyinkronkan invalidasi cache lintas domain secara deterministik, mencegah kebocoran data lintas peran (`admin_kominfo`/`tim_csirt`/`operator_opd`) di peramban bersama, serta memangkas 8 berkas UI terbesar dari 5.930 menjadi 2.638 baris (-55,5%) tanpa regresi visual. |
 
 ---
 
@@ -162,7 +166,7 @@ Backend PRIMA menerapkan pemisahan tanggung jawab searah:
 |---------|----------------------|----------------|
 | `cmd/api` & `cmd/seed` | *Bootstrap*, muat konfigurasi, inisialisasi `pgxpool`, *dependency injection*, manajemen sinyal OS & *graceful shutdown*. | Tidak berisi logika bisnis maupun kueri SQL langsung. |
 | `router` | Merakit urutan middleware global dan mendaftarkan seluruh rute `/api/v1` beserta proteksi `RequireAuth`/`RequireRole`. | Tidak memproses payload HTTP atau memanggil database. |
-| `middleware` | Urusan lintas-endpoint: `RequestID`, `Logging`, `Recoverer`, `SecurityHeaders`, `CORS`, `RequireAuth`, `RequireRole`. | Tidak boleh mengubah logika domain bisnis. |
+| `middleware` | Urusan lintas-endpoint: `RequestID`, `Logging`, `Recoverer`, `SecurityHeaders`, `CORS`, `NewRateLimiter` (khusus `/auth/login`), `RequireAuth`, `RequireRole`. | Tidak boleh mengubah logika domain bisnis. |
 | `handler` | Decode JSON/query/multipart (dengan batas `MaxBytesReader`), panggil interface service, petakan error domain ke kode HTTP & envelope `httpx`. | **Dilarang** mengakses `pgxpool`/SQL langsung atau menulis aturan bisnis/state machine. |
 | `service` | Orkestrasi aturan bisnis, validasi domain, pembatasan scope `operator_opd`/`tim_csirt`, *state machine* tiket, worker pool, ekspor CSV. Bergantung pada **interface** (bukan struct repository konkret). | **Dilarang** mengimpor `net/http` atau menulis SQL langsung. |
 | `monitor`, `hygiene`, `similarity` | Mesin domain murni Go (*pure domain engines*) untuk Anti-SSRF/HTTP/TLS/Anomali, Audit Data Hygiene, dan TF-IDF Cosine/Jaccard. | Tidak bergantung pada PostgreSQL maupun HTTP handler. |
@@ -187,16 +191,19 @@ backend/
     │   ├── context.go                   # Konstanta 3 role (admin_kominfo, tim_csirt, operator_opd) & context Identity
     │   └── jwt.go                       # CookieName ("prima_session"), Claims, TokenManager (Sign/Verify HS256)
     ├── config/
-    │   ├── config.go                    # Config.Load(), validasi APP_ENV/DATABASE_URL/CORS/JWT_SECRET/MONITOR_* & dev allowlist
-    │   └── config_test.go               # Unit test validasi MONITOR_DEV_ALLOWLIST_HOSTS (dev vs prod fail-fast)
+    │   ├── config.go                    # Config.Load(), validasi APP_ENV/DATABASE_URL/CORS/JWT_SECRET/AUTH_RATE_LIMIT_*/MONITOR_*
+    │   └── config_test.go               # Unit test validasi MONITOR_DEV_ALLOWLIST_HOSTS & AUTH_RATE_LIMIT_* (6 test)
     ├── database/
     │   └── postgres.go                  # NewPool() pgxpool (MaxConns=10, timeout, health check period)
     ├── httpx/
-    │   └── response.go                  # OK(), Error(), ErrorWithDetails() & 9 konstanta kode error standar
+    │   └── response.go                  # OK(), Error(), ErrorWithDetails() & 10 konstanta kode error standar (termasuk 429)
     ├── middleware/
     │   ├── auth.go                      # RequireAuth (validasi cookie JWT) & RequireRole(roles...)
-    │   ├── cors.go                      # CORS allowlist eksplisit + AllowCredentials + preflight OPTIONS
+    │   ├── auth_test.go                 # Unit test CORS (+Retry-After), RequireAuth, & RequireRole
+    │   ├── cors.go                      # CORS allowlist eksplisit + AllowCredentials + Expose-Headers (X-Request-Id, Retry-After)
     │   ├── logging.go                   # Access log terstruktur slog (tanpa query string agar rahasia aman)
+    │   ├── ratelimit.go                 # In-memory sliding-window rate limiter login (429, Retry-After, anti-spoofing, anti-OOM)
+    │   ├── ratelimit_test.go            # Unit test rate limiter (kuota, isolasi IP, recovery window, proxy trust, concurrency -race)
     │   ├── recoverer.go                 # Tangkap panic, catat stack trace ke log, balas JSON 500 aman
     │   └── security_headers.go          # Header keamanan HTTP standar (nosniff, DENY, CSP none, no-store)
     ├── monitor/
@@ -243,7 +250,7 @@ backend/
 1. **Pemuatan & Validasi Konfigurasi (`config.Load`):** Membaca `.env` (jika ada, tanpa menimpa env OS) lalu memvalidasi seluruh parameter wajib (`APP_ENV`, `DATABASE_URL`, `CORS_ALLOWED_ORIGINS` tanpa wildcard, `JWT_SECRET` minimal 32 karakter, rentang `JWT_TTL_HOURS` dan `MONITOR_*`). Untuk `MONITOR_DEV_ALLOWLIST_HOSTS`, `config.Load()` memberlakukan aturan *fail-fast*: startup langsung gagal jika diisi pada `APP_ENV=production` atau memuat host non-loopback/tanpa port. Pada `cmd/api/main.go`, allowlist ini hanya diteruskan ke `monitor.Checker` saat `APP_ENV=development` (tidak pernah aktif di produksi).
 2. **Inisialisasi Logger & Sinyal OS:** Menggunakan `log/slog` berformat teks (`LevelDebug`) pada `development` dan JSON (`LevelInfo`) pada `production`, serta `signal.NotifyContext` untuk menangkap `os.Interrupt` dan `syscall.SIGTERM`.
 3. **Inisialisasi Pool PostgreSQL (`database.NewPool`):** Membentuk `pgxpool` bersifat *lazy* dengan batas aman server lokal: `MaxConns = 10`, `MinConns = 0`, `MaxConnLifetime = 1 jam`, `MaxConnIdleTime = 5 menit`, `HealthCheckPeriod = 30 detik`, dan `ConnectTimeout = 5 detik`. Dilakukan uji `pool.Ping` awal (timeout 5 detik); jika DB belum siap, server **tetap menyala** sambil mencatat peringatan agar `GET /api/v1/health` dapat melaporkan kondisi `503 DATABASE_UNAVAILABLE`.
-4. **Wiring Dependency & Scheduler Opsional:** Merakit seluruh repository → service → handler. Bila `MONITOR_ENABLED=true`, `monitoringSvc.StartScheduler(ctx, cfg.MonitorInterval)` dijalankan pada goroutine terpisah.
+4. **Wiring Dependency, Login Rate Limiter, & Scheduler Opsional:** Merakit seluruh repository → service → handler, serta menginisialisasi `middleware.NewRateLimiter(ctx, ...)` dari konfigurasi `AUTH_RATE_LIMIT_*` dan memasangnya ke `router.Handlers.LoginRateLimit` (goroutine pembersihan entri kedaluwarsa berhenti bersih saat `ctx.Done()`). Bila `MONITOR_ENABLED=true`, `monitoringSvc.StartScheduler(ctx, cfg.MonitorInterval)` dijalankan pada goroutine terpisah.
 5. **Konfigurasi HTTP Server Timeouts:**
    - `ReadHeaderTimeout`: `5 detik` (mitigasi *Slowloris*)
    - `ReadTimeout`: `15 detik`
@@ -795,7 +802,9 @@ Karena server backend melakukan *outbound HTTP GET* terhadap URL yang berasal da
 ### 7.2 Keamanan Autentikasi, Sesi, HTTP, & Data
 - **Password & Token:** `bcrypt` (`bcrypt.DefaultCost`) + JWT HS256 (`JWT_SECRET >= 32` karakter, validasi eksplisit `alg=HS256` dan `iss="prima-api"`).
 - **Cookie Sesi (`prima_session`):** `HttpOnly: true`, `SameSite: Lax`, `Path: "/"`, dan `Secure: true` otomatis aktif pada `APP_ENV=production`.
-- **CORS Ketat (`middleware/cors.go`):** Allowlist eksplisit dari `CORS_ALLOWED_ORIGINS` (wildcard `*` ditolak saat startup), `Access-Control-Allow-Credentials: true`, `Access-Control-Expose-Headers: X-Request-Id`, `Access-Control-Max-Age: 600`, dan `403` untuk *preflight* origin tak terdaftar.
+- **Proteksi Brute-Force Login (`middleware/ratelimit.go`):** Middleware *in-memory sliding-window* (`NewRateLimiter`) dipasang khusus pada `POST /api/v1/auth/login` melalui field opsional `router.Handlers.LoginRateLimit`. Secara default membatasi **5 percobaan per 60 detik per IP** (`AUTH_RATE_LIMIT_MAX`, `AUTH_RATE_LIMIT_WINDOW_SECONDS`), dengan ekstraksi IP ketat dari `r.RemoteAddr` (`AUTH_RATE_LIMIT_TRUST_PROXY=false` default) agar header `X-Forwarded-For`/`X-Real-IP` tidak dapat dipalsukan (*spoofing*). Dilengkapi batas kapasitas `10.000` entri dengan *eviction* anti-OOM serta goroutine pembersihan kedaluwarsa yang berhenti saat `ctx.Done()`. Saat batas terlampaui, server menyetel header `Retry-After`, mencatat `slog.Warn` berisi `request_id` dan `client_ip` (tanpa kata sandi/body), dan membalas HTTP `429 Too Many Requests` (`TOO_MANY_REQUESTS`) disertai `details.retry_after_seconds`.
+- **Isolasi Cache Frontend Lintas-Role (`AuthContext.tsx`):** Setiap pemanggilan `logout()`, `login()`, maupun callback global `setOnUnauthorized` (`401`) mengeksekusi `queryClient.clear()` agar data cache dari peran sebelumnya (`admin_kominfo`, `tim_csirt`, `operator_opd`) tidak pernah tersisa di memori browser saat pergantian akun.
+- **CORS Ketat (`middleware/cors.go`):** Allowlist eksplisit dari `CORS_ALLOWED_ORIGINS` (wildcard `*` ditolak saat startup), `Access-Control-Allow-Credentials: true`, `Access-Control-Expose-Headers: X-Request-Id, Retry-After`, `Access-Control-Max-Age: 600`, dan `403` untuk *preflight* origin tak terdaftar.
 - **HTTP Security Headers (`middleware/security_headers.go`):**
   - `X-Content-Type-Options: nosniff`
   - `X-Frame-Options: DENY`
@@ -884,6 +893,7 @@ Karena server backend melakukan *outbound HTTP GET* terhadap URL yang berasal da
 | `METHOD_NOT_ALLOWED` | `405` | Metode HTTP tidak didukung oleh rute tersebut. |
 | `CONFLICT` | `409` | Batch *run-all* sedang berjalan ATAU tiket aktif untuk `(service_id, category)` sudah ada (`error.details`). |
 | `VALIDATION_ERROR` | `422` | Validasi field/filter/state machine gagal (contoh: transisi status tak sah, catatan resolve kosong). |
+| `TOO_MANY_REQUESTS` | `429` | Batas percobaan login pada `POST /api/v1/auth/login` terlampaui; disertai header `Retry-After` dan `error.details.retry_after_seconds`. |
 | `INTERNAL_ERROR` | `500` | Kesalahan server/database tak terduga (detail hanya dicatat di log server, tidak dibocorkan ke klien). |
 | `DATABASE_UNAVAILABLE` | `503` | PostgreSQL tidak dapat dihubungi saat pemeriksaan `GET /api/v1/health`. |
 
@@ -895,7 +905,7 @@ Seluruh rute berikut terverifikasi langsung pada `backend/internal/router/router
 | Method | Path | Akses / Role | Parameter / Request Body | Ringkasan Respons |
 |--------|------|--------------|--------------------------|-------------------|
 | `GET` | `/api/v1/health` | Publik | — | `200` (`status: ok\|degraded`, `version`, `server_time`, `database: {status, latency_ms, server_version, schema_ready, missing_tables}`) atau `503`. |
-| `POST` | `/api/v1/auth/login` | Publik | JSON `{username, password}` (maks. 4 KB) | `200` + `Set-Cookie: prima_session` (`HttpOnly`) + data `AuthUser`. |
+| `POST` | `/api/v1/auth/login` | Publik *(Rate Limited)* | JSON `{username, password}` (maks. 4 KB) | `200` + `Set-Cookie: prima_session` (`HttpOnly`) + data `AuthUser`, atau `429 TOO_MANY_REQUESTS` + `Retry-After` bila kuota IP terlampaui. |
 | `POST` | `/api/v1/auth/logout` | Publik | — | `200` + menghapus cookie `prima_session` (`MaxAge=-1`). |
 | `GET` | `/api/v1/auth/me` | Semua role (`RequireAuth`) | — | `200` profil terbaru `AuthUser` dari database. |
 
@@ -968,28 +978,31 @@ Biner sandbox terpisah ini hanya dijalankan secara lokal saat pengembangan/demo 
 ## 9. Arsitektur Frontend (React + Vite + TypeScript + Tailwind CSS v4)
 
 ### 9.1 Organisasi Folder Berbasis *Feature Slices*
-Frontend diorganisasi berdasarkan domain fitur agar kohesi tinggi dan mudah dipelihara:
-- `src/features/auth/` — `AuthContext.tsx`, `ProtectedRoute.tsx`, `api.ts`, `types.ts` (termasuk `formatUserIdentity` untuk mencegah duplikasi nama & label role).
-- `src/features/health/` — Pemantauan konektivitas API & DB (`useHealth.ts`, `api.ts`, `types.ts`) untuk *SystemHealthStrip* di Dashboard.
-- `src/features/services/` — API katalog, `ServiceFormModal.tsx`, `ImportCsvModal.tsx`, tipe data layanan.
-- `src/features/monitoring/` — API monitoring, `HealthStatusBadge.tsx`, dan `LatencyChart.tsx` (grafik garis + area SVG murni tanpa pustaka chart eksternal berat, menampilkan min/rata-rata/maksimum latensi dan titik berwarna sesuai status).
-- `src/features/hygiene/` — API dan tipe audit Data Hygiene Pilar 2.
-- `src/features/similarity/` — API, tipe, dan `SimilarityReviewModal.tsx` untuk tinjauan manusia Pilar 3.
-- `src/features/tickets/` — API, tipe `TicketPrefill`, `TicketBadges.tsx`, dan `CreateTicketModal.tsx` lintas pilar.
-- `src/features/reports/` : `api.ts` (helper `downloadServicesReportCsv`, `downloadSimilarityReportCsv`, `downloadTicketsReportCsv` berbasis `fetch` Blob timeout 20 detik, ekstraksi nama file `Content-Disposition`, dan pelepasan `URL.revokeObjectURL`) serta **`exportExecutivePdf.ts`** (ekspor langsung PDF Laporan Eksekutif A4 Landscape memakai `jsPDF` + `jsPDF-AutoTable`).
-- `src/components/layout/` : `AppLayout.tsx` (dengan `.skip-link`), `Sidebar.tsx` (logo resmi PRIMA di atas & logo Diskominfo di footer), `Header.tsx`.
-- `src/components/ui/` : `Toast.tsx` (`ToastProvider` & `useToast` untuk notifikasi non-blokir terpusat) dan `CursorLogoTrail.tsx` (efek siluet kursor opsional yang nonaktif otomatis pada perangkat sentuh dan `prefers-reduced-motion`).
-- `src/pages/` — `LoginPage`, `DashboardPage`, `ServicesPage`, `ServiceDetailPage`, `DataHygienePage`, `SimilarityPage`, `TicketsPage`, `TicketDetailPage`, `NotFoundPage`.
-- `src/lib/` — `api-client.ts`, `format-date.ts`; `src/config/` — `env.ts`, `navigation.ts`; `src/types/api.ts`.
+Frontend diorganisasi berdasarkan arsitektur berlapis *Feature Slices* (`pages/` orkestrator tipis `< 400` baris → `features/<domain>/queries.ts` + `components/` + `api.ts`) agar kohesi tinggi dan bebas dari *boilerplate* `useEffect` + `AbortController` manual:
+- `src/features/auth/` — `AuthContext.tsx` (terintegrasi `queryClient.clear()`), `ProtectedRoute.tsx`, `api.ts`, `types.ts` (termasuk `formatUserIdentity` untuk mencegah duplikasi nama & label role).
+- `src/features/health/` — Pemantauan konektivitas API & DB berbasis `useQuery` (`useHealth.ts`, `api.ts`, `types.ts`) untuk *SystemHealthStrip* di Dashboard.
+- `src/features/services/` — `api.ts`, `queries.ts` (`keepPreviousData`, invalidasi lintas domain `services`, `opds`, `dashboard`, `hygiene`), `ServiceFormModal.tsx`, `ImportCsvModal.tsx`, `types.ts`, serta `components/` (`ServicesFilterBar.tsx`, `ServicesTable.tsx`, `ServiceDetailInfoGrid.tsx`, `ServiceHealthHistorySection.tsx`).
+- `src/features/monitoring/` — `api.ts`, `queries.ts` (dashboard summary, polling otomatis batch run via `refetchInterval` 1.500 ms saat aktif + auto-invalidasi saat selesai, mutasi `run-all` & cek tunggal), `HealthStatusBadge.tsx`, `LatencyChart.tsx`, serta `components/` (`DashboardExportToolbar.tsx`, `DashboardGovernancePanel.tsx`, `DashboardPriorityIssuesTable.tsx`, `DashboardTelemetryPanel.tsx`).
+- `src/features/hygiene/` — `api.ts`, `queries.ts` (summary + issues `keepPreviousData`), `types.ts`, serta `components/` (`HygieneSummaryCards.tsx`, `HygieneOpdRankingsTable.tsx`, `HygieneIssuesSection.tsx`, `hygieneStyle.ts`).
+- `src/features/similarity/` — `api.ts`, `queries.ts` (pairs list, mutasi `run` & `review`), `types.ts`, `SimilarityReviewModal.tsx`, serta `components/` (`SimilarityKpiAndFilterBar.tsx`, `SimilarityPairCard.tsx`).
+- `src/features/tickets/` — `api.ts`, `queries.ts` (list, detail, assignees, create/status/comment mutations), `types.ts`, `TicketBadges.tsx`, `CreateTicketModal.tsx` (menjaga penanganan `409 Conflict` & `err.details`), serta `components/` (`TicketsSummaryAndFilterBar.tsx`, `TicketsTable.tsx`, `TicketWorkflowPanel.tsx`, `TicketAuditTimeline.tsx`, `TicketDetailSidebar.tsx`, `CreateTicketServiceField.tsx`, `CreateTicketEscalationFields.tsx`).
+- `src/features/reports/` — `api.ts` (helper `downloadServicesReportCsv`, `downloadSimilarityReportCsv`, `downloadTicketsReportCsv` berbasis `fetch` Blob timeout 20 detik, ekstraksi nama file `Content-Disposition`, dan pelepasan `URL.revokeObjectURL`) serta **`exportExecutivePdf.ts`** (ekspor langsung PDF Laporan Eksekutif A4 Landscape memakai `jsPDF` + `jsPDF-AutoTable`).
+- `src/hooks/` — Shared utility hooks (`useDebouncedValue.ts` pengganti pola `useEffect` + `setTimeout` berulang di halaman pencarian/daftar).
+- `src/components/layout/` — `AppLayout.tsx` (dengan `.skip-link`), `Sidebar.tsx` (logo resmi PRIMA di atas & logo Diskominfo di footer), `Header.tsx`.
+- `src/components/ui/` — `Toast.tsx` (`ToastProvider` & `useToast` untuk notifikasi non-blokir terpusat) dan `CursorLogoTrail.tsx` (efek siluet kursor opsional yang nonaktif otomatis pada perangkat sentuh dan `prefers-reduced-motion`).
+- `src/pages/` — 7 halaman utama orkestrator tipis (`< 400` baris/berkas): `DashboardPage`, `ServicesPage`, `ServiceDetailPage`, `DataHygienePage`, `SimilarityPage`, `TicketsPage`, `TicketDetailPage`, ditambah `LoginPage` dan `NotFoundPage`.
+- `src/lib/` — `api-client.ts`, `query-client.ts`, `query-keys.ts`, `format-date.ts`; `src/config/` — `env.ts`, `navigation.ts`; `src/types/api.ts`.
 
-### 9.2 API Client Terpusat (`src/lib/api-client.ts`)
-Seluruh panggilan REST JSON melewati objek tunggal `apiClient` (`get`, `post`, `put`, `patch`, `delete`):
-- **Cookie & Timeout:** Selalu mengirim `credentials: 'include'` dan `AbortSignal.timeout` (default `10.000 ms`; dapat dioverride per operasi panjang: `checkSingleService` `45.000 ms`, `runSimilarityAnalysis` `30.000 ms`, `importServicesCSV` `60.000 ms`, `downloadCsv` `20.000 ms`), digabungkan via `AbortSignal.any` dengan sinyal unmount komponen.
-- **Error Terstruktur (`ApiError`):** Membawa `code`, `message`, `status`, dan `details?: Record<string, unknown>` (dimanfaatkan untuk membaca `existing_ticket_id` & `existing_ticket_code` saat `409 Conflict`).
-- **Penanganan `401` Bebas Redirect Loop:** Callback global `setOnUnauthorized(() => setUser(null))` hanya dipicu saat status `401` berasal dari endpoint non-autentikasi (`path !== '/auth/login' && path !== '/auth/me'`), sehingga pemeriksaan sesi awal pada halaman login tidak pernah memicu loop pengalihan.
+### 9.2 API Client Terpusat (`src/lib/api-client.ts`) & TanStack Query v5 (`query-client.ts`, `query-keys.ts`)
+Seluruh panggilan REST JSON melewati objek tunggal `apiClient` (`get`, `post`, `put`, `patch`, `delete`) yang dikonsumsi secara deklaratif melalui **TanStack Query v5** (`@tanstack/react-query`):
+- **Cookie & Timeout:** Selalu mengirim `credentials: 'include'` dan `AbortSignal.timeout` (default `10.000 ms`; dapat dioverride per operasi panjang: `checkSingleService` `45.000 ms`, `runSimilarityAnalysis` `30.000 ms`, `importServicesCSV` `60.000 ms`, `downloadCsv` `20.000 ms`), digabungkan via `AbortSignal.any` dengan `signal` pembatalan otomatis dari TanStack Query.
+- **Konfigurasi `QueryClient` (`src/lib/query-client.ts`):** Menerapkan `staleTime: 30_000` (30 detik), `refetchOnWindowFocus: false`, serta *smart retry* yang mengembalikan `false` untuk `ApiError` berstatus `400, 401, 403, 404, 409, 422, 429` dan maksimal `1` kali percobaan ulang untuk kesalahan jaringan/5xx.
+- **Query Keys Terpusat (`src/lib/query-keys.ts`):** Menyediakan *typed query key factory* untuk seluruh 7 domain (`health`, `dashboard`, `monitoring`, `services`, `hygiene`, `similarity`, `tickets`) sehingga invalidasi cache lintas domain konsisten dan aman tipe.
+- **Error Terstruktur (`ApiError`):** Membawa `code`, `message`, `status`, dan `details?: Record<string, unknown>` (dimanfaatkan untuk membaca `existing_ticket_id` & `existing_ticket_code` saat `409 Conflict` maupun `retry_after_seconds` saat `429 Too Many Requests`).
+- **Penanganan `401` Bebas Redirect Loop & Isolasi Cache:** Callback global `setOnUnauthorized` hanya dipicu saat status `401` berasal dari endpoint non-autentikasi (`path !== '/auth/login' && path !== '/auth/me'`), dan langsung memanggil `queryClient.clear()` bersamaan dengan `setUser(null)`.
 
 ### 9.3 Autentikasi, Routing, & Layout
-- **`AuthProvider` & `ProtectedRoute`:** Saat aplikasi dimuat, `AuthProvider` memanggil `GET /api/v1/auth/me`. `ProtectedRoute` menampilkan indikator verifikasi sesi saat `isLoading`, dan mengalihkan ke `/login` sambil menyimpan `state.from` bila belum terautentikasi.
+- **`AuthProvider`, `QueryClientProvider`, & `ProtectedRoute`:** `src/main.tsx` membungkus `<App />` dengan `<QueryClientProvider client={queryClient}>` (dan `<ReactQueryDevtools />` khusus `import.meta.env.DEV`). Saat aplikasi dimuat, `AuthProvider` memanggil `GET /api/v1/auth/me` dan menjamin pembersihan cache `queryClient.clear()` pada `logout()`, `login()`, serta callback `401`. `ProtectedRoute` menampilkan indikator verifikasi sesi saat `isLoading`, dan mengalihkan ke `/login` sambil menyimpan `state.from` bila belum terautentikasi.
 - **Definisi Rute (`src/App.tsx`):**
   - Publik: `/login`
   - Terproteksi dalam `AppLayout`: `/` & `/monitoring` (`DashboardPage`), `/services` (`ServicesPage`), `/services/:id` (`ServiceDetailPage`), `/hygiene` (`DataHygienePage`), `/similarity` (`SimilarityPage`), `/tickets` (`TicketsPage`), `/tickets/:id` (`TicketDetailPage`).
@@ -1007,6 +1020,21 @@ Seluruh panggilan REST JSON melewati objek tunggal `apiClient` (`get`, `post`, `
   - **Kemiripan & Rasionalisasi (`SimilarityPage` & `similarity/types.ts`):** Deskripsi 5 kartu KPI disederhanakan bagi pengguna non-teknis (`Total Pasangan` tanpa teks ambang teknis, `Duplikat Entri` memakai `"Kesamaan URL"`, `Copy-Paste` memakai `"Kesamaan Deskripsi Website di Katalog Pemdigi"`), dan dropdown Filter Status Tinjauan, badge kartu, serta `SimilarityReviewModal` seluruhnya bersumber tunggal dari `SIMILARITY_REVIEW_LABELS`.
   - **Modal Tiket (`CreateTicketModal`):** Auto-scroll otomatis (`modalScrollRef` & `alertRef`) menuju banner error/conflict `409` lengkap dengan tombol aksi langsung **"Buka Tiket yang Ada"**.
 
+### 9.5 Audit Modularisasi Komponen Frontend
+Delapan berkas antarmuka terbesar (`557–850` baris) telah direfaktorisasi menjadi halaman orkestrator tipis di bawah `400` baris dengan memisahkan `queries.ts` dan **20 sub-komponen React** (+ `hygieneStyle.ts`) pada `src/features/<domain>/components/` tanpa regresi visual maupun RBAC:
+
+| Berkas Target (`frontend/src/`) | Sebelum | Sesudah | Selisih | Reduksi |
+|---------------------------------|--------:|--------:|--------:|--------:|
+| `pages/DashboardPage.tsx` | 811 | 296 | -515 | -63,5% |
+| `pages/ServicesPage.tsx` | 642 | 314 | -328 | -51,1% |
+| `pages/ServiceDetailPage.tsx` | 793 | 392 | -401 | -50,6% |
+| `pages/DataHygienePage.tsx` | 840 | 286 | -554 | -66,0% |
+| `pages/SimilarityPage.tsx` | 761 | 362 | -399 | -52,4% |
+| `pages/TicketsPage.tsx` | 676 | 242 | -434 | -64,2% |
+| `pages/TicketDetailPage.tsx` | 850 | 366 | -484 | -56,9% |
+| `features/tickets/CreateTicketModal.tsx` | 557 | 380 | -177 | -31,8% |
+| **Total 8 Berkas Target** | **5.930** | **2.638** | **-3.292** | **-55,5%** |
+
 ---
 
 ## 10. Konfigurasi Lingkungan & Operasional
@@ -1021,6 +1049,9 @@ Seluruh panggilan REST JSON melewati objek tunggal `apiClient` (`get`, `post`, `
 | `CORS_ALLOWED_ORIGINS` | *(kosong)* | **Wajib** | Daftar origin dipisah koma (format `http(s)://host[:port]`). Minimal 1 origin; wildcard `*` ditolak saat startup. |
 | `JWT_SECRET` | *(kosong)* | **Wajib** | Rahasia penandatanganan HS256, **minimal 32 karakter**. |
 | `JWT_TTL_HOURS` | `24` | Opsional | Bilangan bulat `1–168` jam; mengatur masa berlaku JWT & `MaxAge` cookie sesi. |
+| `AUTH_RATE_LIMIT_MAX` | `5` | Opsional | Bilangan bulat `1–100`; batas maksimal percobaan login per IP dalam satu jendela waktu pada `POST /api/v1/auth/login`. |
+| `AUTH_RATE_LIMIT_WINDOW_SECONDS` | `60` | Opsional | Bilangan bulat `1–3600` detik; durasi jendela *sliding-window* rate limiter login (disimpan sebagai `time.Duration`). |
+| `AUTH_RATE_LIMIT_TRUST_PROXY` | `false` | Opsional | Boolean (`true`/`false`); jika `false`, header `X-Forwarded-For`/`X-Real-IP` diabaikan dan IP diambil ketat dari `r.RemoteAddr` untuk mencegah *IP spoofing*. Aktifkan hanya di belakang reverse proxy terpercaya. |
 | `SEED_ADMIN_USERNAME` | `admin` | Opsional | Dipakai hanya oleh `cmd/seed`; dinormalisasi ke *lowercase*. |
 | `SEED_ADMIN_PASSWORD` | `AdminPRIMA2026!` | Opsional | Dipakai hanya oleh `cmd/seed`; minimal 8 karakter. |
 | `SEED_ADMIN_FULL_NAME` | `Administrator Diskominfosantik` | Opsional | Dipakai hanya oleh `cmd/seed` sebagai `full_name` akun awal. |
@@ -1048,13 +1079,13 @@ Seluruh panggilan REST JSON melewati objek tunggal `apiClient` (`get`, `post`, `
 
 Seluruh logika keamanan, algoritma domain, state machine, dan kontrak HTTP diuji otomatis tanpa ketergantungan jaringan eksternal.
 
-### 11.1 Daftar Paket & Skenario Pengujian Backend (9 Paket · 15 File · 40 Test Case)
+### 11.1 Daftar Paket & Skenario Pengujian Backend (9 Paket · 16 File · 46 Test Case)
 
 | Paket Go | File Test | Skenario Kritis yang Diuji |
 |----------|-----------|----------------------------|
-| `cmd/mocksite` | `main_test.go` | Integrasi seluruh 11 skenario Virtual Mock Website (`/sites/*` dan perubahan mode real-time `/api/control`) langsung terhadap `monitor.Checker`. |
-| `internal/config` | `config_test.go` | Validasi `MONITOR_DEV_ALLOWLIST_HOSTS`: menerima loopback valid di `development`, mengizinkan kosong di `production`, gagal *fail-fast* jika terisi di `production`, dan menolak host non-loopback atau format tanpa port. |
-| `internal/middleware` | `auth_test.go` | Allowlist CORS + `Access-Control-Allow-Credentials`, penolakan origin liar; validasi `RequireAuth` cookie JWT & penegakan `RequireRole` (`401`/`403`/`200`). |
+| `cmd/mocksite` | `main_test.go` | Integrasi seluruh 11 skenario Virtual Mock Website (`/sites/*` dan perubahan mode real-time `/api/control`) langsung terhadap `monitor.Checker` (1 fungsi uji dengan 9 sub-uji). |
+| `internal/config` | `config_test.go` | 6 fungsi uji: validasi `MONITOR_DEV_ALLOWLIST_HOSTS` (menerima loopback valid di `development`, gagal *fail-fast* di `production`, menolak non-loopback/tanpa port) serta validasi nilai default, kustom, dan batas error `AUTH_RATE_LIMIT_MAX`, `AUTH_RATE_LIMIT_WINDOW_SECONDS`, dan `AUTH_RATE_LIMIT_TRUST_PROXY`. |
+| `internal/middleware` | `auth_test.go`, `ratelimit_test.go` | 6 fungsi uji: allowlist CORS + `Access-Control-Expose-Headers: X-Request-Id, Retry-After` + penolakan origin liar; `RequireAuth` & `RequireRole` (`401`/`403`/`200`); serta *sliding-window rate limiter* login (`200` hingga kuota, `429 TOO_MANY_REQUESTS` + `Retry-After` + `details.retry_after_seconds`, isolasi antar-IP, pemulihan pasca jendela, anti-spoofing `X-Forwarded-For` saat `trustProxy=false` vs `true`, dan akses konkuren lolos `-race`). |
 | `internal/monitor` | `monitor_test.go` | Blokir seluruh rentang IP tidak aman & IPv4-mapped IPv6 (`ValidateIP`), tolak skema non-HTTP/userinfo/localhost, blokir DNS yang meresolusi ke IP privat/metadata (`SafeDialContext`), validasi SSRF pada redirect & batas `MaxRedirects=5`, ekstraksi `<title>`, deteksi anomali `judol`/`defacement` & batas baca 256 KB, serta penegakan kebijakan `ssrfPolicy` dev allowlist. |
 | `internal/hygiene` | `auditor_test.go` | Normalisasi & validasi URL (`NormalizeURL`, `IsValidWebURL`), seluruh 7 aturan deteksi Data Hygiene + bobot penalti & skor 0-100, serta pelestarian deteksi duplikat lintas-OPD saat dibatasi `scopedOPD` untuk `operator_opd`. |
 | `internal/similarity` | `engine_test.go` | Tokenisasi & pembuangan stopword pemerintahan/Pemkab Bekasi, ketepatan skor TF-IDF Cosine/Jaccard/Combined & invariant `service_a_id < service_b_id`, serta pengujian langsung terhadap dataset nyata **101 layanan `seed/pemdigi_katalog.csv`** (terverifikasi mendeteksi **17 pasangan**, memastikan Banpin tidak lagi duplikat, sementara deteksi nyata `duplikat_entri` terverifikasi via SIASN serta `indikasi_copy_paste` dan irisan fungsi melalui SLiMS/Inlislite/Dapobud/Elegan, ATISISBADA/SIMBAPE, KIOSK GPP/GPP, SIM ANTUN/SIMTUN GTK, dan Geoportal/Satu Peta). |
@@ -1065,18 +1096,23 @@ Seluruh logika keamanan, algoritma domain, state machine, dan kontrak HTTP diuji
 ### 11.2 Perintah Menjalankan Verifikasi Lengkap
 
 ```powershell
-# 1. Seluruh unit test backend (verbose)
+# 1. Static analysis, seluruh 46 unit test backend dengan race detector, & kompilasi 3 biner Go
 cd backend
-go test -v ./...
+go vet ./...
+go test -race -count=1 ./...
+go build ./cmd/api ./cmd/seed ./cmd/mocksite
 
-# 2. Pemeriksaan race condition pada worker pool & concurrency backend
-go test -race ./internal/service ./internal/monitor
-
-# 3. Verifikasi tipe TypeScript & production bundle frontend
+# 2. Verifikasi tipe TypeScript (strict) & production bundle frontend (Vite)
 cd ..\frontend
 npm run typecheck
 npm run build
 ```
+
+### 11.3 Otomatisasi Continuous Integration (GitHub Actions — `.github/workflows/ci.yml`)
+Repositori dilengkapi pipeline CI otomatis yang berjalan pada setiap `push` ke cabang `main`, `pull_request` menuju `main`, serta pemicu manual (`workflow_dispatch`):
+- **Keamanan & Efisiensi Pipeline:** Menggunakan izin minimal (`permissions: contents: read`) dan `concurrency` dengan `cancel-in-progress: true` untuk membatalkan eksekusi usang pada PR/ref yang sama.
+- **Job `backend` (`Backend (Go)`, `ubuntu-latest`):** Menyiapkan Go berdasarkan `backend/go.mod` dengan cache `backend/go.sum`, lalu menjalankan `go vet ./...`, `go test -race -count=1 ./...`, dan `go build ./cmd/api ./cmd/seed ./cmd/mocksite` (tanpa memerlukan PostgreSQL hidup).
+- **Job `frontend` (`Frontend (React + TypeScript)`, `ubuntu-latest`):** Menyiapkan Node.js `22` dengan cache `frontend/package-lock.json`, lalu menjalankan `npm ci`, `npm run typecheck`, dan `npm run build`.
 
 ---
 
@@ -1084,7 +1120,7 @@ npm run build
 
 ### 12.1 Batasan Arsitektur Saat Ini
 Secara objektif, versi berjalan saat ini memiliki beberapa batasan ruang lingkup yang disengaja untuk menjaga fokus implementasi inti:
-1. **Skala Single-Node Lokal (Windows):** Status progres batch monitoring (`runState`) disimpan di memori proses Go (`sync.Mutex`), sehingga dirancang untuk satu instansi backend aktif (*single-node*), bukan multi-replika terdistribusi.
+1. **Skala Single-Node Lokal (Windows):** Status progres batch monitoring (`runState`) dan state *sliding-window* rate limiter login (`middleware/ratelimit.go`) disimpan di memori proses Go (`sync.Mutex`), sehingga dirancang untuk satu instansi backend aktif (*single-node*), bukan multi-replika terdistribusi.
 2. **Manajemen Akun Pengguna Belum Memiliki UI:** Pembuatan akun awal dilayani via CLI `cmd/seed` atau langsung di PostgreSQL; belum tersedia halaman UI manajemen user (tambah/edit/nonaktifkan akun `tim_csirt` atau `operator_opd` serta reset password mandiri).
 3. **Belum Ada Kanal Notifikasi Eksternal:** Peringatan gangguan, SSL kritis, anomali konten, dan eskalasi BEKASIKAB-CSIRT saat ini tampil pada dasbor dan tiket internal tanpa pengiriman pesan otomatis ke Telegram, WhatsApp, atau email.
 4. **Entitas OPD Berupa Atribut Teks (`opd_name`):** Nama OPD disimpan terdenormalisasi di `users` dan `services` (belum dipisah ke tabel master `opds`), sehingga konsistensi penulisan nama OPD bergantung pada standar penamaan katalog Pemdigi.
@@ -1097,4 +1133,4 @@ Secara objektif, versi berjalan saat ini memiliki beberapa batasan ruang lingkup
 | **Fase Lanjutan 1** | **Manajemen User & Audit Login di UI** | Halaman khusus `admin_kominfo` untuk membuat akun `tim_csirt` dan `operator_opd`, rotasi kata sandi, serta menonaktifkan akun secara mandiri tanpa akses CLI/DB. |
 | **Fase Lanjutan 2** | **Integrasi Notifikasi Real-Time (Telegram Bot / Email / Webhook)** | Pengiriman peringatan otomatis saat layanan berstatus `down`/`anomaly`, sertifikat SSL `< 14` hari, atau ketika tiket baru dieskalasi ke `bekasikab_csirt`. |
 | **Fase Lanjutan 3** | **Sinkronisasi Otomatis API Pemdigi & Normalisasi Tabel `opds`** | Penarikan katalog terjadwal dari sumber resmi Pemdigi disertai tabel master `opds` (kode OPD, pejabat PIC, kontak resmi) untuk mencegah variasi penulisan nama OPD. |
-| **Fase Lanjutan 4** | **Halaman Status Publik (*Public Status Page*) & Retensi Partisi** | Dasbor status layanan publik *read-only* bagi masyarakat Kabupaten Bekasi serta partisi bulanan/retensi arsip tabel `health_checks` untuk operasi multi-tahun. |
+| **Fase Lanjutan 4** | **Skalabilitas Multi-Node (Redis), Kontainerisasi (Docker Compose), & Pengujian E2E/Beban** | Migrasi state *rate limiter* dan progres *batch* ke Redis untuk deployment multi-replika, pengemasan `Docker Compose`, uji beban (`k6`), uji E2E (`Playwright`), halaman status publik (*Public Status Page*), serta partisi/retensi arsip tabel `health_checks` untuk operasi multi-tahun. |

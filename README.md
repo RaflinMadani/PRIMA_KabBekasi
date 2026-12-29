@@ -7,6 +7,8 @@
 [![TypeScript](https://img.shields.io/badge/TypeScript-7.1-3178C6?style=for-the-badge&logo=typescript&logoColor=white)](https://www.typescriptlang.org/)
 [![Vite](https://img.shields.io/badge/Vite-8.4-646CFF?style=for-the-badge&logo=vite&logoColor=white)](https://vite.dev/)
 [![Tailwind CSS](https://img.shields.io/badge/Tailwind_CSS-v4.3-06B6D4?style=for-the-badge&logo=tailwindcss&logoColor=white)](https://tailwindcss.com/)
+[![TanStack Query](https://img.shields.io/badge/TanStack_Query-v5-FF4154?style=for-the-badge&logo=reactquery&logoColor=white)](https://tanstack.com/query)
+[![GitHub Actions CI](https://img.shields.io/badge/CI-GitHub_Actions-2088FF?style=for-the-badge&logo=githubactions&logoColor=white)](./.github/workflows/ci.yml)
 
 **PRIMA** adalah platform terpadu tata kelola, audit kualitas data, rasionalisasi aplikasi SPBE, dan pemantauan kesehatan layanan digital milik **Pemerintah Kabupaten Bekasi** yang dikembangkan untuk **Dinas Komunikasi, Informatika, Persandian dan Statistik (Diskominfosantik)**. Sistem ini menyatukan inventaris **101 layanan digital Pemdigi lintas 21 Perangkat Daerah (OPD)** ke dalam satu dasbor operasional yang cepat, deterministik, transparan, dan dapat diaudit.
 
@@ -87,9 +89,9 @@ Contoh halaman simulasi portal layanan OPD (`/sites/anomali-judol`) yang memuat 
 - **Backend:** [Go 1.27.5](https://go.dev/) dengan router [Chi v5](https://go-chi.io/) (`v5.5.0`), driver native [pgx/v5](https://github.com/jackc/pgx) (`v5.13.0` / `pgxpool`), dan [godotenv](https://github.com/joho/godotenv) (`v1.5.1`).
 - **Sandbox Uji Lokal:** `cmd/mocksite` (Go `net/http` + `html/template`), biner Virtual Mock Website Sandbox terpisah pada `127.0.0.1:9090` dengan panel kontrol real-time dan 11 skenario uji Pilar 1-4.
 - **Database:** [PostgreSQL 14+](https://www.postgresql.org/) lokal dengan migrasi SQL transaksional di folder `migrations/`.
-- **Frontend:** [React 19](https://react.dev/) (`19.3.1`), [TypeScript](https://www.typescriptlang.org/) (`7.1.2`), [Vite](https://vite.dev/) (`8.4.5`), [React Router](https://reactrouter.com/) (`8.5.5`), [Tailwind CSS v4](https://tailwindcss.com/) (`4.3.5`, tema EMQX-Warm Emerald), ikon [Lucide React](https://lucide.dev/) (`1.96.0`), serta [jsPDF](https://github.com/parallax/jsPDF) (`4.2.1`) dan [jsPDF-AutoTable](https://github.com/simonbengtsson/jsPDF-AutoTable) (`5.0.9`) untuk ekspor langsung PDF Laporan Eksekutif A4 Landscape.
-- **Keamanan:** Hash kata sandi [`bcrypt`](https://pkg.go.dev/golang.org/x/crypto/bcrypt), sesi JWT HS256 ([`golang-jwt/jwt/v5`](https://github.com/golang-jwt/jwt)) dalam cookie `HttpOnly` (`SameSite=Lax`), CORS *allowlist* ketat, proteksi Anti-SSRF (dengan gerbang dev-only *fail-closed* `MONITOR_DEV_ALLOWLIST_HOSTS`), kueri SQL terparameterisasi, serta sanitasi ekspor CSV.
-- **Lingkungan Runtime:** Native **Windows (PowerShell)**, berjalan langsung secara lokal tanpa Docker.
+- **Frontend:** [React 19](https://react.dev/) (`19.3.1`), [TypeScript](https://www.typescriptlang.org/) (`7.1.2`), [Vite](https://vite.dev/) (`8.4.5`), [React Router](https://reactrouter.com/) (`8.5.5`), [TanStack Query v5](https://tanstack.com/query) (`@tanstack/react-query` `5.109.0`, dengan Devtools khusus mode `development`), [Tailwind CSS v4](https://tailwindcss.com/) (`4.3.5`, tema EMQX-Warm Emerald), ikon [Lucide React](https://lucide.dev/) (`1.96.0`), serta [jsPDF](https://github.com/parallax/jsPDF) (`4.2.1`) dan [jsPDF-AutoTable](https://github.com/simonbengtsson/jsPDF-AutoTable) (`5.0.9`) untuk ekspor langsung PDF Laporan Eksekutif A4 Landscape.
+- **Keamanan:** Hash kata sandi [`bcrypt`](https://pkg.go.dev/golang.org/x/crypto/bcrypt), sesi JWT HS256 ([`golang-jwt/jwt/v5`](https://github.com/golang-jwt/jwt)) dalam cookie `HttpOnly` (`SameSite=Lax`), **In-Memory Sliding-Window Rate Limiter** khusus `POST /api/v1/auth/login` (`429 TOO_MANY_REQUESTS`, header `Retry-After` terekspos pada CORS, anti-spoofing IP `AUTH_RATE_LIMIT_TRUST_PROXY=false`), pembersihan cache frontend lintas-role (`queryClient.clear()`) saat logout, login, dan HTTP `401`, CORS *allowlist* ketat, proteksi Anti-SSRF (dengan gerbang dev-only *fail-closed* `MONITOR_DEV_ALLOWLIST_HOSTS`), kueri SQL terparameterisasi, serta sanitasi ekspor CSV.
+- **CI/CD & Lingkungan Runtime:** Pipeline otomatis **GitHub Actions** (`.github/workflows/ci.yml`) untuk `go vet`, `go test -race`, `go build` 3 biner Go, `npm run typecheck`, dan `npm run build`. Lingkungan runtime lokal native **Windows (PowerShell)** tanpa Docker.
 
 ---
 
@@ -97,6 +99,9 @@ Contoh halaman simulasi portal layanan OPD (`/sites/anomali-judol`) yang memuat 
 
 ```text
 PRIMA_KabBekasi/
+├── .github/
+│   └── workflows/
+│       └── ci.yml                         # GitHub Actions CI paralel (Backend Go -race + Frontend TS/Vite)
 ├── README.md                              # Dokumentasi ringkas & panduan instalasi lokal
 ├── ARCHITECTURE.md                        # Spesifikasi teknis lengkap, ERD, algoritma, & katalog API
 ├── docs/
@@ -121,8 +126,8 @@ PRIMA_KabBekasi/
 │       ├── auth/                          # Konstanta RBAC, JWT HS256 manager, & context identity
 │       ├── config/                        # Pemetaan & validasi konfigurasi .env / OS environment
 │       ├── database/                      # Konfigurasi connection pool PostgreSQL (pgxpool)
-│       ├── httpx/                         # Helper envelope response JSON standar & kode error
-│       ├── middleware/                    # Auth, RBAC, CORS allowlist, logging, recoverer, security headers
+│       ├── httpx/                         # Helper envelope response JSON standar & 10 kode error (termasuk 429)
+│       ├── middleware/                    # Auth, RBAC, Login Rate Limiter (429), CORS (+Retry-After), logging, recoverer, security headers
 │       ├── monitor/                       # Anti-SSRF DialContext, HTTP/TLS checker, & detektor anomali konten
 │       ├── hygiene/                       # Engine audit deterministik Data Hygiene (7 aturan & skor 0-100)
 │       ├── similarity/                    # Engine TF-IDF Cosine + Jaccard murni Go & stopword pemerintahan
@@ -137,17 +142,19 @@ PRIMA_KabBekasi/
     ├── vite.config.ts                     # Konfigurasi Vite + Tailwind CSS v4 (port tetap 5173)
     ├── public/                            # Aset statis, logo resmi PRIMA, & logo Diskominfosantik
     └── src/
+        ├── main.tsx                       # Bootstrap QueryClientProvider (TanStack Query v5) & Devtools (dev-only)
         ├── App.tsx                        # Definisi rute aplikasi, AuthProvider, ToastProvider, & ProtectedRoute
         ├── config/                        # Validasi env frontend & konfigurasi menu navigasi sidebar
-        ├── lib/                           # API client terpusat (cookie + ApiError) & formatter waktu WIB
+        ├── hooks/                         # Shared utility hooks (useDebouncedValue.ts)
+        ├── lib/                           # API client terpusat, query-client.ts, query-keys.ts, & formatter waktu WIB
         ├── types/                         # Tipe TypeScript envelope respons API
         ├── components/
         │   ├── layout/                    # Kerangka AppLayout, Sidebar tetap, & Header + dukungan cetak
         │   └── ui/                        # Toast.tsx (notifikasi terpusat) & CursorLogoTrail.tsx
         ├── features/
         │   ├── reports/                   # api.ts (CSV UTF-8 BOM) & exportExecutivePdf.ts (PDF A4 Landscape)
-        │   └── ...                        # Modul domain: auth, health, services, monitoring, hygiene, similarity, tickets
-        └── pages/                         # Halaman Login, Dashboard, Katalog, Detail Layanan, Hygiene, Kemiripan, & Tiket
+        │   └── <domain>/                  # Feature slices: api.ts, queries.ts (TanStack Query), types.ts, & components/ (20 sub-komponen)
+        └── pages/                         # Halaman orkestrator tipis (< 400 baris/file): Login, Dashboard, Katalog, Detail Layanan, Hygiene, Kemiripan, & Tiket
 ```
 
 ---
@@ -199,6 +206,9 @@ DATABASE_URL=postgres://prima:ganti_password_ini@localhost:5432/prima_db?sslmode
 CORS_ALLOWED_ORIGINS=http://localhost:5173
 JWT_SECRET=ganti_dengan_secret_acak_minimal_32_karakter
 JWT_TTL_HOURS=24
+AUTH_RATE_LIMIT_MAX=5
+AUTH_RATE_LIMIT_WINDOW_SECONDS=60
+AUTH_RATE_LIMIT_TRUST_PROXY=false
 MONITOR_ENABLED=false
 ```
 
@@ -249,12 +259,14 @@ go run ./cmd/mocksite
 - Panel kontrol sandbox: `http://127.0.0.1:9090/control`
 
 ### 8. Menjalankan Pengujian & Validasi Build
-Jalankan seluruh 40 unit test backend (9 paket) dan verifikasi kompilasi TypeScript + bundle produksi frontend:
+Jalankan seluruh **46 unit test backend** (16 berkas uji pada 9 paket) beserta `go vet`, detektor *race condition*, kompilasi 3 biner Go, serta verifikasi tipe TypeScript + *production bundle* frontend (identik dengan pipeline `.github/workflows/ci.yml`):
 
 ```powershell
-# Pengujian backend (unit test seluruh modul inti)
+# Pengujian & build backend (go vet, unit test -race, & 3 biner)
 cd backend
-go test ./...
+go vet ./...
+go test -race -count=1 ./...
+go build ./cmd/api ./cmd/seed ./cmd/mocksite
 
 # Verifikasi typecheck & production build frontend
 cd ..\frontend
@@ -278,7 +290,7 @@ CLI `go run ./cmd/seed` secara default membuat satu akun administrator awal meng
 
 ## Dokumentasi Teknis Lengkap
 
-Untuk pembahasan teknis yang menyeluruh (mencakup arsitektur tingkat tinggi, *Architecture Decision Records* (ADR), skema ERD dan detail seluruh tabel PostgreSQL, bedah matematis & alur kerja keempat pilar, matriks RBAC, katalog lengkap 30 endpoint REST `/api/v1`, serta strategi pengujian 40 test case), silakan merujuk langsung ke:
+Untuk pembahasan teknis yang menyeluruh (mencakup arsitektur tingkat tinggi, *Architecture Decision Records* (ADR), skema ERD dan detail seluruh tabel PostgreSQL, bedah matematis & alur kerja keempat pilar, matriks RBAC, katalog lengkap 30 endpoint REST `/api/v1` beserta 10 kode error termasuk `429 TOO_MANY_REQUESTS`, arsitektur frontend TanStack Query v5 & modularisasi, serta strategi pengujian 46 test case dan GitHub Actions CI), silakan merujuk langsung ke:
 
 **[ARCHITECTURE.md](./ARCHITECTURE.md)**
 
