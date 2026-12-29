@@ -22,8 +22,9 @@ type Handlers struct {
 	Monitoring *handler.MonitoringHandler
 	Hygiene    *handler.HygieneHandler
 	Similarity *handler.SimilarityHandler
-	Tickets    *handler.TicketHandler
+	Tickets        *handler.TicketHandler
 	Reports        *handler.ReportHandler
+	Notifications  *handler.NotificationHandler
 	Tokens         *auth.TokenManager
 	LoginRateLimit func(http.Handler) http.Handler
 }
@@ -105,6 +106,16 @@ func New(logger *slog.Logger, allowedOrigins []string, h Handlers) http.Handler 
 					Get("/similarity.csv", h.Reports.SimilarityCSV)
 				r.Get("/tickets.csv", h.Reports.TicketsCSV)
 			})
+
+			// Administrasi Notifikasi Telegram (khusus admin_kominfo)
+			if h.Notifications != nil {
+				r.Route("/notifications", func(r chi.Router) {
+					r.With(middleware.RequireRole(auth.RoleAdminKominfo)).Group(func(r chi.Router) {
+						r.Get("/telegram/status", h.Notifications.GetTelegramStatus)
+						r.Post("/telegram/test", h.Notifications.SendTelegramTest)
+					})
+				})
+			}
 
 			r.Route("/services", func(r chi.Router) {
 				// Semua role terautentikasi dapat melihat katalog dan riwayat health check.

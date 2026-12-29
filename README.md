@@ -210,7 +210,10 @@ AUTH_RATE_LIMIT_MAX=5
 AUTH_RATE_LIMIT_WINDOW_SECONDS=60
 AUTH_RATE_LIMIT_TRUST_PROXY=false
 MONITOR_ENABLED=false
+TELEGRAM_ENABLED=false
 ```
+
+> Untuk mengaktifkan notifikasi otomatis Telegram (Pilar 1 & Pilar 4), atur `TELEGRAM_ENABLED=true`, `TELEGRAM_BOT_TOKEN`, dan `TELEGRAM_CHAT_ID` (dukungan grup/supergroup negatif `-100...` dan opsional `TELEGRAM_THREAD_ID`, `TELEGRAM_COOLDOWN_MINUTES`, `TELEGRAM_SSL_WARN_DAYS`, `TELEGRAM_APP_BASE_URL`). Lihat `backend/.env.example` dan `ARCHITECTURE.md` untuk detail validasi keamanan & contoh endpoint admin.
 
 Pastikan isi `frontend\.env` mengarah ke alamat REST API backend lokal:
 
@@ -227,6 +230,7 @@ go run ./cmd/seed -csv seed/pemdigi_katalog.csv
 ```
 
 > Bila hanya ingin membuat akun admin tanpa mengimpor CSV, jalankan `go run ./cmd/seed`.
+> Untuk pengujian E2E multi-role (opt-in, **bukan** untuk produksi), tambahkan flag `-e2e-users` agar akun uji `tim_csirt` (`csirt_e2e`) dan `operator_opd` (`operator_e2e`) ikut dibuat secara idempoten.
 
 ### 6. Menjalankan Backend & Frontend
 Buka **dua jendela PowerShell terpisah**:
@@ -258,39 +262,87 @@ go run ./cmd/mocksite
 ```
 - Panel kontrol sandbox: `http://127.0.0.1:9090/control`
 
-### 8. Menjalankan Pengujian & Validasi Build
-Jalankan seluruh **46 unit test backend** (16 berkas uji pada 9 paket) beserta `go vet`, detektor *race condition*, kompilasi 3 biner Go, serta verifikasi tipe TypeScript + *production bundle* frontend (identik dengan pipeline `.github/workflows/ci.yml`):
+### 8. Opsional: Notifikasi Otomatis Telegram (Backend API)
+PRIMA menyediakan integrasi Telegram Bot API non-blocking dengan anti-spam cooldown (`TELEGRAM_COOLDOWN_MINUTES`, default 30 menit) untuk:
+- **Pilar 1 (Monitoring):** layanan `down`, `anomaly` (urgensi tinggi & rekomendasi eskalasi `BEKASIKAB-CSIRT`), pemulihan (`recovery` dari `down`/`anomaly` → `up` yang mereset cooldown), dan peringatan sertifikat SSL (`<= TELEGRAM_SSL_WARN_DAYS`, default 14 hari).
+- **Pilar 4 (Tiket):** pembuatan tiket prioritas `high`/`critical`, kategori `content_anomaly`, atau eskalasi langsung `bekasikab_csirt`; eskalasi baru ke `bekasikab_csirt`; serta penyelesaian (`resolved`) tiket `bekasikab_csirt`/`critical`.
+
+Tersedia 2 endpoint administrasi khusus role `admin_kominfo` (`operator_opd` dan `tim_csirt` ditolak `403 Forbidden`):
 
 ```powershell
-# Pengujian & build backend (go vet, unit test -race, & 3 biner)
+# 1. Cek status konfigurasi Telegram (tidak pernah mengembalikan bot_token)
+curl.exe -b cookies.txt http://localhost:8080/api/v1/notifications/telegram/status
+
+# 2. Kirim pesan uji sinkron ke grup/chat Telegram
+curl.exe -X POST -b cookies.txt http://localhost:8080/api/v1/notifications/telegram/test
+```
+
+Contoh respons `GET /api/v1/notifications/telegram/status`:
+```json
+{
+  "success": true,
+  "message": "Status notifikasi Telegram berhasil diambil",
+  "data": {
+    "enabled": true,
+    "configured": true,
+    "chat_id_masked": "-100****789",
+    "cooldown_minutes": 30,
+    "ssl_warn_days": 14
+  },
+  "meta": null
+}
+```
+
+### 9. Menjalankan Pengujian Unit, Build, & E2E Playwright (Multi-Role)
+Jalankan seluruh unit test backend (`go vet`, detektor *race condition*, kompilasi 3 biner Go), verifikasi tipe & build frontend, serta pengujian End-to-End **Playwright** multi-role (`admin_kominfo`, `tim_csirt`, `operator_opd`) yang juga otomatis berjalan di GitHub Actions CI (`.github/workflows/ci.yml`):
+
+```powershell
+# 1. Pengujian & build backend (go vet, unit test -race, & 3 biner)
 cd backend
 go vet ./...
 go test -race -count=1 ./...
 go build ./cmd/api ./cmd/seed ./cmd/mocksite
 
-# Verifikasi typecheck & production build frontend
+# 2. Verifikasi typecheck & production build frontend
 cd ..\frontend
 npm run typecheck
 npm run build
 ```
 
+**Menjalankan Playwright E2E secara lokal (deterministik & offline-safe):**
+1. Siapkan database PostgreSQL ter-migrasi `001`–`004` lalu seed akun uji multi-role + 12 layanan sandbox:
+   ```powershell
+   cd backend
+   go run ./cmd/seed -e2e-users -csv ./seed/sandbox_mock_services.csv
+   ```
+2. Jalankan `mocksite` (`127.0.0.1:9090`), opsional mock server Telegram (`node frontend/e2e/telegram-mock-server.mjs` pada `127.0.0.1:18081`), `api` (`APP_ENV=development`, `MONITOR_ENABLED=false`, `MONITOR_DEV_ALLOWLIST_HOSTS=127.0.0.1:9090`, `AUTH_RATE_LIMIT_MAX=100`, serta env `TELEGRAM_*` bila ingin memverifikasi webhook Telegram E2E), dan frontend (`npm run preview -- --host localhost --port 5173 --strictPort`).
+3. Instal browser Chromium Playwright (sekali saja) lalu jalankan seluruh 7 spec E2E:
+   ```powershell
+   cd frontend
+   npx playwright install chromium
+   npm run test:e2e
+   ```
+   Tersedia pula `npm run test:e2e:headed` (mode terlihat) dan `npm run test:e2e:ui` (Playwright UI Mode).
+
 ---
 
 ## Kredensial Dasbor (Demo / Development Mode)
 
-CLI `go run ./cmd/seed` secara default membuat satu akun administrator awal menggunakan nilai dari `SEED_ADMIN_USERNAME`, `SEED_ADMIN_PASSWORD`, dan `SEED_ADMIN_FULL_NAME` di `backend/.env` (atau nilai bawaan berikut bila variabel tersebut tidak diisi):
+CLI `go run ./cmd/seed` secara default hanya membuat satu akun administrator awal menggunakan nilai dari `SEED_ADMIN_USERNAME`, `SEED_ADMIN_PASSWORD`, dan `SEED_ADMIN_FULL_NAME` di `backend/.env`. Bila dijalankan dengan flag opt-in `-e2e-users` (khusus pengujian lokal/CI), seeder juga membuat 2 akun uji multi-role tambahan:
 
-| Username | Password Default | Peran (Role) | Unit / OPD |
-|----------|------------------|--------------|------------|
-| `admin` | `AdminPRIMA2026!` | `admin_kominfo` | Diskominfosantik Kabupaten Bekasi |
+| Username | Password Default | Peran (Role) | Unit / OPD | Flag Seeder |
+|----------|------------------|--------------|------------|-------------|
+| `admin` | `AdminPRIMA2026!` | `admin_kominfo` | Diskominfosantik Kabupaten Bekasi | Default |
+| `csirt_e2e` | `CsirtPRIMA2026!` | `tim_csirt` | BEKASIKAB-CSIRT | Opt-in `-e2e-users` |
+| `operator_e2e` | `OperatorPRIMA2026!` | `operator_opd` | Dinas Komunikasi, Informatika, Persandian dan Statistik | Opt-in `-e2e-users` |
 
-> **Peringatan Keamanan:** Kredensial di atas beserta contoh `JWT_SECRET` hanya diperuntukkan bagi pengembangan dan demonstrasi lokal. Segera ganti `JWT_SECRET`, kata sandi database PostgreSQL, dan kata sandi akun `admin` serta atur `APP_ENV=production` sebelum digunakan pada lingkungan produksi.
+> **Peringatan Keamanan:** Kredensial di atas beserta contoh `JWT_SECRET` hanya diperuntukkan bagi pengembangan, demonstrasi lokal, dan pengujian CI. Jangan pernah mengaktifkan `-e2e-users` di lingkungan produksi; segera ganti `JWT_SECRET`, kata sandi database PostgreSQL, dan kata sandi akun `admin` serta atur `APP_ENV=production`.
 
 ---
 
 ## Dokumentasi Teknis Lengkap
 
-Untuk pembahasan teknis yang menyeluruh (mencakup arsitektur tingkat tinggi, *Architecture Decision Records* (ADR), skema ERD dan detail seluruh tabel PostgreSQL, bedah matematis & alur kerja keempat pilar, matriks RBAC, katalog lengkap 30 endpoint REST `/api/v1` beserta 10 kode error termasuk `429 TOO_MANY_REQUESTS`, arsitektur frontend TanStack Query v5 & modularisasi, serta strategi pengujian 46 test case dan GitHub Actions CI), silakan merujuk langsung ke:
+Untuk pembahasan teknis yang menyeluruh (mencakup arsitektur tingkat tinggi, *Architecture Decision Records* (ADR), skema ERD dan detail seluruh tabel PostgreSQL, bedah matematis & alur kerja keempat pilar, integrasi notifikasi Telegram, matriks RBAC, katalog lengkap 32 endpoint REST `/api/v1` beserta 11 kode error, arsitektur frontend TanStack Query v5 & modularisasi, serta strategi pengujian unit + Playwright E2E multi-role dan GitHub Actions CI), silakan merujuk langsung ke:
 
 **[ARCHITECTURE.md](./ARCHITECTURE.md)**
 

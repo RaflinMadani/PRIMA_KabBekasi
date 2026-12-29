@@ -34,6 +34,16 @@ type Config struct {
 	MonitorTimeout           time.Duration
 	MonitorSlowMs            int
 	MonitorDevAllowlistHosts []string
+
+	TelegramEnabled     bool
+	TelegramBotToken    string
+	TelegramChatID      string
+	TelegramThreadID    int
+	TelegramAPIBaseURL  string
+	TelegramTimeout     time.Duration
+	TelegramCooldown    time.Duration
+	TelegramSSLWarnDays int
+	TelegramAppBaseURL  string
 }
 
 // IsProduction mengembalikan true bila aplikasi berjalan di mode production.
@@ -91,6 +101,31 @@ func Load() (Config, error) {
 		return Config{}, err
 	}
 
+	telegramEnabled, err := parseBoolEnv("TELEGRAM_ENABLED", false)
+	if err != nil {
+		return Config{}, err
+	}
+
+	telegramThreadID, err := parseIntRangeEnv("TELEGRAM_THREAD_ID", 0, 0, 2147483647)
+	if err != nil {
+		return Config{}, err
+	}
+
+	telegramTimeoutSec, err := parseIntRangeEnv("TELEGRAM_TIMEOUT_SECONDS", 10, 3, 30)
+	if err != nil {
+		return Config{}, err
+	}
+
+	telegramCooldownMin, err := parseIntRangeEnv("TELEGRAM_COOLDOWN_MINUTES", 30, 0, 1440)
+	if err != nil {
+		return Config{}, err
+	}
+
+	telegramSSLWarnDays, err := parseIntRangeEnv("TELEGRAM_SSL_WARN_DAYS", 14, 1, 90)
+	if err != nil {
+		return Config{}, err
+	}
+
 	cfg := Config{
 		AppEnv:                  getEnv("APP_ENV", "development"),
 		HTTPAddr:                getEnv("HTTP_ADDR", ":8080"),
@@ -105,6 +140,15 @@ func Load() (Config, error) {
 		MonitorWorkers:          monitorWorkers,
 		MonitorTimeout:          time.Duration(monitorTimeoutSec) * time.Second,
 		MonitorSlowMs:           monitorSlowMs,
+		TelegramEnabled:         telegramEnabled,
+		TelegramBotToken:        strings.TrimSpace(os.Getenv("TELEGRAM_BOT_TOKEN")),
+		TelegramChatID:          strings.TrimSpace(os.Getenv("TELEGRAM_CHAT_ID")),
+		TelegramThreadID:        telegramThreadID,
+		TelegramAPIBaseURL:      strings.TrimRight(getEnv("TELEGRAM_API_BASE_URL", "https://api.telegram.org"), "/"),
+		TelegramTimeout:         time.Duration(telegramTimeoutSec) * time.Second,
+		TelegramCooldown:        time.Duration(telegramCooldownMin) * time.Minute,
+		TelegramSSLWarnDays:     telegramSSLWarnDays,
+		TelegramAppBaseURL:      strings.TrimRight(strings.TrimSpace(os.Getenv("TELEGRAM_APP_BASE_URL")), "/"),
 	}
 
 	origins, err := parseOrigins(os.Getenv("CORS_ALLOWED_ORIGINS"))
@@ -140,6 +184,158 @@ func (c Config) validate() error {
 	}
 	if c.IsProduction() && len(c.MonitorDevAllowlistHosts) > 0 {
 		return errors.New("MONITOR_DEV_ALLOWLIST_HOSTS tidak diizinkan saat APP_ENV=production")
+	}
+	if err := validateTelegramAPIBaseURL(c.TelegramAPIBaseURL, c.IsProduction()); err != nil {
+		return err
+	}
+	if err := validateTelegramAppBaseURL(c.TelegramAppBaseURL); err != nil {
+		return err
+	}
+	if c.TelegramEnabled {
+		if c.TelegramBotToken == "" {
+			return errors.New("TELEGRAM_BOT_TOKEN wajib diisi saat TELEGRAM_ENABLED=true")
+		}
+		if strings.ContainsAny(c.TelegramBotToken, " \t\r\n/?#") {
+			return errors.New("TELEGRAM_BOT_TOKEN mengandung karakter tidak valid")
+		}
+		if c.TelegramChatID == "" {
+			return errors.New("TELEGRAM_CHAT_ID wajib diisi saat TELEGRAM_ENABLED=true")
+		}
+		if err := validateTelegramChatID(c.TelegramChatID); err != nil {
+			return err
+		}
+	} else if c.TelegramChatID != "" {
+		if err := validateTelegramChatID(c.TelegramChatID); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+var telegramBlockedPrefixes = []netip.Prefix{
+	netip.MustParsePrefix("0.0.0.0/8"),
+	netip.MustParsePrefix("100.64.0.0/10"),
+	netip.MustParsePrefix("192.0.0.0/24"),
+	netip.MustParsePrefix("192.0.2.0/24"),
+	netip.MustParsePrefix("198.18.0.0/15"),
+	netip.MustParsePrefix("198.51.100.0/24"),
+	netip.MustParsePrefix("203.0.113.0/24"),
+	netip.MustParsePrefix("240.0.0.0/4"),
+	netip.MustParsePrefix("100::/64"),
+	netip.MustParsePrefix("2001:db8::/32"),
+}
+
+func validateTelegramChatID(chatID string) error {
+	if strings.ContainsAny(chatID, " \t\r\n") {
+		return errors.New("TELEGRAM_CHAT_ID tidak boleh mengandung spasi")
+	}
+	if strings.HasPrefix(chatID, "@") {
+		name := chatID[1:]
+		if len(name) < 5 {
+			return errors.New("TELEGRAM_CHAT_ID channel (@username) minimal 5 karakter")
+		}
+		for _, r := range name {
+			isAlphaNum := (r >= 'a' && r <= 'z') || (r >= 'A' && r <= 'Z') || (r >= '0' && r <= '9') || r == '_'
+			if !isAlphaNum {
+				return errors.New("TELEGRAM_CHAT_ID channel (@username) hanya boleh berisi huruf, angka, dan garis bawah")
+			}
+		}
+		return nil
+	}
+	if _, err := strconv.ParseInt(chatID, 10, 64); err != nil {
+		return errors.New("TELEGRAM_CHAT_ID harus berupa angka bulat (termasuk ID grup negatif seperti -100...) atau @channel")
+	}
+	return nil
+}
+
+func validateTelegramAPIBaseURL(raw string, isProduction bool) error {
+	if raw == "" {
+		return errors.New("TELEGRAM_API_BASE_URL tidak boleh kosong")
+	}
+	if strings.ContainsAny(raw, " \t\r\n") {
+		return errors.New("TELEGRAM_API_BASE_URL tidak boleh mengandung spasi")
+	}
+	u, err := url.Parse(raw)
+	if err != nil || u.Host == "" || u.User != nil || u.RawQuery != "" || u.Fragment != "" {
+		return fmt.Errorf("TELEGRAM_API_BASE_URL tidak valid: %q", raw)
+	}
+
+	scheme := strings.ToLower(u.Scheme)
+	host := strings.TrimSpace(u.Hostname())
+	if host == "" {
+		return fmt.Errorf("TELEGRAM_API_BASE_URL tidak memiliki host yang valid: %q", raw)
+	}
+
+	lowerHost := strings.ToLower(strings.TrimSuffix(host, "."))
+	isLocalhost := lowerHost == "localhost" || strings.HasSuffix(lowerHost, ".localhost")
+	parsedIP, ipErr := netip.ParseAddr(host)
+	isIP := ipErr == nil
+
+	if isProduction {
+		if scheme != "https" {
+			return errors.New("TELEGRAM_API_BASE_URL wajib menggunakan skema https:// saat APP_ENV=production")
+		}
+		if isLocalhost {
+			return errors.New("TELEGRAM_API_BASE_URL tidak boleh menggunakan host loopback saat APP_ENV=production")
+		}
+		if isIP && isNonPublicIP(parsedIP) {
+			return errors.New("TELEGRAM_API_BASE_URL tidak boleh menggunakan IP loopback/privat saat APP_ENV=production")
+		}
+		return nil
+	}
+
+	// Mode development: izinkan https:// ke host publik/loopback, atau http:// khusus 127.0.0.1:<port> / localhost:<port> / [::1]:<port>.
+	switch scheme {
+	case "https":
+		if isIP && !parsedIP.Unmap().IsLoopback() && isNonPublicIP(parsedIP) {
+			return errors.New("TELEGRAM_API_BASE_URL tidak boleh menggunakan IP privat/reserved non-loopback")
+		}
+		return nil
+	case "http":
+		portStr := u.Port()
+		port, err := strconv.Atoi(portStr)
+		if portStr == "" || err != nil || port < 1 || port > 65535 {
+			return errors.New("TELEGRAM_API_BASE_URL dengan skema http:// pada mode development wajib menyertakan port loopback (mis. http://127.0.0.1:18080)")
+		}
+		if lowerHost == "localhost" {
+			return nil
+		}
+		if isIP && parsedIP.Zone() == "" && parsedIP.Unmap().IsLoopback() {
+			return nil
+		}
+		return errors.New("TELEGRAM_API_BASE_URL dengan skema http:// hanya diizinkan untuk host loopback (127.0.0.1 / localhost) pada mode development")
+	default:
+		return errors.New("TELEGRAM_API_BASE_URL harus menggunakan skema https:// (atau http:// loopback di development)")
+	}
+}
+
+func isNonPublicIP(raw netip.Addr) bool {
+	if !raw.IsValid() {
+		return true
+	}
+	addr := raw.Unmap()
+	if addr.IsLoopback() || addr.IsPrivate() || addr.IsLinkLocalUnicast() || addr.IsLinkLocalMulticast() ||
+		addr.IsMulticast() || addr.IsInterfaceLocalMulticast() || addr.IsUnspecified() {
+		return true
+	}
+	for _, prefix := range telegramBlockedPrefixes {
+		if prefix.Contains(addr) {
+			return true
+		}
+	}
+	return false
+}
+
+func validateTelegramAppBaseURL(raw string) error {
+	if raw == "" {
+		return nil
+	}
+	if strings.ContainsAny(raw, " \t\r\n") {
+		return errors.New("TELEGRAM_APP_BASE_URL tidak boleh mengandung spasi")
+	}
+	u, err := url.Parse(raw)
+	if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" || u.User != nil || u.RawQuery != "" || u.Fragment != "" {
+		return fmt.Errorf("TELEGRAM_APP_BASE_URL tidak valid: %q (format: http(s)://host[:port])", raw)
 	}
 	return nil
 }

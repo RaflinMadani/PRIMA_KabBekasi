@@ -25,6 +25,15 @@ func setBaseConfigEnv(t *testing.T, appEnv string) {
 	t.Setenv("MONITOR_TIMEOUT_SECONDS", "15")
 	t.Setenv("MONITOR_SLOW_MS", "3000")
 	t.Setenv("MONITOR_DEV_ALLOWLIST_HOSTS", "")
+	t.Setenv("TELEGRAM_ENABLED", "false")
+	t.Setenv("TELEGRAM_BOT_TOKEN", "")
+	t.Setenv("TELEGRAM_CHAT_ID", "")
+	t.Setenv("TELEGRAM_THREAD_ID", "")
+	t.Setenv("TELEGRAM_API_BASE_URL", "")
+	t.Setenv("TELEGRAM_TIMEOUT_SECONDS", "")
+	t.Setenv("TELEGRAM_COOLDOWN_MINUTES", "")
+	t.Setenv("TELEGRAM_SSL_WARN_DAYS", "")
+	t.Setenv("TELEGRAM_APP_BASE_URL", "")
 }
 
 func TestLoadMonitorDevAllowlist_ValidLoopbackInDevelopment(t *testing.T) {
@@ -164,6 +173,194 @@ func TestLoadAuthRateLimit_RejectsInvalidValues(t *testing.T) {
 
 			if _, err := Load(); err == nil {
 				t.Fatalf("expected error for %s=%q, got nil", tc.key, tc.value)
+			}
+		})
+	}
+}
+
+func TestLoadTelegram_DefaultsDisabledWithoutToken(t *testing.T) {
+	setBaseConfigEnv(t, "development")
+
+	cfg, err := Load()
+	if err != nil {
+		t.Fatalf("expected default telegram config to load, got error: %v", err)
+	}
+	if cfg.TelegramEnabled {
+		t.Fatal("expected default TelegramEnabled=false")
+	}
+	if cfg.TelegramAPIBaseURL != "https://api.telegram.org" {
+		t.Fatalf("expected default TelegramAPIBaseURL=https://api.telegram.org, got %q", cfg.TelegramAPIBaseURL)
+	}
+	if cfg.TelegramTimeout != 10*time.Second {
+		t.Fatalf("expected default TelegramTimeout=10s, got %v", cfg.TelegramTimeout)
+	}
+	if cfg.TelegramCooldown != 30*time.Minute {
+		t.Fatalf("expected default TelegramCooldown=30m, got %v", cfg.TelegramCooldown)
+	}
+	if cfg.TelegramSSLWarnDays != 14 {
+		t.Fatalf("expected default TelegramSSLWarnDays=14, got %d", cfg.TelegramSSLWarnDays)
+	}
+	if cfg.TelegramThreadID != 0 {
+		t.Fatalf("expected default TelegramThreadID=0, got %d", cfg.TelegramThreadID)
+	}
+}
+
+func TestLoadTelegram_EnabledValidConfiguration(t *testing.T) {
+	setBaseConfigEnv(t, "development")
+	t.Setenv("TELEGRAM_ENABLED", "true")
+	t.Setenv("TELEGRAM_BOT_TOKEN", "123456:ABC-DEF1234ghIkl-zyx57W2v1u123ew11")
+	t.Setenv("TELEGRAM_CHAT_ID", "-1001234567890")
+	t.Setenv("TELEGRAM_THREAD_ID", "42")
+	t.Setenv("TELEGRAM_API_BASE_URL", "http://127.0.0.1:18080/")
+	t.Setenv("TELEGRAM_TIMEOUT_SECONDS", "15")
+	t.Setenv("TELEGRAM_COOLDOWN_MINUTES", "45")
+	t.Setenv("TELEGRAM_SSL_WARN_DAYS", "21")
+	t.Setenv("TELEGRAM_APP_BASE_URL", "http://localhost:5173/")
+
+	cfg, err := Load()
+	if err != nil {
+		t.Fatalf("expected valid telegram config to load, got error: %v", err)
+	}
+	if !cfg.TelegramEnabled {
+		t.Fatal("expected TelegramEnabled=true")
+	}
+	if cfg.TelegramChatID != "-1001234567890" {
+		t.Fatalf("unexpected TelegramChatID: %q", cfg.TelegramChatID)
+	}
+	if cfg.TelegramThreadID != 42 {
+		t.Fatalf("unexpected TelegramThreadID: %d", cfg.TelegramThreadID)
+	}
+	if cfg.TelegramAPIBaseURL != "http://127.0.0.1:18080" {
+		t.Fatalf("expected trimmed TelegramAPIBaseURL, got %q", cfg.TelegramAPIBaseURL)
+	}
+	if cfg.TelegramTimeout != 15*time.Second || cfg.TelegramCooldown != 45*time.Minute || cfg.TelegramSSLWarnDays != 21 {
+		t.Fatalf("unexpected telegram numeric configs: timeout=%v cooldown=%v ssl=%d", cfg.TelegramTimeout, cfg.TelegramCooldown, cfg.TelegramSSLWarnDays)
+	}
+	if cfg.TelegramAppBaseURL != "http://localhost:5173" {
+		t.Fatalf("expected trimmed TelegramAppBaseURL, got %q", cfg.TelegramAppBaseURL)
+	}
+}
+
+func TestLoadTelegram_FailClosedValidation(t *testing.T) {
+	cases := []struct {
+		name   string
+		appEnv string
+		envs   map[string]string
+	}{
+		{
+			name:   "enabled without token",
+			appEnv: "development",
+			envs: map[string]string{
+				"TELEGRAM_ENABLED": "true",
+				"TELEGRAM_CHAT_ID": "-100123456",
+			},
+		},
+		{
+			name:   "enabled without chat id",
+			appEnv: "development",
+			envs: map[string]string{
+				"TELEGRAM_ENABLED":   "true",
+				"TELEGRAM_BOT_TOKEN": "123456:token",
+			},
+		},
+		{
+			name:   "invalid chat id text",
+			appEnv: "development",
+			envs: map[string]string{
+				"TELEGRAM_ENABLED":   "true",
+				"TELEGRAM_BOT_TOKEN": "123456:token",
+				"TELEGRAM_CHAT_ID":   "not-a-chat-id",
+			},
+		},
+		{
+			name:   "token with whitespace",
+			appEnv: "development",
+			envs: map[string]string{
+				"TELEGRAM_ENABLED":   "true",
+				"TELEGRAM_BOT_TOKEN": "123456:bad token",
+				"TELEGRAM_CHAT_ID":   "-100123456",
+			},
+		},
+		{
+			name:   "negative thread id",
+			appEnv: "development",
+			envs:   map[string]string{"TELEGRAM_THREAD_ID": "-1"},
+		},
+		{
+			name:   "timeout below range",
+			appEnv: "development",
+			envs:   map[string]string{"TELEGRAM_TIMEOUT_SECONDS": "2"},
+		},
+		{
+			name:   "timeout above range",
+			appEnv: "development",
+			envs:   map[string]string{"TELEGRAM_TIMEOUT_SECONDS": "31"},
+		},
+		{
+			name:   "cooldown negative",
+			appEnv: "development",
+			envs:   map[string]string{"TELEGRAM_COOLDOWN_MINUTES": "-1"},
+		},
+		{
+			name:   "cooldown above range",
+			appEnv: "development",
+			envs:   map[string]string{"TELEGRAM_COOLDOWN_MINUTES": "1441"},
+		},
+		{
+			name:   "ssl warn days zero",
+			appEnv: "development",
+			envs:   map[string]string{"TELEGRAM_SSL_WARN_DAYS": "0"},
+		},
+		{
+			name:   "ssl warn days above range",
+			appEnv: "development",
+			envs:   map[string]string{"TELEGRAM_SSL_WARN_DAYS": "91"},
+		},
+		{
+			name:   "production rejects http api base url",
+			appEnv: "production",
+			envs:   map[string]string{"TELEGRAM_API_BASE_URL": "http://api.telegram.org"},
+		},
+		{
+			name:   "production rejects loopback https api base url",
+			appEnv: "production",
+			envs:   map[string]string{"TELEGRAM_API_BASE_URL": "https://127.0.0.1:8443"},
+		},
+		{
+			name:   "production rejects localhost https api base url",
+			appEnv: "production",
+			envs:   map[string]string{"TELEGRAM_API_BASE_URL": "https://localhost:8443"},
+		},
+		{
+			name:   "production rejects private ip api base url",
+			appEnv: "production",
+			envs:   map[string]string{"TELEGRAM_API_BASE_URL": "https://10.0.0.5"},
+		},
+		{
+			name:   "development rejects non-loopback http api base url",
+			appEnv: "development",
+			envs:   map[string]string{"TELEGRAM_API_BASE_URL": "http://api.telegram.org"},
+		},
+		{
+			name:   "development rejects http loopback without port",
+			appEnv: "development",
+			envs:   map[string]string{"TELEGRAM_API_BASE_URL": "http://127.0.0.1"},
+		},
+		{
+			name:   "invalid app base url scheme",
+			appEnv: "development",
+			envs:   map[string]string{"TELEGRAM_APP_BASE_URL": "ftp://localhost:5173"},
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			setBaseConfigEnv(t, tc.appEnv)
+			for k, v := range tc.envs {
+				t.Setenv(k, v)
+			}
+			if _, err := Load(); err == nil {
+				t.Fatalf("expected validation error for case %q, got nil", tc.name)
 			}
 		})
 	}

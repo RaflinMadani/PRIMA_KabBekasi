@@ -10,6 +10,7 @@ import (
 
 	"github.com/RaflinMadani/PRIMA_KabBekasi/backend/internal/auth"
 	"github.com/RaflinMadani/PRIMA_KabBekasi/backend/internal/hygiene"
+	"github.com/RaflinMadani/PRIMA_KabBekasi/backend/internal/notifier"
 	"github.com/RaflinMadani/PRIMA_KabBekasi/backend/internal/repository"
 )
 
@@ -128,6 +129,7 @@ type TicketService struct {
 	tickets  TicketStore
 	services ServiceLookup
 	users    TicketUserLookup
+	notifier notifier.Notifier
 }
 
 // NewTicketService membuat TicketService.
@@ -136,7 +138,16 @@ func NewTicketService(tickets TicketStore, services ServiceLookup, users TicketU
 		tickets:  tickets,
 		services: services,
 		users:    users,
+		notifier: notifier.NewNoopNotifier(false, "", 30, 14),
 	}
+}
+
+// SetNotifier menyuntikkan Notifier opsional (fallback ke NoopNotifier jika nil).
+func (s *TicketService) SetNotifier(n notifier.Notifier) {
+	if n == nil {
+		n = notifier.NewNoopNotifier(false, "", 30, 14)
+	}
+	s.notifier = n
 }
 
 // CanTransitionStatus memeriksa apakah transisi status mengikuti alur sah:
@@ -434,7 +445,31 @@ func (s *TicketService) Create(ctx context.Context, actor auth.Identity, payload
 		Logs:             logs,
 	}
 
-	return s.tickets.Create(ctx, in)
+	created, err := s.tickets.Create(ctx, in)
+	if err != nil {
+		return repository.TicketDetail{}, err
+	}
+
+	if s.notifier != nil && shouldNotifyTicketCreated(created.TicketRecord) {
+		s.notifier.NotifyTicketEvent(notifier.TicketAlertEvent{
+			Kind:             notifier.TicketEventCreated,
+			TicketID:         created.ID,
+			TicketCode:       created.TicketCode,
+			ServiceID:        created.ServiceID,
+			ServiceName:      created.ServiceName,
+			OPDName:          created.OPDName,
+			Title:            created.Title,
+			Category:         created.Category,
+			Priority:         created.Priority,
+			Status:           created.Status,
+			EscalationTarget: created.EscalationTarget,
+			ActorName:        s.resolveActorName(ctx, actor, created.ReporterName),
+			Note:             created.Description,
+			OccurredAt:       created.CreatedAt,
+		})
+	}
+
+	return created, nil
 }
 
 // UpdateStatus mengubah status tiket, eskalasi CSIRT, prioritas, dan/atau assignee secara terkendali
@@ -678,7 +713,7 @@ func (s *TicketService) UpdateStatus(
 		})
 	}
 
-	return s.tickets.UpdateStatus(ctx, repository.UpdateTicketInput{
+	updated, err := s.tickets.UpdateStatus(ctx, repository.UpdateTicketInput{
 		ID:               existing.ID,
 		Status:           targetStatus,
 		Priority:         targetPriority,
@@ -690,6 +725,57 @@ func (s *TicketService) UpdateStatus(
 		ClosedAt:         closedAt,
 		Logs:             logs,
 	})
+	if err != nil {
+		return repository.TicketDetail{}, err
+	}
+
+	if s.notifier != nil {
+		shouldEscalate := escalatingToCSIRT
+		shouldResolve := statusChanged && targetStatus == TicketStatusResolved &&
+			(updated.EscalationTarget == EscalationBekasikabCSIRT || updated.Priority == TicketPriorityCritical)
+
+		if shouldEscalate || shouldResolve {
+			actorName := s.resolveActorName(ctx, actor, "")
+			if shouldEscalate {
+				s.notifier.NotifyTicketEvent(notifier.TicketAlertEvent{
+					Kind:             notifier.TicketEventEscalated,
+					TicketID:         updated.ID,
+					TicketCode:       updated.TicketCode,
+					ServiceID:        updated.ServiceID,
+					ServiceName:      updated.ServiceName,
+					OPDName:          updated.OPDName,
+					Title:            updated.Title,
+					Category:         updated.Category,
+					Priority:         updated.Priority,
+					Status:           updated.Status,
+					EscalationTarget: updated.EscalationTarget,
+					ActorName:        actorName,
+					Note:             note,
+					OccurredAt:       updated.UpdatedAt,
+				})
+			}
+			if shouldResolve {
+				s.notifier.NotifyTicketEvent(notifier.TicketAlertEvent{
+					Kind:             notifier.TicketEventResolved,
+					TicketID:         updated.ID,
+					TicketCode:       updated.TicketCode,
+					ServiceID:        updated.ServiceID,
+					ServiceName:      updated.ServiceName,
+					OPDName:          updated.OPDName,
+					Title:            updated.Title,
+					Category:         updated.Category,
+					Priority:         updated.Priority,
+					Status:           updated.Status,
+					EscalationTarget: updated.EscalationTarget,
+					ActorName:        actorName,
+					Note:             note,
+					OccurredAt:       updated.UpdatedAt,
+				})
+			}
+		}
+	}
+
+	return updated, nil
 }
 
 // AddComment menambahkan catatan tindak lanjut / bukti perbaikan ke ticket_logs (append-only).
@@ -746,6 +832,28 @@ func (s *TicketService) AddComment(
 		ToStatus:   &curStatus,
 		Note:       &note,
 	})
+}
+
+func shouldNotifyTicketCreated(rec repository.TicketRecord) bool {
+	return rec.EscalationTarget == EscalationBekasikabCSIRT ||
+		rec.Priority == TicketPriorityCritical ||
+		rec.Priority == TicketPriorityHigh ||
+		rec.Category == TicketCategoryContentAnomaly
+}
+
+func (s *TicketService) resolveActorName(ctx context.Context, actor auth.Identity, fallback string) string {
+	if trimmed := strings.TrimSpace(fallback); trimmed != "" {
+		return trimmed
+	}
+	if s.users != nil && actor.UserID > 0 {
+		if u, err := s.users.FindByID(ctx, actor.UserID); err == nil && strings.TrimSpace(u.FullName) != "" {
+			return u.FullName
+		}
+	}
+	if strings.TrimSpace(actor.Username) != "" {
+		return actor.Username
+	}
+	return "Pengguna PRIMA"
 }
 
 func sameOPD(actorOPD *string, targetOPD string) bool {

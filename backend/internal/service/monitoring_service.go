@@ -11,6 +11,7 @@ import (
 
 	"github.com/RaflinMadani/PRIMA_KabBekasi/backend/internal/auth"
 	"github.com/RaflinMadani/PRIMA_KabBekasi/backend/internal/monitor"
+	"github.com/RaflinMadani/PRIMA_KabBekasi/backend/internal/notifier"
 	"github.com/RaflinMadani/PRIMA_KabBekasi/backend/internal/repository"
 )
 
@@ -65,6 +66,8 @@ type MonitoringService struct {
 	checker     URLChecker
 	workerCount int
 	logger      *slog.Logger
+	notifier    notifier.Notifier
+	sslWarnDays int
 
 	mu       sync.Mutex
 	runState BatchRunStatus
@@ -91,7 +94,21 @@ func NewMonitoringService(
 		checker:     checker,
 		workerCount: workerCount,
 		logger:      logger,
+		notifier:    notifier.NewNoopNotifier(false, "", 30, 14),
+		sslWarnDays: 14,
 	}
+}
+
+// SetNotifier menyuntikkan Notifier opsional dan ambang peringatan SSL (fallback ke NoopNotifier jika nil).
+func (s *MonitoringService) SetNotifier(n notifier.Notifier, sslWarnDays int) {
+	if n == nil {
+		n = notifier.NewNoopNotifier(false, "", 30, 14)
+	}
+	if sslWarnDays <= 0 {
+		sslWarnDays = 14
+	}
+	s.notifier = n
+	s.sslWarnDays = sslWarnDays
 }
 
 // CheckOne menjalankan health check manual untuk satu layanan.
@@ -125,6 +142,7 @@ func (s *MonitoringService) CheckOne(ctx context.Context, actor auth.Identity, s
 	if err != nil {
 		return repository.HealthCheckRecord{}, err
 	}
+	s.notifyCheckResult(svc, rec)
 	return rec, nil
 }
 
@@ -336,10 +354,12 @@ func (s *MonitoringService) executePool(
 
 				// Simpan dengan timeout terpisah agar penutupan graceful tetap sempat menyimpan hasil cek terakhir.
 				saveCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-				_, err := s.checks.RecordCheck(saveCtx, toHealthCheckInput(svc.ID, res, triggerSource, triggeredBy))
+				rec, err := s.checks.RecordCheck(saveCtx, toHealthCheckInput(svc.ID, res, triggerSource, triggeredBy))
 				cancel()
 				if err != nil {
 					s.logger.Error("gagal menyimpan hasil health check", "service_id", svc.ID, "error", err)
+				} else {
+					s.notifyCheckResult(svc, rec)
 				}
 
 				s.recordBatchProgress(res.Status)
@@ -377,6 +397,65 @@ func (s *MonitoringService) recordBatchProgress(status string) {
 		s.runState.Counts.Error++
 	case monitor.StatusSkipped:
 		s.runState.Counts.Skipped++
+	}
+}
+
+func (s *MonitoringService) notifyCheckResult(svc repository.ServiceRecord, rec repository.HealthCheckRecord) {
+	if s.notifier == nil {
+		return
+	}
+
+	prevStatus := ""
+	if svc.LastHealthStatus != nil {
+		prevStatus = strings.TrimSpace(*svc.LastHealthStatus)
+	}
+	rawURL := ""
+	if svc.URL != nil {
+		rawURL = strings.TrimSpace(*svc.URL)
+	}
+	errMsg := ""
+	if rec.ErrorMessage != nil {
+		errMsg = strings.TrimSpace(*rec.ErrorMessage)
+	}
+
+	baseEvent := notifier.HealthAlertEvent{
+		ServiceID:        svc.ID,
+		ServiceName:      svc.Name,
+		OPDName:          svc.OPDName,
+		URL:              rawURL,
+		PreviousStatus:   prevStatus,
+		CurrentStatus:    rec.Status,
+		HTTPStatusCode:   rec.HTTPStatusCode,
+		LatencyMs:        rec.LatencyMs,
+		ErrorMessage:     errMsg,
+		AnomalyFlags:     rec.AnomalyFlags,
+		SSLDaysRemaining: rec.SSLDaysRemaining,
+		SSLExpiresAt:     rec.SSLExpiresAt,
+		CheckedAt:        rec.CheckedAt,
+		TriggerSource:    rec.TriggerSource,
+	}
+
+	switch rec.Status {
+	case monitor.StatusDown:
+		evt := baseEvent
+		evt.Kind = notifier.HealthEventDown
+		s.notifier.NotifyHealthEvent(evt)
+	case monitor.StatusAnomaly:
+		evt := baseEvent
+		evt.Kind = notifier.HealthEventAnomaly
+		s.notifier.NotifyHealthEvent(evt)
+	case monitor.StatusUp:
+		if prevStatus == monitor.StatusDown || prevStatus == monitor.StatusAnomaly {
+			evt := baseEvent
+			evt.Kind = notifier.HealthEventRecovery
+			s.notifier.NotifyHealthEvent(evt)
+		}
+	}
+
+	if rec.SSLDaysRemaining != nil && *rec.SSLDaysRemaining <= s.sslWarnDays {
+		sslEvt := baseEvent
+		sslEvt.Kind = notifier.HealthEventSSLWarning
+		s.notifier.NotifyHealthEvent(sslEvt)
 	}
 }
 

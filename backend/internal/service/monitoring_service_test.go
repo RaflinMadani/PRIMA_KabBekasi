@@ -10,6 +10,7 @@ import (
 
 	"github.com/RaflinMadani/PRIMA_KabBekasi/backend/internal/auth"
 	"github.com/RaflinMadani/PRIMA_KabBekasi/backend/internal/monitor"
+	"github.com/RaflinMadani/PRIMA_KabBekasi/backend/internal/notifier"
 	"github.com/RaflinMadani/PRIMA_KabBekasi/backend/internal/repository"
 )
 
@@ -24,14 +25,18 @@ func (f *fakeHealthCheckStore) RecordCheck(_ context.Context, in repository.Heal
 	defer f.mu.Unlock()
 	f.recorded = append(f.recorded, in)
 	return repository.HealthCheckRecord{
-		ID:            int64(len(f.recorded)),
-		ServiceID:     in.ServiceID,
-		CheckedAt:     time.Now().UTC(),
-		Status:        in.Status,
-		LatencyMs:     in.LatencyMs,
-		AnomalyFlags:  in.AnomalyFlags,
-		TriggerSource: in.TriggerSource,
-		TriggeredBy:   in.TriggeredBy,
+		ID:               int64(len(f.recorded)),
+		ServiceID:        in.ServiceID,
+		CheckedAt:        time.Now().UTC(),
+		Status:           in.Status,
+		HTTPStatusCode:   in.HTTPStatusCode,
+		LatencyMs:        in.LatencyMs,
+		SSLExpiresAt:     in.SSLExpiresAt,
+		SSLDaysRemaining: in.SSLDaysRemaining,
+		AnomalyFlags:     in.AnomalyFlags,
+		ErrorMessage:     in.ErrorMessage,
+		TriggerSource:    in.TriggerSource,
+		TriggeredBy:      in.TriggeredBy,
 	}, nil
 }
 
@@ -149,5 +154,102 @@ func TestMonitoringServiceCheckOneEnforcesOperatorOPDScope(t *testing.T) {
 	// OPD lain wajib ditolak
 	if _, err := svc.CheckOne(context.Background(), operator, 11); !errors.Is(err, ErrForbidden) {
 		t.Fatalf("expected ErrForbidden for other OPD, got %v", err)
+	}
+}
+
+type recordingNotifier struct {
+	mu           sync.Mutex
+	healthEvents []notifier.HealthAlertEvent
+	ticketEvents []notifier.TicketAlertEvent
+}
+
+func (r *recordingNotifier) NotifyHealthEvent(event notifier.HealthAlertEvent) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.healthEvents = append(r.healthEvents, event)
+}
+
+func (r *recordingNotifier) NotifyTicketEvent(event notifier.TicketAlertEvent) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.ticketEvents = append(r.ticketEvents, event)
+}
+
+func (r *recordingNotifier) SendTest(_ context.Context, _ string) error { return nil }
+func (r *recordingNotifier) Status() notifier.TelegramStatus            { return notifier.TelegramStatus{} }
+func (r *recordingNotifier) Wait()                                      {}
+
+type mapStubChecker struct {
+	results map[string]monitor.CheckResult
+}
+
+func (c *mapStubChecker) Check(_ context.Context, rawURL string) monitor.CheckResult {
+	return c.results[rawURL]
+}
+
+func TestMonitoringService_NotifierTriggersDownAnomalyRecoveryAndSSL(t *testing.T) {
+	downPrev := monitor.StatusDown
+	upPrev := monitor.StatusUp
+	urlDown := "https://down.bekasikab.go.id"
+	urlAnomaly := "https://anom.bekasikab.go.id"
+	urlRecover := "https://recover.bekasikab.go.id"
+	urlSteady := "https://steady.bekasikab.go.id"
+	code500 := 500
+	code200 := 200
+	sslDays := 7
+
+	lookup := &fakeServiceLookup{
+		items: map[int64]repository.ServiceRecord{
+			1: {ID: 1, Name: "Layanan Down", OPDName: "Bapenda", URL: &urlDown, LastHealthStatus: &upPrev},
+			2: {ID: 2, Name: "Layanan Anomali", OPDName: "Dispar", URL: &urlAnomaly, LastHealthStatus: &upPrev},
+			3: {ID: 3, Name: "Layanan Pulih", OPDName: "Diskominfo", URL: &urlRecover, LastHealthStatus: &downPrev},
+			4: {ID: 4, Name: "Layanan Stabil", OPDName: "Diskominfo", URL: &urlSteady, LastHealthStatus: &upPrev},
+		},
+	}
+	checker := &mapStubChecker{
+		results: map[string]monitor.CheckResult{
+			urlDown:    {Status: monitor.StatusDown, HTTPStatusCode: &code500},
+			urlAnomaly: {Status: monitor.StatusAnomaly, HTTPStatusCode: &code200, AnomalyFlags: []string{"indikasi_judol"}},
+			urlRecover: {Status: monitor.StatusUp, HTTPStatusCode: &code200, SSLDaysRemaining: &sslDays},
+			urlSteady:  {Status: monitor.StatusUp, HTTPStatusCode: &code200},
+		},
+	}
+	store := &fakeHealthCheckStore{
+		targets: []repository.ServiceRecord{lookup.items[1]},
+	}
+	recNotifier := &recordingNotifier{}
+	svc := NewMonitoringService(store, lookup, checker, 2, nil)
+	svc.SetNotifier(recNotifier, 14)
+
+	admin := auth.Identity{UserID: 1, Username: "admin", Role: auth.RoleAdminKominfo}
+	for _, id := range []int64{1, 2, 3, 4} {
+		if _, err := svc.CheckOne(context.Background(), admin, id); err != nil {
+			t.Fatalf("CheckOne(%d) failed: %v", id, err)
+		}
+	}
+
+	// Harus memicu: down (1), anomaly (2), recovery (3), ssl_warning (3). Layanan 4 (up->up) tidak memicu.
+	if len(recNotifier.healthEvents) != 4 {
+		t.Fatalf("expected 4 health alert events, got %d: %+v", len(recNotifier.healthEvents), recNotifier.healthEvents)
+	}
+	wantKinds := []notifier.HealthEventKind{
+		notifier.HealthEventDown,
+		notifier.HealthEventAnomaly,
+		notifier.HealthEventRecovery,
+		notifier.HealthEventSSLWarning,
+	}
+	for i, want := range wantKinds {
+		if recNotifier.healthEvents[i].Kind != want {
+			t.Fatalf("event[%d] expected kind %q, got %q", i, want, recNotifier.healthEvents[i].Kind)
+		}
+	}
+
+	// Uji batch run-all juga memicu notifikasi untuk layanan down.
+	if _, err := svc.StartRunAll(context.Background(), &admin, "manual"); err != nil {
+		t.Fatalf("StartRunAll failed: %v", err)
+	}
+	svc.WaitActiveBatch()
+	if len(recNotifier.healthEvents) != 5 || recNotifier.healthEvents[4].Kind != notifier.HealthEventDown {
+		t.Fatalf("expected batch run-all to emit 5th down event, got %+v", recNotifier.healthEvents)
 	}
 }

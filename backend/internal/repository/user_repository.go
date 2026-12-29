@@ -130,6 +130,12 @@ func (r *UserRepository) ListActiveAssignees(ctx context.Context) ([]AssigneeOpt
 // EnsureAdmin membuat akun admin awal bila username belum terdaftar.
 // Mengembalikan (userID, created, error).
 func (r *UserRepository) EnsureAdmin(ctx context.Context, username, passwordHash, fullName string) (int64, bool, error) {
+	return r.EnsureUser(ctx, username, passwordHash, fullName, "admin_kominfo", "Diskominfosantik Kabupaten Bekasi")
+}
+
+// EnsureUser membuat akun pengguna secara idempoten (cek username case-insensitive) tanpa menimpa akun eksisting.
+// Mengembalikan (userID, created, error).
+func (r *UserRepository) EnsureUser(ctx context.Context, username, passwordHash, fullName, role, opdName string) (int64, bool, error) {
 	existing, err := r.FindByUsername(ctx, username)
 	if err == nil {
 		return existing.ID, false, nil
@@ -138,13 +144,19 @@ func (r *UserRepository) EnsureAdmin(ctx context.Context, username, passwordHash
 		return 0, false, err
 	}
 
+	var opdPtr *string
+	if opdName != "" {
+		v := opdName
+		opdPtr = &v
+	}
+
 	const q = `
 		INSERT INTO users (username, password_hash, full_name, role, opd_name, is_active)
-		VALUES ($1, $2, $3, 'admin_kominfo', 'Diskominfosantik Kabupaten Bekasi', TRUE)
+		VALUES ($1, $2, $3, $4, $5, TRUE)
 		RETURNING id`
 
 	var id int64
-	if err := r.pool.QueryRow(ctx, q, username, passwordHash, fullName).Scan(&id); err != nil {
+	if err := r.pool.QueryRow(ctx, q, username, passwordHash, fullName, role, opdPtr).Scan(&id); err != nil {
 		return 0, false, err
 	}
 	return id, true, nil

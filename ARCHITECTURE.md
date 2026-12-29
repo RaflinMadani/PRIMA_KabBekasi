@@ -191,12 +191,16 @@ backend/
     │   ├── context.go                   # Konstanta 3 role (admin_kominfo, tim_csirt, operator_opd) & context Identity
     │   └── jwt.go                       # CookieName ("prima_session"), Claims, TokenManager (Sign/Verify HS256)
     ├── config/
-    │   ├── config.go                    # Config.Load(), validasi APP_ENV/DATABASE_URL/CORS/JWT_SECRET/AUTH_RATE_LIMIT_*/MONITOR_*
-    │   └── config_test.go               # Unit test validasi MONITOR_DEV_ALLOWLIST_HOSTS & AUTH_RATE_LIMIT_* (6 test)
+    │   ├── config.go                    # Config.Load(), validasi APP_ENV/DATABASE_URL/CORS/JWT_SECRET/AUTH_RATE_LIMIT_*/MONITOR_*/TELEGRAM_*
+    │   └── config_test.go               # Unit test validasi MONITOR_DEV_ALLOWLIST_HOSTS, AUTH_RATE_LIMIT_*, & TELEGRAM_*
     ├── database/
     │   └── postgres.go                  # NewPool() pgxpool (MaxConns=10, timeout, health check period)
     ├── httpx/
-    │   └── response.go                  # OK(), Error(), ErrorWithDetails() & 10 konstanta kode error standar (termasuk 429)
+    │   └── response.go                  # OK(), Error(), ErrorWithDetails() & 11 konstanta kode error standar (termasuk 429 & 502)
+    ├── notifier/
+    │   ├── notifier.go                  # Kontrak Notifier, event Pilar 1 & 4, TelegramStatus, & NoopNotifier
+    │   ├── telegram.go                  # TelegramNotifier async bounded worker pool, HTML escaping, retry, token redaction, & cooldown
+    │   └── telegram_test.go             # Unit test payload JSON, escaping, cooldown/recovery reset, retry 500/429, & redaksi token
     ├── middleware/
     │   ├── auth.go                      # RequireAuth (validasi cookie JWT) & RequireRole(roles...)
     │   ├── auth_test.go                 # Unit test CORS (+Retry-After), RequireAuth, & RequireRole
@@ -216,7 +220,7 @@ backend/
     │   ├── stopwords.go                 # GovernmentStopwords (kosakata generik Pemkab Bekasi & Bahasa Indonesia)
     │   └── engine.go                    # Tokenize, buildTFIDFVectors, cosine/jaccard, ComputePairs, classifyPair
     ├── router/
-    │   └── router.go                    # Perakitan middleware global & registrasi seluruh 30 endpoint /api/v1
+    │   └── router.go                    # Perakitan middleware global & registrasi seluruh 32 endpoint /api/v1
     ├── handler/
     │   ├── health_handler.go            # GET /health
     │   ├── auth_handler.go              # POST /auth/login, POST /auth/logout, GET /auth/me
@@ -225,7 +229,8 @@ backend/
     │   ├── hygiene_handler.go           # /hygiene/summary, /hygiene/issues
     │   ├── similarity_handler.go        # /similarity/run, /similarity/pairs, /similarity/pairs/{id}/review
     │   ├── ticket_handler.go            # /tickets, /tickets/assignees, /{id}, /{id}/status, /{id}/comments (+ 409)
-    │   └── report_handler.go            # /reports/services.csv, /reports/similarity.csv, /reports/tickets.csv
+    │   ├── report_handler.go            # /reports/services.csv, /reports/similarity.csv, /reports/tickets.csv
+    │   └── notification_handler.go      # GET /notifications/telegram/status & POST /notifications/telegram/test (admin_kominfo)
     ├── service/
     │   ├── auth_service.go              # Verifikasi bcrypt, penerbitan JWT, update last_login_at
     │   ├── health_service.go            # Cek Ping DB (timeout 3s), versi PostgreSQL, & cek 6 tabel inti
@@ -257,7 +262,7 @@ backend/
    - `WriteTimeout`: `60 detik` (mengakomodasi unggah/impor CSV dan health check tunggal)
    - `IdleTimeout`: `60 detik`
    - `MaxHeaderBytes`: `1 MiB` (`1 << 20`)
-6. **Graceful Shutdown:** Saat sinyal berhenti diterima, server memanggil `srv.Shutdown` dengan batas waktu `10 detik`, lalu memanggil `monitoringSvc.WaitActiveBatch()` agar worker pool yang sedang berjalan sempat menyimpan hasil pengecekan terakhir ke database sebelum `pool.Close()` dieksekusi.
+6. **Graceful Shutdown:** Saat sinyal berhenti diterima, server memanggil `srv.Shutdown` dengan batas waktu `10 detik`, lalu memanggil `monitoringSvc.WaitActiveBatch()` diikuti `tgNotifier.Wait()` (dengan batas waktu tunggu aman `10 detik`) agar worker pool monitoring dan antrean notifikasi Telegram terselesaikan bersih sebelum `pool.Close()` dieksekusi.
 
 ---
 
@@ -834,6 +839,7 @@ Karena server backend melakukan *outbound HTTP GET* terhadap URL yang berasal da
 | Tambah Komentar Tiket (`POST /tickets/{id}/comments`) | Semua tiket non-closed | Hanya tiket CSIRT non-closed | Hanya tiket OPD sendiri non-closed |
 | Ekspor CSV Katalog & Tiket (`/reports/services.csv`, `tickets.csv`) | Semua OPD | Semua OPD | **Otomatis dibatasi OPD sendiri** |
 | Ekspor CSV Kemiripan (`/reports/similarity.csv`) | Ya | Ya | Tidak (`403`) |
+| Status & Uji Notifikasi Telegram (`/notifications/telegram/*`) | Ya | Tidak (`403`) | Tidak (`403`) |
 
 ---
 
@@ -895,9 +901,10 @@ Karena server backend melakukan *outbound HTTP GET* terhadap URL yang berasal da
 | `VALIDATION_ERROR` | `422` | Validasi field/filter/state machine gagal (contoh: transisi status tak sah, catatan resolve kosong). |
 | `TOO_MANY_REQUESTS` | `429` | Batas percobaan login pada `POST /api/v1/auth/login` terlampaui; disertai header `Retry-After` dan `error.details.retry_after_seconds`. |
 | `INTERNAL_ERROR` | `500` | Kesalahan server/database tak terduga (detail hanya dicatat di log server, tidak dibocorkan ke klien). |
+| `BAD_GATEWAY` | `502` | Pengiriman pesan uji sinkron ke layanan eksternal (Telegram Bot API) gagal atau tidak terjangkau. |
 | `DATABASE_UNAVAILABLE` | `503` | PostgreSQL tidak dapat dihubungi saat pemeriksaan `GET /api/v1/health`. |
 
-### 8.3 Katalog Lengkap 30 Endpoint REST (`/api/v1`)
+### 8.3 Katalog Lengkap 32 Endpoint REST (`/api/v1`)
 
 Seluruh rute berikut terverifikasi langsung pada `backend/internal/router/router.go`:
 
@@ -958,6 +965,12 @@ Seluruh rute berikut terverifikasi langsung pada `backend/internal/router/router
 | `GET` | `/api/v1/reports/services.csv` | Semua role (`operator_opd` otomatis scoped) | `search`, `category`, `opd`/`opd_name`, `lifecycle_status`, `health_status` (`up`, `degraded`, `down`, `down_or_error`, `anomaly`, `error`, `skipped`, `unchecked`, `ssl_critical`), `include_archived` | `200 text/csv; charset=utf-8`, `prima-services-YYYYMMDD.csv` (18 kolom, UTF-8 BOM). |
 | `GET` | `/api/v1/reports/similarity.csv` | `admin_kominfo`, `tim_csirt` | `category`, `review_status`, `search` | `200 text/csv; charset=utf-8`, `prima-similarity-YYYYMMDD.csv` (19 kolom, UTF-8 BOM). |
 | `GET` | `/api/v1/reports/tickets.csv` | Semua role (`operator_opd` otomatis scoped) | `status`, `priority`, `category`, `source`, `escalated_csirt`, `opd_name`/`opd`, `service_id`, `search` | `200 text/csv; charset=utf-8`, `prima-tickets-YYYYMMDD.csv` (17 kolom, UTF-8 BOM). |
+
+#### H. Administrasi Notifikasi Telegram (2 Endpoint)
+| Method | Path | Akses / Role | Parameter / Request Body | Ringkasan Respons |
+|--------|------|--------------|--------------------------|-------------------|
+| `GET` | `/api/v1/notifications/telegram/status` | `admin_kominfo` | — | `200` `{enabled, configured, chat_id_masked, cooldown_minutes, ssl_warn_days}` (tidak pernah mengembalikan `bot_token`). |
+| `POST` | `/api/v1/notifications/telegram/test` | `admin_kominfo` | — | `200` `{sent: true}`, `422` jika `TELEGRAM_ENABLED=false`, atau `502 BAD_GATEWAY` jika Telegram Bot API gagal dijangkau. |
 
 > **Rincian Filter `health_status` (Sinkron dengan KPI Dashboard):** `down_or_error` menyaring `last_health_status IN ('down', 'error')`; `ssl_critical` menyaring `lhc.ssl_days_remaining IS NOT NULL AND lhc.ssl_days_remaining < 30`; `anomaly` menyaring `last_health_status = 'anomaly' OR COALESCE(lhc.anomaly_count, 0) > 0`; `unchecked` menyaring `last_health_status IS NULL`.
 
@@ -1061,6 +1074,15 @@ Delapan berkas antarmuka terbesar (`557–850` baris) telah direfaktorisasi menj
 | `MONITOR_TIMEOUT_SECONDS` | `15` | Opsional | Bilangan bulat `3–60` detik; batas waktu per permintaan HTTP/TLS Pilar 1. |
 | `MONITOR_SLOW_MS` | `3000` | Opsional | Bilangan bulat `100-60000` ms; ambang latensi yang menandai status `degraded`. |
 | `MONITOR_DEV_ALLOWLIST_HOSTS` | *(kosong)* | Opsional | Khusus `APP_ENV=development`: daftar `host:port` loopback dipisah koma (mis. `127.0.0.1:9090` untuk `cmd/mocksite`). Bersifat *fail-closed*; startup ditolak jika diisi di `APP_ENV=production` atau memuat host non-loopback. |
+| `TELEGRAM_ENABLED` | `false` | Opsional | Boolean (`true`/`false`); mengaktifkan `TelegramNotifier` (worker pool non-blocking) untuk alert Pilar 1 & Pilar 4. Default `false` agar dev/CI berjalan tanpa token. |
+| `TELEGRAM_BOT_TOKEN` | *(kosong)* | Wajib bila `TELEGRAM_ENABLED=true` | Token Bot Telegram; tidak pernah dicatat di `slog`, pesan error, atau respons HTTP (selalu diredaksi). |
+| `TELEGRAM_CHAT_ID` | *(kosong)* | Wajib bila `TELEGRAM_ENABLED=true` | ID chat/grup/supergroup (mendukung angka negatif seperti `-100...`) atau `@channel`. |
+| `TELEGRAM_THREAD_ID` | `0` | Opsional | Bilangan bulat `>= 0`; bila `> 0` dikirim sebagai `message_thread_id` untuk grup Forum/Topic Telegram. |
+| `TELEGRAM_API_BASE_URL` | `https://api.telegram.org` | Opsional | Validasi *fail-closed*: di `production` wajib `https://` & non-loopback/non-privat; di `development` boleh `http://127.0.0.1:<port>` atau `http://localhost:<port>` untuk mock server. |
+| `TELEGRAM_TIMEOUT_SECONDS` | `10` | Opsional | Bilangan bulat `3–30` detik; batas waktu per percobaan HTTP ke Telegram Bot API. |
+| `TELEGRAM_COOLDOWN_MINUTES` | `30` | Opsional | Bilangan bulat `0–1440` menit; anti-spam deduplikasi per `(event_kind, service_id)` untuk alert `down`, `anomaly`, & `ssl_warning` (notifikasi `recovery` selalu langsung dikirim dan mereset cooldown insiden). |
+| `TELEGRAM_SSL_WARN_DAYS` | `14` | Opsional | Bilangan bulat `1–90` hari; ambang sisa masa aktif SSL untuk memicu notifikasi `ssl_warning`. |
+| `TELEGRAM_APP_BASE_URL` | *(kosong)* | Opsional | URL dasar frontend (`http(s)://...`, mis. `http://localhost:5173`) untuk menyertakan tautan langsung `/services/{id}` dan `/tickets/{id}` di pesan Telegram. |
 
 ### 10.2 Variabel Environment Frontend (`frontend/.env.example`)
 
@@ -1069,50 +1091,63 @@ Delapan berkas antarmuka terbesar (`557–850` baris) telah direfaktorisasi menj
 | `VITE_API_BASE_URL` | `http://localhost:8080/api/v1` | **Wajib** | Divalidasi sekali saat bootstrap: wajib tidak kosong dan diawali `http://` atau `https://` (trailing slash dihapus otomatis). |
 
 ### 10.3 CLI Seeder (`backend/cmd/seed/main.go`) & Operasional Lokal Windows
-- **Idempotensi Akun Admin:** `userRepo.EnsureAdmin` memeriksa keberadaan username secara *case-insensitive*. Jika sudah ada, seeder melompati pembuatan akun (`[SKIP]`) tanpa menimpa password.
-- **Impor Katalog Awal:** Menambahkan flag `-csv seed/pemdigi_katalog.csv` memanfaatkan `ServiceCatalogService.ImportCSV` secara langsung untuk mengimpor **101 layanan Pemdigi** atas nama akun admin tersebut. Khusus pengujian lokal sandbox, tersedia pula opsi `go run ./cmd/seed -csv seed/sandbox_mock_services.csv` (12 layanan uji virtual).
+- **Idempotensi Akun Admin & Akun Uji Multi-Role:** `userRepo.EnsureUser` / `EnsureAdmin` memeriksa keberadaan username secara *case-insensitive*. Jika sudah ada, seeder melompati pembuatan akun (`[SKIP]`) tanpa menimpa password. Flag opt-in `-e2e-users` (default `false`, khusus dev/CI) menambahkan akun `tim_csirt` (`csirt_e2e`) dan `operator_opd` (`operator_e2e`, OPD `Dinas Komunikasi, Informatika, Persandian dan Statistik`) dengan override env `SEED_CSIRT_*` dan `SEED_OPERATOR_*`.
+- **Impor Katalog Awal:** Menambahkan flag `-csv seed/pemdigi_katalog.csv` memanfaatkan `ServiceCatalogService.ImportCSV` secara langsung untuk mengimpor **101 layanan Pemdigi** atas nama akun admin tersebut. Khusus pengujian lokal sandbox & E2E, tersedia `go run ./cmd/seed -e2e-users -csv seed/sandbox_mock_services.csv` (12 layanan uji virtual).
 - **Operasional Produksi Lokal Windows:** Kompilasi biner API (`go build -ldflags "-X main.appVersion=1.0.0" -o bin/prima-api.exe ./cmd/api`) dan hasil build statis frontend (`npm run build` → `frontend/dist/`) dapat disajikan di balik reverse proxy lokal (mis. Nginx/IIS dengan HTTPS), dengan `APP_ENV=production` dan `MONITOR_ENABLED=true`.
 
 ---
 
 ## 11. Strategi Pengujian & Verifikasi Kualitas
 
-Seluruh logika keamanan, algoritma domain, state machine, dan kontrak HTTP diuji otomatis tanpa ketergantungan jaringan eksternal.
+Seluruh logika keamanan, algoritma domain, state machine, notifikasi Telegram, dan kontrak HTTP diuji otomatis pada backend unit test serta pengujian End-to-End **Playwright** multi-role tanpa ketergantungan jaringan eksternal.
 
-### 11.1 Daftar Paket & Skenario Pengujian Backend (9 Paket · 16 File · 46 Test Case)
+### 11.1 Daftar Paket & Skenario Pengujian Backend (10 Paket · 18 File)
 
 | Paket Go | File Test | Skenario Kritis yang Diuji |
 |----------|-----------|----------------------------|
 | `cmd/mocksite` | `main_test.go` | Integrasi seluruh 11 skenario Virtual Mock Website (`/sites/*` dan perubahan mode real-time `/api/control`) langsung terhadap `monitor.Checker` (1 fungsi uji dengan 9 sub-uji). |
-| `internal/config` | `config_test.go` | 6 fungsi uji: validasi `MONITOR_DEV_ALLOWLIST_HOSTS` (menerima loopback valid di `development`, gagal *fail-fast* di `production`, menolak non-loopback/tanpa port) serta validasi nilai default, kustom, dan batas error `AUTH_RATE_LIMIT_MAX`, `AUTH_RATE_LIMIT_WINDOW_SECONDS`, dan `AUTH_RATE_LIMIT_TRUST_PROXY`. |
-| `internal/middleware` | `auth_test.go`, `ratelimit_test.go` | 6 fungsi uji: allowlist CORS + `Access-Control-Expose-Headers: X-Request-Id, Retry-After` + penolakan origin liar; `RequireAuth` & `RequireRole` (`401`/`403`/`200`); serta *sliding-window rate limiter* login (`200` hingga kuota, `429 TOO_MANY_REQUESTS` + `Retry-After` + `details.retry_after_seconds`, isolasi antar-IP, pemulihan pasca jendela, anti-spoofing `X-Forwarded-For` saat `trustProxy=false` vs `true`, dan akses konkuren lolos `-race`). |
-| `internal/monitor` | `monitor_test.go` | Blokir seluruh rentang IP tidak aman & IPv4-mapped IPv6 (`ValidateIP`), tolak skema non-HTTP/userinfo/localhost, blokir DNS yang meresolusi ke IP privat/metadata (`SafeDialContext`), validasi SSRF pada redirect & batas `MaxRedirects=5`, ekstraksi `<title>`, deteksi anomali `judol`/`defacement` & batas baca 256 KB, serta penegakan kebijakan `ssrfPolicy` dev allowlist. |
-| `internal/hygiene` | `auditor_test.go` | Normalisasi & validasi URL (`NormalizeURL`, `IsValidWebURL`), seluruh 7 aturan deteksi Data Hygiene + bobot penalti & skor 0-100, serta pelestarian deteksi duplikat lintas-OPD saat dibatasi `scopedOPD` untuk `operator_opd`. |
-| `internal/similarity` | `engine_test.go` | Tokenisasi & pembuangan stopword pemerintahan/Pemkab Bekasi, ketepatan skor TF-IDF Cosine/Jaccard/Combined & invariant `service_a_id < service_b_id`, serta pengujian langsung terhadap dataset nyata **101 layanan `seed/pemdigi_katalog.csv`** (terverifikasi mendeteksi **17 pasangan**, memastikan Banpin tidak lagi duplikat, sementara deteksi nyata `duplikat_entri` terverifikasi via SIASN serta `indikasi_copy_paste` dan irisan fungsi melalui SLiMS/Inlislite/Dapobud/Elegan, ATISISBADA/SIMBAPE, KIOSK GPP/GPP, SIM ANTUN/SIMTUN GTK, dan Geoportal/Satu Peta). |
-| `internal/service` | `health_service_test.go`, `service_service_test.go`, `monitoring_service_test.go`, `hygiene_service_test.go`, `similarity_service_test.go`, `ticket_service_test.go`, `report_service_test.go` | Health check (`ok`/`degraded`/`503`); impor CSV mengizinkan duplikat & melaporkan baris error + impor nyata **101 layanan Pemdigi** + impor **12 layanan sandbox** + validasi seluruh nilai `isValidHealthStatusFilter` (`down_or_error`, `ssl_critical`, dll.); konkurensi worker pool, proteksi anti-overlap `ErrBatchAlreadyRunning`, & scope `operator_opd` pada `CheckOne`; pembatasan scope `operator_opd` & validasi filter hygiene; eksekusi analisis & validasi status review kemiripan; seluruh transisi state machine tiket (`open`→`in_progress`→`resolved`→`closed`), catatan wajib, anti-duplikasi aktif, pembatasan RBAC `operator_opd` & cakupan `tim_csirt`; format CSV UTF-8 BOM, zona waktu WIB, & sanitasi *CSV formula injection*. |
-| `internal/repository` | `ticket_repository_test.go` | Pengenalan error PostgreSQL `SQLSTATE 23505` khusus constraint `uq_tickets_active_service_category` (`IsDuplicateActiveTicketPgError`). |
-| `internal/handler` | `ticket_handler_test.go` | Respons HTTP `409 Conflict` beserta `error.details.existing_ticket_id` & `existing_ticket_code` (baik dari `*DuplicateActiveTicketError` maupun fallback `23505`), serta header `Content-Type`/`Content-Disposition` dan prefix UTF-8 BOM pada ekspor CSV. |
+| `internal/config` | `config_test.go` | Validasi `MONITOR_DEV_ALLOWLIST_HOSTS`, `AUTH_RATE_LIMIT_*`, serta seluruh variabel `TELEGRAM_*` (default nonaktif aman, validasi *fail-closed* `production` vs `development`, rentang angka, & format `chat_id`). |
+| `internal/notifier` | `telegram_test.go` | Verifikasi payload JSON `sendMessage` (`chat_id`, `message_thread_id`, `parse_mode: HTML`, `disable_web_page_preview`), HTML escaping XSS (`<script>`, `&`, `"`, `'`), cooldown anti-spam + reset pada `recovery`, retry HTTP `500`/`429` (`retry_after`), serta redaksi ketat `TELEGRAM_BOT_TOKEN` pada error dan log `slog`. |
+| `internal/middleware` | `auth_test.go`, `ratelimit_test.go` | Allowlist CORS + `Access-Control-Expose-Headers: X-Request-Id, Retry-After` + penolakan origin liar; `RequireAuth` & `RequireRole` (`401`/`403`/`200`); serta *sliding-window rate limiter* login (`200`, `429`, isolasi IP, anti-spoofing proxy, concurrency `-race`). |
+| `internal/monitor` | `monitor_test.go` | Blokir seluruh rentang IP tidak aman & IPv4-mapped IPv6 (`ValidateIP`), tolak skema non-HTTP/userinfo/localhost, blokir DNS privat/metadata (`SafeDialContext`), validasi SSRF pada redirect & batas `MaxRedirects=5`, ekstraksi `<title>`, deteksi anomali `judol`/`defacement`, serta kebijakan `ssrfPolicy` dev allowlist. |
+| `internal/hygiene` | `auditor_test.go` | Normalisasi & validasi URL, seluruh 7 aturan deteksi Data Hygiene + bobot penalti & skor 0-100, serta pelestarian deteksi duplikat lintas-OPD saat dibatasi `scopedOPD` untuk `operator_opd`. |
+| `internal/similarity` | `engine_test.go` | Tokenisasi & stopword Pemkab Bekasi, skor TF-IDF Cosine/Jaccard/Combined & invariant `service_a_id < service_b_id`, serta pengujian langsung terhadap dataset nyata **101 layanan `seed/pemdigi_katalog.csv`**. |
+| `internal/service` | `health_service_test.go`, `service_service_test.go`, `monitoring_service_test.go`, `hygiene_service_test.go`, `similarity_service_test.go`, `ticket_service_test.go`, `report_service_test.go` | Health check; impor CSV (101 layanan Pemdigi + 12 sandbox); worker pool monitoring, anti-overlap, scope `operator_opd`, & pemicu notifikasi `down`/`anomaly`/`recovery`/`ssl_warning`; audit hygiene & review kemiripan; state machine tiket, anti-duplikasi, RBAC 3 role, & pemicu notifikasi tiket CSIRT/kritis; serta ekspor CSV UTF-8 BOM & anti formula injection. |
+| `internal/repository` | `ticket_repository_test.go` | Pengenalan error PostgreSQL `SQLSTATE 23505` khusus constraint `uq_tickets_active_service_category`. |
+| `internal/handler` | `ticket_handler_test.go`, `notification_handler_test.go` | Respons HTTP `409 Conflict` (`error.details`), header & UTF-8 BOM ekspor CSV, serta endpoint admin Telegram (`200`/`422`/`502`, tanpa `bot_token`, dan penegakan RBAC `403 Forbidden` bagi `operator_opd` & `tim_csirt`). |
 
-### 11.2 Perintah Menjalankan Verifikasi Lengkap
+### 11.2 Pengujian End-to-End Playwright Multi-Role (`frontend/e2e/`)
+Pengujian E2E berjalan deterministik terhadap PostgreSQL lokal/CI + `cmd/mocksite` (`127.0.0.1:9090`) + mock Telegram server (`frontend/e2e/telegram-mock-server.mjs`) dengan 4 project terpisah pada `frontend/playwright.config.ts` (`setup`, `chromium-unauth`, `chromium-admin`, `chromium-rbac`):
+1. `auth.setup.ts` — Login 1x per role (`admin_kominfo`, `tim_csirt`, `operator_opd`) dan menyimpan `storageState` ke `frontend/e2e/.auth/{admin,csirt,operator}.json`.
+2. `auth.spec.ts` — Redirect unauthenticated, validasi form client-side, error login server, persistensi HttpOnly cookie pasca reload, dan logout.
+3. `services-crud.spec.ts` — Tambah layanan `[E2E]`, pencarian & halaman detail, edit persisten pasca reload, dan arsipkan (cleanup).
+4. `monitoring-sandbox.spec.ts` — Cek manual `normal`, `down-500`, & `anomali-judol`, verifikasi badge (`UP`/`DOWN`/`Anomali`), Dashboard prioritas, endpoint admin Telegram, & verifikasi payload masuk ke mock Telegram server.
+5. `hygiene-similarity.spec.ts` — Skor & daftar isu `/hygiene` (`salah-judul`), eksekusi analisis `/similarity` (pasangan `Bantuan Sosial Sandbox`), dan modal review.
+6. `tickets-workflow.spec.ts` — Buat tiket, uji banner anti-duplikasi `409` + **"Buka Tiket yang Ada"**, alur penuh `open` → `in_progress` → eskalasi `BEKASIKAB-CSIRT` (+ verifikasi webhook Telegram) → komentar → `resolved` → `closed`, audit trail kronologis, & kunci baca-saja.
+7. `rbac.spec.ts` — Verifikasi pembatasan UI dan HTTP `403` untuk `operator_opd` (cakupan OPD, tanpa `run-all`/Import CSV/analisis similarity/eskalasi CSIRT/tutup tiket/API Telegram) dan `tim_csirt` (lintas OPD monitoring & ekspor similarity, tanpa mutasi layanan/review similarity, tiket keamanan saja, tanpa API Telegram).
+
+### 11.3 Perintah Menjalankan Verifikasi Lengkap
 
 ```powershell
-# 1. Static analysis, seluruh 46 unit test backend dengan race detector, & kompilasi 3 biner Go
+# 1. Static analysis, seluruh unit test backend dengan race detector, & kompilasi 3 biner Go
 cd backend
 go vet ./...
 go test -race -count=1 ./...
 go build ./cmd/api ./cmd/seed ./cmd/mocksite
 
-# 2. Verifikasi tipe TypeScript (strict) & production bundle frontend (Vite)
+# 2. Verifikasi tipe TypeScript (strict), production bundle, & Playwright E2E frontend
 cd ..\frontend
 npm run typecheck
 npm run build
+npm run test:e2e
 ```
 
-### 11.3 Otomatisasi Continuous Integration (GitHub Actions — `.github/workflows/ci.yml`)
+### 11.4 Otomatisasi Continuous Integration (GitHub Actions — `.github/workflows/ci.yml`)
 Repositori dilengkapi pipeline CI otomatis yang berjalan pada setiap `push` ke cabang `main`, `pull_request` menuju `main`, serta pemicu manual (`workflow_dispatch`):
 - **Keamanan & Efisiensi Pipeline:** Menggunakan izin minimal (`permissions: contents: read`) dan `concurrency` dengan `cancel-in-progress: true` untuk membatalkan eksekusi usang pada PR/ref yang sama.
-- **Job `backend` (`Backend (Go)`, `ubuntu-latest`):** Menyiapkan Go berdasarkan `backend/go.mod` dengan cache `backend/go.sum`, lalu menjalankan `go vet ./...`, `go test -race -count=1 ./...`, dan `go build ./cmd/api ./cmd/seed ./cmd/mocksite` (tanpa memerlukan PostgreSQL hidup).
+- **Job `backend` (`Backend (Go)`, `ubuntu-latest`):** Menyiapkan Go berdasarkan `backend/go.mod` dengan cache `backend/go.sum`, lalu menjalankan `go vet ./...`, `go test -race -count=1 ./...`, dan `go build ./cmd/api ./cmd/seed ./cmd/mocksite`.
 - **Job `frontend` (`Frontend (React + TypeScript)`, `ubuntu-latest`):** Menyiapkan Node.js `22` dengan cache `frontend/package-lock.json`, lalu menjalankan `npm ci`, `npm run typecheck`, dan `npm run build`.
+- **Job `e2e` (`E2E (Playwright Multi-Role)`, `ubuntu-latest`):** Menjalankan service container `postgres:16-alpine` (healthcheck `pg_isready`), menerapkan migrasi `001`–`004`, melakukan build & seeding `seed -e2e-users -csv ./seed/sandbox_mock_services.csv`, menghidupkan `mocksite`, mock Telegram server, `api`, dan `vite preview` dengan readiness check, memasang Chromium Playwright, menjalankan `npm run test:e2e`, serta mengunggah `frontend/playwright-report/` dan `frontend/test-results/` melalui `actions/upload-artifact@v4` bila terjadi kegagalan (`if: failure()`).
 
 ---
 
@@ -1122,7 +1157,7 @@ Repositori dilengkapi pipeline CI otomatis yang berjalan pada setiap `push` ke c
 Secara objektif, versi berjalan saat ini memiliki beberapa batasan ruang lingkup yang disengaja untuk menjaga fokus implementasi inti:
 1. **Skala Single-Node Lokal (Windows):** Status progres batch monitoring (`runState`) dan state *sliding-window* rate limiter login (`middleware/ratelimit.go`) disimpan di memori proses Go (`sync.Mutex`), sehingga dirancang untuk satu instansi backend aktif (*single-node*), bukan multi-replika terdistribusi.
 2. **Manajemen Akun Pengguna Belum Memiliki UI:** Pembuatan akun awal dilayani via CLI `cmd/seed` atau langsung di PostgreSQL; belum tersedia halaman UI manajemen user (tambah/edit/nonaktifkan akun `tim_csirt` atau `operator_opd` serta reset password mandiri).
-3. **Belum Ada Kanal Notifikasi Eksternal:** Peringatan gangguan, SSL kritis, anomali konten, dan eskalasi BEKASIKAB-CSIRT saat ini tampil pada dasbor dan tiket internal tanpa pengiriman pesan otomatis ke Telegram, WhatsApp, atau email.
+3. **Notifikasi Eksternal Fokus Telegram:** Integrasi webhook notifikasi otomatis saat ini mendukung Telegram Bot API (dengan anti-spam cooldown dan endpoint uji admin); kanal tambahan seperti WhatsApp atau email belum diimplementasikan.
 4. **Entitas OPD Berupa Atribut Teks (`opd_name`):** Nama OPD disimpan terdenormalisasi di `users` dan `services` (belum dipisah ke tabel master `opds`), sehingga konsistensi penulisan nama OPD bergantung pada standar penamaan katalog Pemdigi.
 5. **Retensi Riwayat `health_checks`:** Belum ada mekanisme pemangkasan (*pruning*) atau partisi otomatis untuk pertumbuhan baris `health_checks` jangka panjang (multi-tahun).
 
@@ -1131,6 +1166,6 @@ Secara objektif, versi berjalan saat ini memiliki beberapa batasan ruang lingkup
 | Prioritas | Inisiatif Pengembangan | Nilai Tambah Operasional |
 |-----------|------------------------|--------------------------|
 | **Fase Lanjutan 1** | **Manajemen User & Audit Login di UI** | Halaman khusus `admin_kominfo` untuk membuat akun `tim_csirt` dan `operator_opd`, rotasi kata sandi, serta menonaktifkan akun secara mandiri tanpa akses CLI/DB. |
-| **Fase Lanjutan 2** | **Integrasi Notifikasi Real-Time (Telegram Bot / Email / Webhook)** | Pengiriman peringatan otomatis saat layanan berstatus `down`/`anomaly`, sertifikat SSL `< 14` hari, atau ketika tiket baru dieskalasi ke `bekasikab_csirt`. |
+| **Fase Lanjutan 2** | **Kanal Notifikasi Tambahan (Email / WhatsApp) & Pengaturan UI** | Menambah kanal notifikasi Email/WhatsApp melengkapi Telegram Bot API yang sudah tersedia, beserta panel pengaturan di antarmuka web. |
 | **Fase Lanjutan 3** | **Sinkronisasi Otomatis API Pemdigi & Normalisasi Tabel `opds`** | Penarikan katalog terjadwal dari sumber resmi Pemdigi disertai tabel master `opds` (kode OPD, pejabat PIC, kontak resmi) untuk mencegah variasi penulisan nama OPD. |
-| **Fase Lanjutan 4** | **Skalabilitas Multi-Node (Redis), Kontainerisasi (Docker Compose), & Pengujian E2E/Beban** | Migrasi state *rate limiter* dan progres *batch* ke Redis untuk deployment multi-replika, pengemasan `Docker Compose`, uji beban (`k6`), uji E2E (`Playwright`), halaman status publik (*Public Status Page*), serta partisi/retensi arsip tabel `health_checks` untuk operasi multi-tahun. |
+| **Fase Lanjutan 4** | **Skalabilitas Multi-Node (Redis), Kontainerisasi (Docker Compose), & Uji Beban** | Migrasi state *rate limiter*, cooldown notifikasi, dan progres *batch* ke Redis untuk deployment multi-replika, pengemasan `Docker Compose`, uji beban (`k6`), halaman status publik (*Public Status Page*), serta partisi/retensi arsip tabel `health_checks` untuk operasi multi-tahun. |

@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/RaflinMadani/PRIMA_KabBekasi/backend/internal/auth"
+	"github.com/RaflinMadani/PRIMA_KabBekasi/backend/internal/notifier"
 	"github.com/RaflinMadani/PRIMA_KabBekasi/backend/internal/repository"
 )
 
@@ -574,5 +575,86 @@ func TestTicketService_CSIRTEscalationAndScope(t *testing.T) {
 		Note:   "Insiden ditutup setelah verifikasi CSIRT",
 	}); err != nil {
 		t.Fatalf("tim_csirt tutup tiket eskalasi gagal: %v", err)
+	}
+}
+
+func TestTicketService_NotifierTriggersOnHighCriticalCSIRTCreateEscalateResolve(t *testing.T) {
+	svc, _ := setupTicketTestEnv()
+	recNotifier := &recordingNotifier{}
+	svc.SetNotifier(recNotifier)
+
+	ctx := context.Background()
+	admin := auth.Identity{UserID: 1, Username: "admin", Role: auth.RoleAdminKominfo}
+	csirt := auth.Identity{UserID: 2, Username: "csirt", Role: auth.RoleTimCSIRT}
+
+	// 1. Tiket medium data_hygiene -> tidak mengirim notifikasi.
+	lowTicket, err := svc.Create(ctx, admin, CreateTicketPayload{
+		ServiceID: 10,
+		Title:     "Lengkapi metadata PIC",
+		Category:  TicketCategoryDataHygiene,
+		Priority:  TicketPriorityMedium,
+	})
+	if err != nil {
+		t.Fatalf("Create medium ticket failed: %v", err)
+	}
+	if len(recNotifier.ticketEvents) != 0 {
+		t.Fatalf("expected 0 events for medium data_hygiene ticket, got %d", len(recNotifier.ticketEvents))
+	}
+
+	// 2. Tiket high -> mengirim TicketEventCreated.
+	highTicket, err := svc.Create(ctx, admin, CreateTicketPayload{
+		ServiceID: 10,
+		Title:     "Server PPDB down 500",
+		Category:  TicketCategoryDowntime,
+		Priority:  TicketPriorityHigh,
+	})
+	if err != nil {
+		t.Fatalf("Create high ticket failed: %v", err)
+	}
+	if len(recNotifier.ticketEvents) != 1 || recNotifier.ticketEvents[0].Kind != notifier.TicketEventCreated {
+		t.Fatalf("expected TicketEventCreated for high ticket, got %+v", recNotifier.ticketEvents)
+	}
+
+	// 3. Eskalasi tiket ke BEKASIKAB-CSIRT -> mengirim TicketEventEscalated dengan catatan & nama aktor.
+	if _, err := svc.UpdateStatus(ctx, admin, highTicket.ID, UpdateTicketStatusPayload{
+		Status:        TicketStatusInProgress,
+		EscalateCSIRT: true,
+		Note:          "Indikasi serangan brute force",
+	}); err != nil {
+		t.Fatalf("Escalate to CSIRT failed: %v", err)
+	}
+	if len(recNotifier.ticketEvents) != 2 {
+		t.Fatalf("expected 2 ticket events after escalation, got %d", len(recNotifier.ticketEvents))
+	}
+	escEvt := recNotifier.ticketEvents[1]
+	if escEvt.Kind != notifier.TicketEventEscalated || escEvt.ActorName != "Admin Kominfo" || escEvt.Note != "Indikasi serangan brute force" {
+		t.Fatalf("unexpected escalated event: %+v", escEvt)
+	}
+
+	// 4. Resolve tiket CSIRT -> mengirim TicketEventResolved.
+	if _, err := svc.UpdateStatus(ctx, csirt, highTicket.ID, UpdateTicketStatusPayload{
+		Status: TicketStatusResolved,
+		Note:   "Mitigasi WAF selesai",
+	}); err != nil {
+		t.Fatalf("Resolve CSIRT ticket failed: %v", err)
+	}
+	if len(recNotifier.ticketEvents) != 3 || recNotifier.ticketEvents[2].Kind != notifier.TicketEventResolved {
+		t.Fatalf("expected TicketEventResolved, got %+v", recNotifier.ticketEvents)
+	}
+
+	// 5. Resolve tiket medium non-CSIRT -> tidak mengirim notifikasi.
+	if _, err := svc.UpdateStatus(ctx, admin, lowTicket.ID, UpdateTicketStatusPayload{
+		Status: TicketStatusInProgress,
+	}); err != nil {
+		t.Fatalf("lowTicket in_progress failed: %v", err)
+	}
+	if _, err := svc.UpdateStatus(ctx, admin, lowTicket.ID, UpdateTicketStatusPayload{
+		Status: TicketStatusResolved,
+		Note:   "PIC dilengkapi",
+	}); err != nil {
+		t.Fatalf("lowTicket resolved failed: %v", err)
+	}
+	if len(recNotifier.ticketEvents) != 3 {
+		t.Fatalf("expected no notification on resolving medium non-CSIRT ticket, got %d", len(recNotifier.ticketEvents))
 	}
 }

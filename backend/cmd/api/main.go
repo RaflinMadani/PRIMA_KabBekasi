@@ -17,6 +17,7 @@ import (
 	"github.com/RaflinMadani/PRIMA_KabBekasi/backend/internal/handler"
 	"github.com/RaflinMadani/PRIMA_KabBekasi/backend/internal/middleware"
 	"github.com/RaflinMadani/PRIMA_KabBekasi/backend/internal/monitor"
+	"github.com/RaflinMadani/PRIMA_KabBekasi/backend/internal/notifier"
 	"github.com/RaflinMadani/PRIMA_KabBekasi/backend/internal/repository"
 	"github.com/RaflinMadani/PRIMA_KabBekasi/backend/internal/router"
 	"github.com/RaflinMadani/PRIMA_KabBekasi/backend/internal/service"
@@ -83,7 +84,40 @@ func run() error {
 		SlowThresholdMs:   cfg.MonitorSlowMs,
 		DevAllowlistHosts: devAllowlist,
 	})
+	var tgNotifier notifier.Notifier
+	var closeNotifier func()
+	if cfg.TelegramEnabled {
+		tg := notifier.NewTelegramNotifier(notifier.TelegramConfig{
+			BotToken:    cfg.TelegramBotToken,
+			ChatID:      cfg.TelegramChatID,
+			ThreadID:    cfg.TelegramThreadID,
+			APIBaseURL:  cfg.TelegramAPIBaseURL,
+			Timeout:     cfg.TelegramTimeout,
+			Cooldown:    cfg.TelegramCooldown,
+			SSLWarnDays: cfg.TelegramSSLWarnDays,
+			AppBaseURL:  cfg.TelegramAppBaseURL,
+			Logger:      logger,
+		})
+		tgNotifier = tg
+		closeNotifier = tg.Close
+		st := tg.Status()
+		logger.Info("notifikasi Telegram aktif",
+			"chat_id_masked", st.ChatIDMasked,
+			"cooldown_minutes", st.CooldownMinutes,
+			"ssl_warn_days", st.SSLWarnDays,
+		)
+	} else {
+		tgNotifier = notifier.NewNoopNotifier(
+			cfg.TelegramBotToken != "" && cfg.TelegramChatID != "",
+			cfg.TelegramChatID,
+			int(cfg.TelegramCooldown/time.Minute),
+			cfg.TelegramSSLWarnDays,
+		)
+		logger.Info("notifikasi Telegram nonaktif (TELEGRAM_ENABLED=false)")
+	}
+
 	monitoringSvc := service.NewMonitoringService(healthCheckRepo, serviceRepo, urlChecker, cfg.MonitorWorkers, logger)
+	monitoringSvc.SetNotifier(tgNotifier, cfg.TelegramSSLWarnDays)
 	if cfg.MonitorEnabled {
 		monitoringSvc.StartScheduler(ctx, cfg.MonitorInterval)
 	} else {
@@ -98,6 +132,7 @@ func run() error {
 
 	ticketRepo := repository.NewTicketRepository(pool)
 	ticketSvc := service.NewTicketService(ticketRepo, serviceRepo, userRepo)
+	ticketSvc.SetNotifier(tgNotifier)
 
 	reportSvc := service.NewReportService(serviceRepo, similarityRepo, ticketRepo)
 
@@ -117,6 +152,7 @@ func run() error {
 		Similarity:     handler.NewSimilarityHandler(similaritySvc, logger),
 		Tickets:        handler.NewTicketHandler(ticketSvc, logger),
 		Reports:        handler.NewReportHandler(reportSvc, logger),
+		Notifications:  handler.NewNotificationHandler(tgNotifier, logger),
 		Tokens:         tokenManager,
 		LoginRateLimit: loginRateLimit,
 	}
@@ -153,6 +189,19 @@ func run() error {
 		return err
 	}
 	monitoringSvc.WaitActiveBatch()
+	waitDone := make(chan struct{})
+	go func() {
+		tgNotifier.Wait()
+		if closeNotifier != nil {
+			closeNotifier()
+		}
+		close(waitDone)
+	}()
+	select {
+	case <-waitDone:
+	case <-time.After(10 * time.Second):
+		logger.Warn("batas waktu tunggu notifikasi Telegram tercapai saat shutdown")
+	}
 	logger.Info("server berhenti dengan bersih")
 	return nil
 }
