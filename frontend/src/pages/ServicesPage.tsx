@@ -1,50 +1,25 @@
-import {
-  Archive,
-  ChevronLeft,
-  ChevronRight,
-  Download,
-  ExternalLink,
-  Eye,
-  Loader2,
-  Pencil,
-  Plus,
-  Search,
-  ShieldAlert,
-  Upload,
-  XCircle,
-} from 'lucide-react';
-import { useCallback, useEffect, useState } from 'react';
-import { Link, useSearchParams } from 'react-router';
+import { useQueryClient } from '@tanstack/react-query';
+import { Download, Loader2, Plus, Upload, XCircle } from 'lucide-react';
+import { useEffect, useState } from 'react';
+import { useSearchParams } from 'react-router';
 import { useToast } from '../components/ui/Toast';
 import { useAuth } from '../features/auth/AuthContext';
-import HealthStatusBadge from '../features/monitoring/HealthStatusBadge';
 import { downloadServicesReportCsv } from '../features/reports/api';
-import {
-  archiveService,
-  createService,
-  fetchServiceOPDs,
-  fetchServices,
-  updateService,
-} from '../features/services/api';
+import ServicesFilterBar from '../features/services/components/ServicesFilterBar';
+import ServicesTable from '../features/services/components/ServicesTable';
 import ImportCsvModal from '../features/services/ImportCsvModal';
-import ServiceFormModal from '../features/services/ServiceFormModal';
 import {
-  CATEGORY_LABELS,
-  LIFECYCLE_LABELS,
-  OWNERSHIP_LABELS,
-  type PaginationMeta,
-  type ServiceItem,
-  type ServiceLifecycleStatus,
-  type ServicePayload,
-} from '../features/services/types';
+  useArchiveServiceMutation,
+  useCreateServiceMutation,
+  useServiceOPDsQuery,
+  useServicesQuery,
+  useUpdateServiceMutation,
+} from '../features/services/queries';
+import ServiceFormModal from '../features/services/ServiceFormModal';
+import type { ServiceItem, ServicePayload } from '../features/services/types';
+import { useDebouncedValue } from '../hooks/useDebouncedValue';
 import { ApiError } from '../lib/api-client';
-
-const LIFECYCLE_BADGE: Record<ServiceLifecycleStatus, string> = {
-  aktif: 'bg-status-up-bg text-status-up ring-status-up-border',
-  perlu_evaluasi: 'bg-status-warn-bg text-status-warn ring-status-warn-border',
-  kaji_konsolidasi: 'bg-brand-soft text-brand-ink ring-brand-border',
-  diarsipkan: 'bg-surface-subtle text-ink-muted ring-line',
-};
+import { queryKeys } from '../lib/query-keys';
 
 const VALID_HEALTH_STATUS_FILTERS = new Set([
   'up',
@@ -67,17 +42,14 @@ function parseHealthStatusParam(raw: string | null): string {
 export default function ServicesPage() {
   const { user } = useAuth();
   const { showToast } = useToast();
+  const queryClient = useQueryClient();
   const [searchParams, setSearchParams] = useSearchParams();
   const isAdmin = user?.role === 'admin_kominfo';
   const isOperator = user?.role === 'operator_opd';
   const canCreate = isAdmin || isOperator;
 
-  const [items, setItems] = useState<ServiceItem[]>([]);
-  const [meta, setMeta] = useState<PaginationMeta>({ page: 1, per_page: 20, total: 0, total_pages: 0 });
-  const [opds, setOpds] = useState<string[]>([]);
-
   const [searchInput, setSearchInput] = useState('');
-  const [search, setSearch] = useState('');
+  const debouncedSearch = useDebouncedValue(searchInput.trim(), 300);
   const [category, setCategory] = useState('');
   const [opd, setOpd] = useState('');
   const [lifecycleStatus, setLifecycleStatus] = useState('');
@@ -87,9 +59,7 @@ export default function ServicesPage() {
   const [includeArchived, setIncludeArchived] = useState(false);
   const [page, setPage] = useState(1);
 
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
-
+  const [actionError, setActionError] = useState<string | null>(null);
   const [formOpen, setFormOpen] = useState(false);
   const [formMode, setFormMode] = useState<'create' | 'edit'>('create');
   const [editing, setEditing] = useState<ServiceItem | null>(null);
@@ -107,65 +77,36 @@ export default function ServicesPage() {
     });
   }, [healthStatusFromUrl]);
 
-  // Debounce pencarian agar tidak spam request saat mengetik.
   useEffect(() => {
-    const timer = window.setTimeout(() => {
-      setSearch(searchInput.trim());
-      setPage(1);
-    }, 300);
-    return () => window.clearTimeout(timer);
-  }, [searchInput]);
+    setPage(1);
+  }, [debouncedSearch]);
 
-  const loadOPDs = useCallback(async (signal?: AbortSignal) => {
-    try {
-      const res = await fetchServiceOPDs(signal);
-      setOpds(res.data);
-    } catch {
-      // daftar OPD bersifat pelengkap filter
-    }
-  }, []);
+  const servicesQuery = useServicesQuery({
+    page,
+    per_page: 15,
+    search: debouncedSearch,
+    category,
+    opd,
+    lifecycle_status: lifecycleStatus,
+    health_status: healthStatus,
+    include_archived: includeArchived,
+  });
+  const opdsQuery = useServiceOPDsQuery();
+  const createMutation = useCreateServiceMutation();
+  const updateMutation = useUpdateServiceMutation();
+  const archiveMutation = useArchiveServiceMutation();
 
-  const loadServices = useCallback(
-    async (signal?: AbortSignal) => {
-      setLoading(true);
-      setError(null);
-      try {
-        const res = await fetchServices(
-          {
-            page,
-            per_page: 15,
-            search,
-            category,
-            opd,
-            lifecycle_status: lifecycleStatus,
-            health_status: healthStatus,
-            include_archived: includeArchived,
-          },
-          signal,
-        );
-        setItems(res.data);
-        if (res.meta) setMeta(res.meta);
-      } catch (err) {
-        if (signal?.aborted) return;
-        setError(err instanceof ApiError ? err.message : 'Gagal memuat katalog layanan.');
-      } finally {
-        if (!signal?.aborted) setLoading(false);
-      }
-    },
-    [page, search, category, opd, lifecycleStatus, healthStatus, includeArchived],
-  );
-
-  useEffect(() => {
-    const controller = new AbortController();
-    void loadServices(controller.signal);
-    return () => controller.abort();
-  }, [loadServices]);
-
-  useEffect(() => {
-    const controller = new AbortController();
-    void loadOPDs(controller.signal);
-    return () => controller.abort();
-  }, [loadOPDs]);
+  const items = servicesQuery.data?.data ?? [];
+  const meta = servicesQuery.data?.meta ?? { page: 1, per_page: 20, total: 0, total_pages: 0 };
+  const opds = opdsQuery.data ?? [];
+  const loading = servicesQuery.isPending;
+  const queryError =
+    servicesQuery.error instanceof ApiError
+      ? servicesQuery.error.message
+      : servicesQuery.isError
+        ? 'Gagal memuat katalog layanan.'
+        : null;
+  const error = actionError ?? queryError;
 
   function canMutate(item: ServiceItem) {
     if (isAdmin) return true;
@@ -177,13 +118,12 @@ export default function ServicesPage() {
 
   async function handleFormSubmit(payload: ServicePayload) {
     if (formMode === 'create') {
-      await createService(payload);
+      await createMutation.mutateAsync(payload);
       showToast('Layanan baru berhasil ditambahkan ke katalog.', 'success');
     } else if (editing) {
-      await updateService(editing.id, payload);
+      await updateMutation.mutateAsync({ id: editing.id, payload });
       showToast(`Layanan "${payload.name}" berhasil diperbarui.`, 'success');
     }
-    await Promise.all([loadServices(), loadOPDs()]);
   }
 
   async function handleArchive(item: ServiceItem) {
@@ -191,13 +131,12 @@ export default function ServicesPage() {
       return;
     }
     setArchivingId(item.id);
-    setError(null);
+    setActionError(null);
     try {
-      await archiveService(item.id);
+      await archiveMutation.mutateAsync(item.id);
       showToast(`Layanan "${item.name}" berhasil diarsipkan.`, 'success');
-      await loadServices();
     } catch (err) {
-      setError(err instanceof ApiError ? err.message : 'Gagal mengarsipkan layanan.');
+      setActionError(err instanceof ApiError ? err.message : 'Gagal mengarsipkan layanan.');
     } finally {
       setArchivingId(null);
     }
@@ -205,10 +144,10 @@ export default function ServicesPage() {
 
   async function handleExportCSV() {
     setExportingCsv(true);
-    setError(null);
+    setActionError(null);
     try {
       await downloadServicesReportCsv({
-        search,
+        search: debouncedSearch,
         category,
         opd,
         lifecycle_status: lifecycleStatus,
@@ -217,7 +156,7 @@ export default function ServicesPage() {
       });
       showToast('Ekspor CSV katalog layanan selesai.', 'success');
     } catch (err) {
-      setError(err instanceof ApiError ? err.message : 'Gagal mengekspor katalog layanan CSV.');
+      setActionError(err instanceof ApiError ? err.message : 'Gagal mengekspor katalog layanan CSV.');
     } finally {
       setExportingCsv(false);
     }
@@ -225,7 +164,6 @@ export default function ServicesPage() {
 
   return (
     <div className="mx-auto max-w-7xl space-y-5">
-      {/* Baris aksi utama */}
       <div className="flex flex-wrap items-end justify-between gap-3">
         <div>
           <h1 className="font-display text-xl font-bold tracking-tight text-ink">
@@ -289,335 +227,65 @@ export default function ServicesPage() {
         </div>
       )}
 
-      {/* Filter & pencarian */}
-      <section aria-label="Filter katalog layanan" className="rounded-xl border border-line bg-surface p-4">
-        <div className="grid gap-3 md:grid-cols-12">
-          <div className="relative md:col-span-4">
-            <Search
-              className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-ink-muted"
-              aria-hidden="true"
-            />
-            <input
-              type="search"
-              aria-label="Cari layanan"
-              placeholder="Cari nama, akronim, URL, atau OPD..."
-              value={searchInput}
-              onChange={(e) => setSearchInput(e.target.value)}
-              className="min-h-11 w-full rounded-lg border border-line-strong bg-surface-elevated py-2 pl-9 pr-3 text-sm text-ink transition-colors duration-150 focus:border-brand sm:min-h-10"
-            />
-          </div>
+      <ServicesFilterBar
+        searchInput={searchInput}
+        opd={opd}
+        opds={opds}
+        category={category}
+        healthStatus={healthStatus}
+        lifecycleStatus={lifecycleStatus}
+        includeArchived={includeArchived}
+        onSearchChange={setSearchInput}
+        onOpdChange={(val) => {
+          setOpd(val);
+          setPage(1);
+        }}
+        onCategoryChange={(val) => {
+          setCategory(val);
+          setPage(1);
+        }}
+        onHealthStatusChange={(rawVal) => {
+          const next = parseHealthStatusParam(rawVal);
+          setHealthStatus(next);
+          setPage(1);
+          setSearchParams(
+            (prev) => {
+              const updated = new URLSearchParams(prev);
+              if (next) {
+                updated.set('health_status', next);
+              } else {
+                updated.delete('health_status');
+              }
+              return updated;
+            },
+            { replace: true },
+          );
+        }}
+        onLifecycleStatusChange={(val) => {
+          setLifecycleStatus(val);
+          setPage(1);
+        }}
+        onIncludeArchivedChange={(checked) => {
+          setIncludeArchived(checked);
+          setPage(1);
+        }}
+      />
 
-          <div className="md:col-span-2">
-            <select
-              aria-label="Filter OPD"
-              value={opd}
-              onChange={(e) => {
-                setOpd(e.target.value);
-                setPage(1);
-              }}
-              className="min-h-11 w-full rounded-lg border border-line-strong bg-surface-elevated px-3 py-2 text-sm text-ink transition-colors duration-150 focus:border-brand sm:min-h-10"
-            >
-              <option value="">Semua OPD</option>
-              {opds.map((name) => (
-                <option key={name} value={name}>
-                  {name}
-                </option>
-              ))}
-            </select>
-          </div>
-
-          <div className="md:col-span-2">
-            <select
-              aria-label="Filter Kategori"
-              value={category}
-              onChange={(e) => {
-                setCategory(e.target.value);
-                setPage(1);
-              }}
-              className="min-h-11 w-full rounded-lg border border-line-strong bg-surface-elevated px-3 py-2 text-sm text-ink transition-colors duration-150 focus:border-brand sm:min-h-10"
-            >
-              <option value="">Semua Kategori</option>
-              <option value="layanan_publik">Layanan Publik</option>
-              <option value="administrasi_pemerintahan">Administrasi Pemerintahan</option>
-            </select>
-          </div>
-
-          <div className="md:col-span-2">
-            <select
-              aria-label="Filter Kesehatan"
-              value={healthStatus}
-              onChange={(e) => {
-                const next = parseHealthStatusParam(e.target.value);
-                setHealthStatus(next);
-                setPage(1);
-                setSearchParams(
-                  (prev) => {
-                    const updated = new URLSearchParams(prev);
-                    if (next) {
-                      updated.set('health_status', next);
-                    } else {
-                      updated.delete('health_status');
-                    }
-                    return updated;
-                  },
-                  { replace: true },
-                );
-              }}
-              className="min-h-11 w-full rounded-lg border border-line-strong bg-surface-elevated px-3 py-2 text-sm text-ink transition-colors duration-150 focus:border-brand sm:min-h-10"
-            >
-              <option value="">Semua Kesehatan</option>
-              <option value="up">UP</option>
-              <option value="degraded">Lambat</option>
-              <option value="down_or_error">DOWN / Error</option>
-              <option value="down">DOWN</option>
-              <option value="error">Error</option>
-              <option value="ssl_critical">SSL Kritis (&lt; 30 Hari)</option>
-              <option value="anomaly">Anomali Konten</option>
-              <option value="unchecked">Belum Dicek</option>
-            </select>
-          </div>
-
-          <div className="flex items-center gap-2 md:col-span-2">
-            <select
-              aria-label="Filter Status"
-              value={lifecycleStatus}
-              onChange={(e) => {
-                setLifecycleStatus(e.target.value);
-                setPage(1);
-              }}
-              className="min-h-11 w-full rounded-lg border border-line-strong bg-surface-elevated px-3 py-2 text-sm text-ink transition-colors duration-150 focus:border-brand sm:min-h-10"
-            >
-              <option value="">Semua Status Aktif</option>
-              <option value="aktif">Aktif</option>
-              <option value="perlu_evaluasi">Perlu Evaluasi</option>
-              <option value="kaji_konsolidasi">Kaji Konsolidasi</option>
-              <option value="diarsipkan">Diarsipkan</option>
-            </select>
-          </div>
-        </div>
-
-        {!lifecycleStatus && (
-          <label className="mt-3 inline-flex min-h-9 items-center gap-2 text-xs font-medium text-ink-muted">
-            <input
-              type="checkbox"
-              checked={includeArchived}
-              onChange={(e) => {
-                setIncludeArchived(e.target.checked);
-                setPage(1);
-              }}
-              className="h-4 w-4 rounded border-line-strong accent-brand"
-            />
-            Tampilkan juga layanan yang sudah diarsipkan
-          </label>
-        )}
-      </section>
-
-      {/* Tabel katalog */}
-      <section className="overflow-hidden rounded-xl border border-line bg-surface shadow-xs">
-        <div className="overflow-x-auto">
-          <table className="min-w-full divide-y divide-line text-left text-sm">
-            <thead className="bg-surface-subtle text-xs font-semibold uppercase tracking-wide text-ink-muted">
-              <tr>
-                <th scope="col" className="px-4 py-3">Layanan</th>
-                <th scope="col" className="px-4 py-3">OPD</th>
-                <th scope="col" className="px-4 py-3">Kesehatan</th>
-                <th scope="col" className="px-4 py-3">Kategori</th>
-                <th scope="col" className="px-4 py-3">Kepemilikan</th>
-                <th scope="col" className="px-4 py-3">Status</th>
-                <th scope="col" className="px-4 py-3">PIC</th>
-                <th scope="col" className="px-4 py-3 text-right">Aksi</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-line">
-              {loading ? (
-                <tr>
-                  <td colSpan={8} className="px-4 py-12 text-center text-sm text-ink-muted">
-                    <span className="inline-flex items-center gap-2">
-                      <Loader2
-                        className="h-4 w-4 animate-spin text-brand motion-reduce:animate-none"
-                        aria-hidden="true"
-                      />
-                      Memuat data katalog layanan...
-                    </span>
-                  </td>
-                </tr>
-              ) : items.length === 0 ? (
-                <tr>
-                  <td colSpan={8} className="px-4 py-12 text-center text-sm text-ink-muted">
-                    <div className="mx-auto max-w-md space-y-1">
-                      <p className="font-medium text-ink">
-                        Tidak ada layanan yang cocok dengan filter saat ini.
-                      </p>
-                      <p className="text-xs text-ink-muted">
-                        Ubah kata kunci pencarian atau longgarkan filter OPD dan status untuk melihat
-                        daftar layanan lain.
-                      </p>
-                    </div>
-                  </td>
-                </tr>
-              ) : (
-                items.map((item) => (
-                  <tr
-                    key={item.id}
-                    className="transition-colors duration-150 hover:bg-surface-subtle/60"
-                  >
-                    <td className="max-w-xs px-4 py-3.5">
-                      <div className="flex flex-col gap-0.5">
-                        <div className="flex flex-wrap items-center gap-1.5">
-                          <Link
-                            to={`/services/${item.id}`}
-                            className="font-semibold text-ink transition-colors duration-150 hover:text-brand-ink hover:underline"
-                          >
-                            {item.name}
-                          </Link>
-                          {item.acronym && (
-                            <span className="rounded bg-surface-subtle px-1.5 py-0.5 font-mono text-[11px] font-medium text-ink-muted">
-                              {item.acronym}
-                            </span>
-                          )}
-                        </div>
-                        {item.url ? (
-                          <div className="min-w-0">
-                            <a
-                              href={item.url}
-                              target="_blank"
-                              rel="noreferrer"
-                              className="inline-flex max-w-full items-center gap-1 truncate font-mono text-xs text-brand-ink hover:text-brand-hover hover:underline"
-                            >
-                              <span className="truncate">{item.url}</span>
-                              <ExternalLink className="h-3 w-3 shrink-0" aria-hidden="true" />
-                            </a>
-                          </div>
-                        ) : (
-                          <p className="text-xs italic text-ink-muted">Tanpa URL</p>
-                        )}
-                      </div>
-                    </td>
-                    <td className="px-4 py-3.5 text-ink">{item.opd_name}</td>
-                    <td className="whitespace-nowrap px-4 py-3.5">
-                      <div className="flex flex-col gap-1">
-                        <HealthStatusBadge
-                          status={item.last_health_status}
-                          latencyMs={item.last_latency_ms}
-                        />
-                        {item.last_ssl_days_remaining !== null && item.last_ssl_days_remaining < 30 && (
-                          <span className="inline-flex items-center gap-1 font-mono text-[11px] font-semibold tabular-nums text-status-error">
-                            <ShieldAlert className="h-3 w-3 shrink-0" aria-hidden="true" />
-                            SSL{' '}
-                            {item.last_ssl_days_remaining < 0
-                              ? 'kedaluwarsa'
-                              : `${item.last_ssl_days_remaining} hari`}
-                          </span>
-                        )}
-                      </div>
-                    </td>
-                    <td className="whitespace-nowrap px-4 py-3.5 text-ink-muted">
-                      {CATEGORY_LABELS[item.category]}
-                    </td>
-                    <td className="whitespace-nowrap px-4 py-3.5 text-ink-muted">
-                      {OWNERSHIP_LABELS[item.ownership]}
-                    </td>
-                    <td className="whitespace-nowrap px-4 py-3.5">
-                      <span
-                        className={`inline-flex rounded-md px-2 py-0.5 text-xs font-semibold ring-1 ring-inset ${LIFECYCLE_BADGE[item.lifecycle_status]}`}
-                      >
-                        {LIFECYCLE_LABELS[item.lifecycle_status]}
-                      </span>
-                    </td>
-                    <td className="px-4 py-3.5 text-xs text-ink-muted">
-                      {item.pic_name ? (
-                        <>
-                          <p className="font-semibold text-ink">{item.pic_name}</p>
-                          {item.pic_contact && <p className="text-ink-muted">{item.pic_contact}</p>}
-                        </>
-                      ) : (
-                        <span className="font-medium text-status-warn">Kosong</span>
-                      )}
-                    </td>
-                    <td className="whitespace-nowrap px-4 py-3.5 text-right">
-                      <div className="inline-flex items-center gap-1">
-                        <Link
-                          to={`/services/${item.id}`}
-                          title="Detail & riwayat monitoring"
-                          aria-label={`Detail ${item.name}`}
-                          className="inline-flex min-h-11 min-w-11 items-center justify-center rounded-md text-ink-muted transition-colors duration-150 hover:bg-brand-soft hover:text-brand-ink sm:min-h-9 sm:min-w-9"
-                        >
-                          <Eye className="h-4 w-4" aria-hidden="true" />
-                        </Link>
-                        {canMutate(item) && (
-                          <>
-                            <button
-                              type="button"
-                              onClick={() => {
-                                setFormMode('edit');
-                                setEditing(item);
-                                setFormOpen(true);
-                              }}
-                              title="Edit layanan"
-                              aria-label={`Edit ${item.name}`}
-                              className="inline-flex min-h-11 min-w-11 items-center justify-center rounded-md text-ink-muted transition-colors duration-150 hover:bg-brand-soft hover:text-brand-ink sm:min-h-9 sm:min-w-9"
-                            >
-                              <Pencil className="h-4 w-4" aria-hidden="true" />
-                            </button>
-                            {item.lifecycle_status !== 'diarsipkan' && (
-                              <button
-                                type="button"
-                                disabled={archivingId === item.id}
-                                onClick={() => void handleArchive(item)}
-                                title="Arsipkan layanan"
-                                aria-label={`Arsipkan ${item.name}`}
-                                className="inline-flex min-h-11 min-w-11 items-center justify-center rounded-md text-ink-muted transition-colors duration-150 hover:bg-status-down-bg hover:text-status-down disabled:opacity-50 sm:min-h-9 sm:min-w-9"
-                              >
-                                {archivingId === item.id ? (
-                                  <Loader2
-                                    className="h-4 w-4 animate-spin motion-reduce:animate-none"
-                                    aria-hidden="true"
-                                  />
-                                ) : (
-                                  <Archive className="h-4 w-4" aria-hidden="true" />
-                                )}
-                              </button>
-                            )}
-                          </>
-                        )}
-                      </div>
-                    </td>
-                  </tr>
-                ))
-              )}
-            </tbody>
-          </table>
-        </div>
-
-        {/* Pagination */}
-        <div className="flex flex-wrap items-center justify-between gap-3 border-t border-line bg-surface-subtle/60 px-4 py-3 text-xs text-ink-muted">
-          <p className="tabular-nums">
-            Halaman <span className="font-mono font-semibold text-ink">{meta.page}</span> dari{' '}
-            <span className="font-mono font-semibold text-ink">{Math.max(meta.total_pages, 1)}</span> (
-            <span className="font-mono">{meta.total}</span> total)
-          </p>
-          <div className="flex items-center gap-2">
-            <button
-              type="button"
-              disabled={page <= 1 || loading}
-              onClick={() => setPage((p) => Math.max(1, p - 1))}
-              className="inline-flex min-h-10 items-center gap-1 rounded-lg border border-line-strong bg-surface px-3 py-1.5 font-medium text-ink transition-colors duration-150 hover:bg-surface-subtle disabled:opacity-40 sm:min-h-9"
-            >
-              <ChevronLeft className="h-3.5 w-3.5" aria-hidden="true" />
-              Sebelumnya
-            </button>
-            <button
-              type="button"
-              disabled={meta.total_pages === 0 || page >= meta.total_pages || loading}
-              onClick={() => setPage((p) => p + 1)}
-              className="inline-flex min-h-10 items-center gap-1 rounded-lg border border-line-strong bg-surface px-3 py-1.5 font-medium text-ink transition-colors duration-150 hover:bg-surface-subtle disabled:opacity-40 sm:min-h-9"
-            >
-              Berikutnya
-              <ChevronRight className="h-3.5 w-3.5" aria-hidden="true" />
-            </button>
-          </div>
-        </div>
-      </section>
+      <ServicesTable
+        items={items}
+        meta={meta}
+        page={page}
+        loading={loading}
+        archivingId={archivingId}
+        canMutate={canMutate}
+        onEdit={(item) => {
+          setFormMode('edit');
+          setEditing(item);
+          setFormOpen(true);
+        }}
+        onArchive={(item) => void handleArchive(item)}
+        onPageChange={setPage}
+      />
 
       <ServiceFormModal
         open={formOpen}
@@ -634,7 +302,11 @@ export default function ServicesPage() {
         onClose={() => setCsvOpen(false)}
         onImported={(importedCount) => {
           showToast(`Impor CSV selesai: ${importedCount} layanan berhasil dimuat.`, 'success');
-          void Promise.all([loadServices(), loadOPDs()]);
+          void Promise.all([
+            queryClient.invalidateQueries({ queryKey: queryKeys.services.all }),
+            queryClient.invalidateQueries({ queryKey: queryKeys.dashboard.all }),
+            queryClient.invalidateQueries({ queryKey: queryKeys.hygiene.all }),
+          ]);
         }}
       />
     </div>

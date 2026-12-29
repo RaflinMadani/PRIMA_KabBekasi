@@ -26,6 +26,9 @@ func TestCORSCredentialsAndOrigin(t *testing.T) {
 	if got := rec.Header().Get("Access-Control-Allow-Credentials"); got != "true" {
 		t.Fatalf("expected Allow-Credentials true, got %q", got)
 	}
+	if got := rec.Header().Get("Access-Control-Expose-Headers"); got != "X-Request-Id, Retry-After" {
+		t.Fatalf("expected Expose-Headers 'X-Request-Id, Retry-After', got %q", got)
+	}
 
 	// 2. Preflight OPTIONS dari origin diizinkan
 	pre := httptest.NewRequest(http.MethodOptions, "/api/v1/auth/login", nil)

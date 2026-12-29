@@ -23,8 +23,9 @@ type Handlers struct {
 	Hygiene    *handler.HygieneHandler
 	Similarity *handler.SimilarityHandler
 	Tickets    *handler.TicketHandler
-	Reports    *handler.ReportHandler
-	Tokens     *auth.TokenManager
+	Reports        *handler.ReportHandler
+	Tokens         *auth.TokenManager
+	LoginRateLimit func(http.Handler) http.Handler
 }
 
 // New membuat http.Handler utama aplikasi.
@@ -50,7 +51,11 @@ func New(logger *slog.Logger, allowedOrigins []string, h Handlers) http.Handler 
 
 		// Autentikasi
 		r.Route("/auth", func(r chi.Router) {
-			r.Post("/login", h.Auth.Login)
+			if h.LoginRateLimit != nil {
+				r.With(h.LoginRateLimit).Post("/login", h.Auth.Login)
+			} else {
+				r.Post("/login", h.Auth.Login)
+			}
 			r.Post("/logout", h.Auth.Logout)
 			r.With(middleware.RequireAuth(h.Tokens)).Get("/me", h.Auth.Me)
 		})

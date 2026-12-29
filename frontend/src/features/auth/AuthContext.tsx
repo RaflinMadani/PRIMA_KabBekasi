@@ -1,5 +1,6 @@
 import { createContext, useCallback, useContext, useEffect, useState, type ReactNode } from 'react';
 import { ApiError, setOnUnauthorized } from '../../lib/api-client';
+import { queryClient } from '../../lib/query-client';
 import { fetchMe, loginRequest, logoutRequest } from './api';
 import type { AuthUser, LoginPayload } from './types';
 
@@ -37,12 +38,16 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, [refreshUser]);
 
   useEffect(() => {
-    setOnUnauthorized(() => setUser(null));
+    setOnUnauthorized(() => {
+      queryClient.clear();
+      setUser(null);
+    });
     return () => setOnUnauthorized(null);
   }, []);
 
   const login = useCallback(async (payload: LoginPayload) => {
     const res = await loginRequest(payload);
+    queryClient.clear();
     setUser(res.data);
     return res.data;
   }, []);
@@ -51,6 +56,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     try {
       await logoutRequest();
     } finally {
+      queryClient.clear();
       setUser(null);
     }
   }, []);

@@ -1,21 +1,22 @@
-import { AlertTriangle, ArrowRight, Loader2, ShieldAlert, Ticket, X } from 'lucide-react';
+import { Loader2, Ticket, X } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate } from 'react-router';
-import { useAuth } from '../auth/AuthContext';
-import { formatUserIdentity } from '../auth/types';
-import { fetchServices } from '../services/api';
-import type { ServiceItem } from '../services/types';
 import { ApiError } from '../../lib/api-client';
-import { createTicket, fetchTicketAssignees } from './api';
+import { useAuth } from '../auth/AuthContext';
+import { useServicesQuery } from '../services/queries';
+import CreateTicketEscalationFields from './components/CreateTicketEscalationFields';
+import CreateTicketServiceField, {
+  type DuplicateConflictInfo,
+} from './components/CreateTicketServiceField';
+import { useCreateTicketMutation, useTicketAssigneesQuery } from './queries';
 import {
   TICKET_CATEGORY_LABELS,
   TICKET_PRIORITY_LABELS,
   TICKET_SOURCE_LABELS,
-  type AssigneeOption,
   type TicketCategory,
   type TicketDetail,
-  type TicketPriority,
   type TicketPrefill,
+  type TicketPriority,
 } from './types';
 
 interface CreateTicketModalProps {
@@ -38,12 +39,6 @@ const CSIRT_CATEGORIES: TicketCategory[] = ['content_anomaly', 'ssl', 'downtime'
 
 const ALL_PRIORITIES: TicketPriority[] = ['low', 'medium', 'high', 'critical'];
 
-interface DuplicateConflictInfo {
-  id: number | null;
-  code: string;
-  message: string;
-}
-
 export default function CreateTicketModal({
   open,
   prefill,
@@ -56,12 +51,7 @@ export default function CreateTicketModal({
   const isCSIRT = user?.role === 'tim_csirt';
   const canEscalateCSIRT = user?.role === 'admin_kominfo' || user?.role === 'tim_csirt';
 
-  const [services, setServices] = useState<ServiceItem[]>([]);
   const [serviceSearch, setServiceSearch] = useState('');
-  const [servicesLoading, setServicesLoading] = useState(false);
-
-  const [assignees, setAssignees] = useState<AssigneeOption[]>([]);
-
   const [serviceId, setServiceId] = useState<number>(0);
   const [title, setTitle] = useState('');
   const [description, setDescription] = useState('');
@@ -70,12 +60,27 @@ export default function CreateTicketModal({
   const [escalateCSIRT, setEscalateCSIRT] = useState(false);
   const [assigneeId, setAssigneeId] = useState<string>('');
 
-  const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [conflict, setConflict] = useState<DuplicateConflictInfo | null>(null);
 
   const modalScrollRef = useRef<HTMLDivElement>(null);
   const alertRef = useRef<HTMLDivElement>(null);
+
+  const servicesQuery = useServicesQuery(
+    {
+      page: 1,
+      per_page: 100,
+      opd: isOperator ? (user?.opd_name ?? '') : '',
+      include_archived: false,
+    },
+    open && !prefill,
+  );
+  const assigneesQuery = useTicketAssigneesQuery(open && canEscalateCSIRT);
+  const createTicketMutation = useCreateTicketMutation();
+
+  const services = open && !prefill ? (servicesQuery.data?.data ?? []) : [];
+  const assignees = assigneesQuery.data ?? [];
+  const submitting = createTicketMutation.isPending;
 
   function scrollToTopAlert() {
     window.requestAnimationFrame(() => {
@@ -89,7 +94,6 @@ export default function CreateTicketModal({
     scrollToTopAlert();
   }, [conflict, error]);
 
-  // Tutup modal dengan tombol Escape saat tidak sedang menyimpan.
   useEffect(() => {
     if (!open) return;
     function handleKeyDown(e: KeyboardEvent) {
@@ -101,7 +105,6 @@ export default function CreateTicketModal({
     return () => window.removeEventListener('keydown', handleKeyDown);
   }, [open, submitting, onClose]);
 
-  // Inisialisasi nilai form saat modal dibuka.
   useEffect(() => {
     if (!open) return;
     setError(null);
@@ -125,44 +128,6 @@ export default function CreateTicketModal({
       setEscalateCSIRT(false);
     }
   }, [open, prefill, canEscalateCSIRT, isCSIRT]);
-
-  // Muat daftar layanan (untuk mode manual) dan daftar assignee (untuk admin/CSIRT).
-  useEffect(() => {
-    if (!open) return;
-    const controller = new AbortController();
-
-    if (!prefill) {
-      setServicesLoading(true);
-      fetchServices(
-        {
-          page: 1,
-          per_page: 100,
-          opd: isOperator ? (user?.opd_name ?? '') : '',
-          include_archived: false,
-        },
-        controller.signal,
-      )
-        .then((res) => {
-          setServices(res.data);
-        })
-        .catch(() => {
-          // error ditangani jika daftar kosong
-        })
-        .finally(() => {
-          if (!controller.signal.aborted) setServicesLoading(false);
-        });
-    }
-
-    if (canEscalateCSIRT) {
-      fetchTicketAssignees(controller.signal)
-        .then((res) => setAssignees(res.data))
-        .catch(() => {
-          // opsional
-        });
-    }
-
-    return () => controller.abort();
-  }, [open, prefill, isOperator, user?.opd_name, canEscalateCSIRT]);
 
   const filteredServices = useMemo(() => {
     const q = serviceSearch.trim().toLowerCase();
@@ -200,9 +165,8 @@ export default function CreateTicketModal({
       return;
     }
 
-    setSubmitting(true);
     try {
-      const res = await createTicket({
+      const res = await createTicketMutation.mutateAsync({
         service_id: serviceId,
         health_check_id: prefill?.health_check_id ?? null,
         similarity_pair_id: prefill?.similarity_pair_id ?? null,
@@ -234,8 +198,6 @@ export default function CreateTicketModal({
       }
       setError(err instanceof ApiError ? err.message : 'Gagal membuat tiket baru.');
       scrollToTopAlert();
-    } finally {
-      setSubmitting(false);
     }
   }
 
@@ -245,10 +207,6 @@ export default function CreateTicketModal({
     onClose();
     navigate(`/tickets/${targetId}`);
   }
-
-  const hasServiceSelect = Boolean(
-    !prefill || (prefill.service_choices && prefill.service_choices.length > 1),
-  );
 
   return (
     <div
@@ -289,120 +247,23 @@ export default function CreateTicketModal({
         </div>
 
         <form onSubmit={(e) => void handleSubmit(e)} className="space-y-4 p-6">
-          {/* Peringatan 409 Conflict: Tiket aktif sudah ada */}
-          {conflict && (
-            <div
-              ref={alertRef}
-              role="alert"
-              className="rounded-xl border border-status-warn-border bg-status-warn-bg p-4 text-sm text-ink"
-            >
-              <div className="flex items-start gap-3">
-                <AlertTriangle className="mt-0.5 h-5 w-5 shrink-0 text-status-warn" aria-hidden="true" />
-                <div className="min-w-0 flex-1">
-                  <div className="flex flex-wrap items-center gap-2">
-                    <p className="font-semibold text-status-warn">Tiket Aktif Sudah Ada</p>
-                    {conflict.code && (
-                      <span className="rounded-md bg-surface px-2 py-0.5 font-mono text-xs font-bold text-status-warn ring-1 ring-inset ring-status-warn-border">
-                        {conflict.code}
-                      </span>
-                    )}
-                  </div>
-                  <p className="mt-1 text-xs leading-relaxed text-ink">{conflict.message}</p>
-                  {conflict.id !== null && (
-                    <div className="mt-3">
-                      <button
-                        type="button"
-                        onClick={handleOpenExistingTicket}
-                        className="inline-flex min-h-10 items-center gap-1.5 rounded-lg bg-status-warn px-3.5 py-2 text-xs font-semibold text-white transition-opacity duration-150 hover:opacity-90"
-                      >
-                        Buka Tiket yang Ada
-                        <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
-                      </button>
-                    </div>
-                  )}
-                </div>
-              </div>
-            </div>
-          )}
+          <CreateTicketServiceField
+            prefill={prefill}
+            serviceId={serviceId}
+            serviceSearch={serviceSearch}
+            filteredServices={filteredServices}
+            servicesLoading={servicesQuery.isPending}
+            conflict={conflict}
+            error={error}
+            alertRef={alertRef}
+            onServiceChange={(nextId) => {
+              setServiceId(nextId);
+              setConflict(null);
+            }}
+            onServiceSearchChange={setServiceSearch}
+            onOpenExistingTicket={handleOpenExistingTicket}
+          />
 
-          {error && (
-            <div
-              ref={conflict ? undefined : alertRef}
-              role="alert"
-              className="rounded-lg bg-status-down-bg px-3.5 py-2.5 text-sm font-medium text-status-down ring-1 ring-inset ring-status-down-border"
-            >
-              {error}
-            </div>
-          )}
-
-          {/* Layanan Terdampak */}
-          <div>
-            <label
-              htmlFor={hasServiceSelect ? 'ticket-service-select' : undefined}
-              className="block text-xs font-semibold text-ink"
-            >
-              Layanan Terdampak <span className="text-status-down">*</span>
-            </label>
-
-            {prefill?.service_choices && prefill.service_choices.length > 1 ? (
-              <select
-                id="ticket-service-select"
-                value={serviceId}
-                onChange={(e) => {
-                  setServiceId(Number(e.target.value));
-                  setConflict(null);
-                }}
-                className="mt-1.5 min-h-11 w-full rounded-lg border border-line-strong bg-surface-elevated px-3 py-2 text-sm text-ink transition-colors duration-150 focus:border-brand sm:min-h-10"
-              >
-                {prefill.service_choices.map((choice) => (
-                  <option key={choice.id} value={choice.id}>
-                    {choice.name} ({choice.opd_name})
-                  </option>
-                ))}
-              </select>
-            ) : prefill ? (
-              <div className="mt-1.5 rounded-lg border border-line bg-surface-subtle px-3.5 py-2.5 text-sm">
-                <p className="font-semibold text-ink">
-                  {prefill.service_label ?? `Layanan #${prefill.service_id}`}
-                </p>
-                {prefill.service_opd && <p className="text-xs text-ink-muted">{prefill.service_opd}</p>}
-              </div>
-            ) : (
-              <div className="mt-1.5 space-y-2">
-                <input
-                  type="search"
-                  aria-label="Saring daftar layanan atau OPD"
-                  value={serviceSearch}
-                  onChange={(e) => setServiceSearch(e.target.value)}
-                  placeholder="Ketik untuk menyaring daftar layanan atau OPD..."
-                  className="min-h-10 w-full rounded-lg border border-line-strong bg-surface-elevated px-3 py-1.5 text-xs text-ink transition-colors duration-150 focus:border-brand"
-                />
-                <select
-                  id="ticket-service-select"
-                  required
-                  value={serviceId || ''}
-                  onChange={(e) => {
-                    setServiceId(Number(e.target.value));
-                    setConflict(null);
-                  }}
-                  disabled={servicesLoading}
-                  className="min-h-11 w-full rounded-lg border border-line-strong bg-surface-elevated px-3 py-2 text-sm text-ink transition-colors duration-150 focus:border-brand disabled:bg-surface-subtle disabled:text-ink-muted sm:min-h-10"
-                >
-                  <option value="">
-                    {servicesLoading ? 'Memuat daftar layanan...' : 'Pilih Layanan Digital'}
-                  </option>
-                  {filteredServices.map((svc) => (
-                    <option key={svc.id} value={svc.id}>
-                      {svc.name}
-                      {svc.acronym ? ` (${svc.acronym})` : ''} - {svc.opd_name}
-                    </option>
-                  ))}
-                </select>
-              </div>
-            )}
-          </div>
-
-          {/* Kategori & Prioritas */}
           <div className="grid gap-4 sm:grid-cols-2">
             <div>
               <label htmlFor="ticket-category" className="block text-xs font-semibold text-ink">
@@ -448,7 +309,6 @@ export default function CreateTicketModal({
             </div>
           </div>
 
-          {/* Judul */}
           <div>
             <label htmlFor="ticket-title" className="block text-xs font-semibold text-ink">
               Judul Tiket <span className="text-status-down">*</span>
@@ -465,7 +325,6 @@ export default function CreateTicketModal({
             />
           </div>
 
-          {/* Deskripsi */}
           <div>
             <label htmlFor="ticket-desc" className="block text-xs font-semibold text-ink">
               Deskripsi Temuan &amp; Kronologi
@@ -481,54 +340,18 @@ export default function CreateTicketModal({
             />
           </div>
 
-          {/* Opsi Eskalasi CSIRT & Penugasan (khusus admin_kominfo & tim_csirt) */}
-          {canEscalateCSIRT ? (
-            <div className="space-y-3 rounded-xl border border-line bg-surface-subtle p-4">
-              <label className="flex min-h-9 items-center gap-2.5">
-                <input
-                  type="checkbox"
-                  checked={escalateCSIRT}
-                  onChange={(e) => {
-                    setEscalateCSIRT(e.target.checked);
-                    if (e.target.checked) setPriority('critical');
-                  }}
-                  className="h-4 w-4 rounded border-status-anomaly-border accent-status-anomaly"
-                />
-                <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-status-anomaly">
-                  <ShieldAlert className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-                  Eskalasi langsung ke BEKASIKAB-CSIRT
-                </span>
-              </label>
-
-              {assignees.length > 0 && (
-                <div>
-                  <label htmlFor="ticket-assignee" className="block text-xs font-semibold text-ink">
-                    Penanggung Jawab Awal
-                  </label>
-                  <select
-                    id="ticket-assignee"
-                    value={assigneeId}
-                    onChange={(e) => setAssigneeId(e.target.value)}
-                    className="mt-1.5 min-h-11 w-full rounded-lg border border-line-strong bg-surface-elevated px-3 py-2 text-sm text-ink transition-colors duration-150 focus:border-brand sm:min-h-10"
-                  >
-                    <option value="">Belum Ditugaskan</option>
-                    {assignees.map((u) => (
-                      <option key={u.id} value={u.id}>
-                        {formatUserIdentity(u.full_name, u.role)}
-                        {u.opd_name ? ` · ${u.opd_name}` : ''}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-              )}
-            </div>
-          ) : prefill?.suggest_csirt ? (
-            <div className="rounded-xl border border-status-anomaly-border bg-status-anomaly-bg p-3.5 text-xs text-status-anomaly">
-              <span className="font-semibold">Saran Keamanan:</span> Layanan ini terindikasi anomali
-              konten. Setelah tiket dibuat, Admin Kominfo atau Tim BEKASIKAB-CSIRT dapat melakukan
-              eskalasi keamanan.
-            </div>
-          ) : null}
+          <CreateTicketEscalationFields
+            canEscalateCSIRT={canEscalateCSIRT}
+            suggestCSIRT={prefill?.suggest_csirt}
+            escalateCSIRT={escalateCSIRT}
+            assigneeId={assigneeId}
+            assignees={assignees}
+            onEscalateChange={(checked) => {
+              setEscalateCSIRT(checked);
+              if (checked) setPriority('critical');
+            }}
+            onAssigneeChange={setAssigneeId}
+          />
 
           <div className="flex items-center justify-end gap-2.5 border-t border-line pt-4">
             <button

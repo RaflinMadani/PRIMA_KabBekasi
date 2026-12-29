@@ -15,6 +15,7 @@ import (
 	"github.com/RaflinMadani/PRIMA_KabBekasi/backend/internal/config"
 	"github.com/RaflinMadani/PRIMA_KabBekasi/backend/internal/database"
 	"github.com/RaflinMadani/PRIMA_KabBekasi/backend/internal/handler"
+	"github.com/RaflinMadani/PRIMA_KabBekasi/backend/internal/middleware"
 	"github.com/RaflinMadani/PRIMA_KabBekasi/backend/internal/monitor"
 	"github.com/RaflinMadani/PRIMA_KabBekasi/backend/internal/repository"
 	"github.com/RaflinMadani/PRIMA_KabBekasi/backend/internal/router"
@@ -100,16 +101,24 @@ func run() error {
 
 	reportSvc := service.NewReportService(serviceRepo, similarityRepo, ticketRepo)
 
+	loginRateLimit := middleware.NewRateLimiter(ctx, middleware.RateLimiterConfig{
+		MaxRequests: cfg.AuthRateLimitMax,
+		Window:      cfg.AuthRateLimitWindow,
+		TrustProxy:  cfg.AuthRateLimitTrustProxy,
+		Logger:      logger,
+	})
+
 	handlers := router.Handlers{
-		Health:     handler.NewHealthHandler(healthSvc, logger),
-		Auth:       handler.NewAuthHandler(authSvc, logger, cfg.IsProduction()),
-		Services:   handler.NewServiceHandler(serviceSvc, logger),
-		Monitoring: handler.NewMonitoringHandler(monitoringSvc, ctx, logger),
-		Hygiene:    handler.NewHygieneHandler(hygieneSvc, logger),
-		Similarity: handler.NewSimilarityHandler(similaritySvc, logger),
-		Tickets:    handler.NewTicketHandler(ticketSvc, logger),
-		Reports:    handler.NewReportHandler(reportSvc, logger),
-		Tokens:     tokenManager,
+		Health:         handler.NewHealthHandler(healthSvc, logger),
+		Auth:           handler.NewAuthHandler(authSvc, logger, cfg.IsProduction()),
+		Services:       handler.NewServiceHandler(serviceSvc, logger),
+		Monitoring:     handler.NewMonitoringHandler(monitoringSvc, ctx, logger),
+		Hygiene:        handler.NewHygieneHandler(hygieneSvc, logger),
+		Similarity:     handler.NewSimilarityHandler(similaritySvc, logger),
+		Tickets:        handler.NewTicketHandler(ticketSvc, logger),
+		Reports:        handler.NewReportHandler(reportSvc, logger),
+		Tokens:         tokenManager,
+		LoginRateLimit: loginRateLimit,
 	}
 
 	srv := &http.Server{

@@ -4,6 +4,7 @@ import (
 	"reflect"
 	"strings"
 	"testing"
+	"time"
 )
 
 func setBaseConfigEnv(t *testing.T, appEnv string) {
@@ -15,6 +16,9 @@ func setBaseConfigEnv(t *testing.T, appEnv string) {
 	t.Setenv("CORS_ALLOWED_ORIGINS", "http://localhost:5173")
 	t.Setenv("JWT_SECRET", "0123456789abcdef0123456789abcdef")
 	t.Setenv("JWT_TTL_HOURS", "24")
+	t.Setenv("AUTH_RATE_LIMIT_MAX", "")
+	t.Setenv("AUTH_RATE_LIMIT_WINDOW_SECONDS", "")
+	t.Setenv("AUTH_RATE_LIMIT_TRUST_PROXY", "")
 	t.Setenv("MONITOR_ENABLED", "false")
 	t.Setenv("MONITOR_INTERVAL_MINUTES", "30")
 	t.Setenv("MONITOR_WORKERS", "8")
@@ -99,5 +103,68 @@ func TestLoadMonitorDevAllowlist_RejectsNonLoopbackAndMalformedEntries(t *testin
 				}
 			})
 		}
+	}
+}
+
+func TestLoadAuthRateLimit_DefaultsAndValidOverrides(t *testing.T) {
+	setBaseConfigEnv(t, "development")
+
+	cfg, err := Load()
+	if err != nil {
+		t.Fatalf("expected default auth rate limit config to load, got error: %v", err)
+	}
+	if cfg.AuthRateLimitMax != 5 {
+		t.Fatalf("expected default AuthRateLimitMax=5, got %d", cfg.AuthRateLimitMax)
+	}
+	if cfg.AuthRateLimitWindow != 60*time.Second {
+		t.Fatalf("expected default AuthRateLimitWindow=60s, got %v", cfg.AuthRateLimitWindow)
+	}
+	if cfg.AuthRateLimitTrustProxy {
+		t.Fatal("expected default AuthRateLimitTrustProxy=false, got true")
+	}
+
+	t.Setenv("AUTH_RATE_LIMIT_MAX", "20")
+	t.Setenv("AUTH_RATE_LIMIT_WINDOW_SECONDS", "120")
+	t.Setenv("AUTH_RATE_LIMIT_TRUST_PROXY", "true")
+
+	cfg, err = Load()
+	if err != nil {
+		t.Fatalf("expected custom auth rate limit config to load, got error: %v", err)
+	}
+	if cfg.AuthRateLimitMax != 20 {
+		t.Fatalf("expected AuthRateLimitMax=20, got %d", cfg.AuthRateLimitMax)
+	}
+	if cfg.AuthRateLimitWindow != 120*time.Second {
+		t.Fatalf("expected AuthRateLimitWindow=120s, got %v", cfg.AuthRateLimitWindow)
+	}
+	if !cfg.AuthRateLimitTrustProxy {
+		t.Fatal("expected AuthRateLimitTrustProxy=true, got false")
+	}
+}
+
+func TestLoadAuthRateLimit_RejectsInvalidValues(t *testing.T) {
+	invalidCases := []struct {
+		name  string
+		key   string
+		value string
+	}{
+		{"max zero", "AUTH_RATE_LIMIT_MAX", "0"},
+		{"max above range", "AUTH_RATE_LIMIT_MAX", "101"},
+		{"max non-numeric", "AUTH_RATE_LIMIT_MAX", "lima"},
+		{"window zero", "AUTH_RATE_LIMIT_WINDOW_SECONDS", "0"},
+		{"window above range", "AUTH_RATE_LIMIT_WINDOW_SECONDS", "3601"},
+		{"window non-numeric", "AUTH_RATE_LIMIT_WINDOW_SECONDS", "abc"},
+		{"trust proxy invalid bool", "AUTH_RATE_LIMIT_TRUST_PROXY", "yes"},
+	}
+
+	for _, tc := range invalidCases {
+		t.Run(tc.name, func(t *testing.T) {
+			setBaseConfigEnv(t, "development")
+			t.Setenv(tc.key, tc.value)
+
+			if _, err := Load(); err == nil {
+				t.Fatalf("expected error for %s=%q, got nil", tc.key, tc.value)
+			}
+		})
 	}
 }

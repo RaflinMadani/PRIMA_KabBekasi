@@ -24,6 +24,10 @@ type Config struct {
 	JWTSecret          string
 	JWTTTL             time.Duration
 
+	AuthRateLimitMax        int
+	AuthRateLimitWindow     time.Duration
+	AuthRateLimitTrustProxy bool
+
 	MonitorEnabled           bool
 	MonitorInterval          time.Duration
 	MonitorWorkers           int
@@ -45,6 +49,21 @@ func Load() (Config, error) {
 	ttlHours, err := strconv.Atoi(getEnv("JWT_TTL_HOURS", "24"))
 	if err != nil || ttlHours <= 0 || ttlHours > 168 {
 		return Config{}, errors.New("JWT_TTL_HOURS harus berupa angka bulat antara 1 sampai 168")
+	}
+
+	authRateLimitMax, err := parseIntRangeEnv("AUTH_RATE_LIMIT_MAX", 5, 1, 100)
+	if err != nil {
+		return Config{}, err
+	}
+
+	authRateLimitWindowSec, err := parseIntRangeEnv("AUTH_RATE_LIMIT_WINDOW_SECONDS", 60, 1, 3600)
+	if err != nil {
+		return Config{}, err
+	}
+
+	authRateLimitTrustProxy, err := parseBoolEnv("AUTH_RATE_LIMIT_TRUST_PROXY", false)
+	if err != nil {
+		return Config{}, err
 	}
 
 	monitorEnabled, err := parseBoolEnv("MONITOR_ENABLED", false)
@@ -73,16 +92,19 @@ func Load() (Config, error) {
 	}
 
 	cfg := Config{
-		AppEnv:          getEnv("APP_ENV", "development"),
-		HTTPAddr:        getEnv("HTTP_ADDR", ":8080"),
-		DatabaseURL:     strings.TrimSpace(os.Getenv("DATABASE_URL")),
-		JWTSecret:       strings.TrimSpace(os.Getenv("JWT_SECRET")),
-		JWTTTL:          time.Duration(ttlHours) * time.Hour,
-		MonitorEnabled:  monitorEnabled,
-		MonitorInterval: time.Duration(monitorIntervalMin) * time.Minute,
-		MonitorWorkers:  monitorWorkers,
-		MonitorTimeout:  time.Duration(monitorTimeoutSec) * time.Second,
-		MonitorSlowMs:   monitorSlowMs,
+		AppEnv:                  getEnv("APP_ENV", "development"),
+		HTTPAddr:                getEnv("HTTP_ADDR", ":8080"),
+		DatabaseURL:             strings.TrimSpace(os.Getenv("DATABASE_URL")),
+		JWTSecret:               strings.TrimSpace(os.Getenv("JWT_SECRET")),
+		JWTTTL:                  time.Duration(ttlHours) * time.Hour,
+		AuthRateLimitMax:        authRateLimitMax,
+		AuthRateLimitWindow:     time.Duration(authRateLimitWindowSec) * time.Second,
+		AuthRateLimitTrustProxy: authRateLimitTrustProxy,
+		MonitorEnabled:          monitorEnabled,
+		MonitorInterval:         time.Duration(monitorIntervalMin) * time.Minute,
+		MonitorWorkers:          monitorWorkers,
+		MonitorTimeout:          time.Duration(monitorTimeoutSec) * time.Second,
+		MonitorSlowMs:           monitorSlowMs,
 	}
 
 	origins, err := parseOrigins(os.Getenv("CORS_ALLOWED_ORIGINS"))

@@ -1,5 +1,7 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useMemo } from 'react';
+import { useQuery } from '@tanstack/react-query';
 import { ApiError } from '../../lib/api-client';
+import { queryKeys } from '../../lib/query-keys';
 import { fetchHealth } from './api';
 import type { HealthReport } from './types';
 
@@ -10,30 +12,38 @@ type HealthState =
 
 /** Memanggil GET /api/v1/health dan menyediakan fungsi refresh manual. */
 export function useHealth() {
-  const [state, setState] = useState<HealthState>({ status: 'loading' });
-  const controllerRef = useRef<AbortController | null>(null);
+  const query = useQuery({
+    queryKey: queryKeys.health.all,
+    queryFn: ({ signal }) => fetchHealth(signal),
+    staleTime: 0,
+  });
 
-  const load = useCallback(async () => {
-    controllerRef.current?.abort();
-    const controller = new AbortController();
-    controllerRef.current = controller;
-
-    setState({ status: 'loading' });
-    try {
-      const res = await fetchHealth(controller.signal);
-      setState({ status: 'success', report: res.data, message: res.message, checkedAt: new Date() });
-    } catch (err) {
-      if (controller.signal.aborted) return;
-      const apiError =
-        err instanceof ApiError ? err : new ApiError('UNKNOWN_ERROR', 'Terjadi kesalahan tak terduga', 0);
-      setState({ status: 'error', error: apiError, checkedAt: new Date() });
+  const state: HealthState = useMemo(() => {
+    if (query.isPending || query.isFetching) {
+      return { status: 'loading' };
     }
-  }, []);
+    if (query.isError) {
+      const apiError =
+        query.error instanceof ApiError
+          ? query.error
+          : new ApiError('UNKNOWN_ERROR', 'Terjadi kesalahan tak terduga', 0);
+      return {
+        status: 'error',
+        error: apiError,
+        checkedAt: new Date(query.errorUpdatedAt || Date.now()),
+      };
+    }
+    return {
+      status: 'success',
+      report: query.data.data,
+      message: query.data.message,
+      checkedAt: new Date(query.dataUpdatedAt || Date.now()),
+    };
+  }, [query.data, query.dataUpdatedAt, query.error, query.errorUpdatedAt, query.isError, query.isFetching, query.isPending]);
 
-  useEffect(() => {
-    void load();
-    return () => controllerRef.current?.abort();
-  }, [load]);
+  const refresh = useCallback(async () => {
+    await query.refetch();
+  }, [query]);
 
-  return { state, refresh: load };
+  return { state, refresh };
 }

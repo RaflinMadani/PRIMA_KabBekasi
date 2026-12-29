@@ -27,7 +27,7 @@ func CORS(allowedOrigins []string) func(http.Handler) http.Handler {
 				h := w.Header()
 				h.Set("Access-Control-Allow-Origin", origin)
 				h.Set("Access-Control-Allow-Credentials", "true")
-				h.Set("Access-Control-Expose-Headers", "X-Request-Id")
+				h.Set("Access-Control-Expose-Headers", "X-Request-Id, Retry-After")
 			}
 
 			// Preflight: jawab langsung tanpa meneruskan ke handler.
