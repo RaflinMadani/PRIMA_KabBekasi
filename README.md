@@ -126,12 +126,12 @@ PRIMA_KabBekasi/
 │       ├── auth/                          # Konstanta RBAC, JWT HS256 manager, & context identity
 │       ├── config/                        # Pemetaan & validasi konfigurasi .env / OS environment
 │       ├── database/                      # Konfigurasi connection pool PostgreSQL (pgxpool)
-│       ├── httpx/                         # Helper envelope response JSON standar & 10 kode error (termasuk 429)
+│       ├── httpx/                         # Helper envelope response JSON standar & 11 kode error (termasuk 429 & 502)
 │       ├── middleware/                    # Auth, RBAC, Login Rate Limiter (429), CORS (+Retry-After), logging, recoverer, security headers
 │       ├── monitor/                       # Anti-SSRF DialContext, HTTP/TLS checker, & detektor anomali konten
 │       ├── hygiene/                       # Engine audit deterministik Data Hygiene (7 aturan & skor 0-100)
 │       ├── similarity/                    # Engine TF-IDF Cosine + Jaccard murni Go & stopword pemerintahan
-│       ├── router/                        # Registrasi middleware global & seluruh 30 route /api/v1
+│       ├── router/                        # Registrasi middleware global & seluruh 32 route /api/v1
 │       ├── handler/                       # Lapisan HTTP handler untuk seluruh modul API
 │       ├── service/                       # Logika bisnis, worker pool, state machine tiket, & ekspor CSV
 │       └── repository/                    # Kueri SQL PostgreSQL terparameterisasi & transaksi atomik
