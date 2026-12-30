@@ -42,6 +42,7 @@ interface HygieneIssuesSectionProps {
   hasActiveFilter: boolean;
   loadingEditId: number | null;
   canEditService: (opd: string) => boolean;
+  canCreateTicket: (opd: string) => boolean;
   onSearchChange: (value: string) => void;
   onIssueTypeChange: (value: HygieneIssueType | '') => void;
   onOpdChange: (value: string) => void;
@@ -66,6 +67,7 @@ export default function HygieneIssuesSection({
   hasActiveFilter,
   loadingEditId,
   canEditService,
+  canCreateTicket,
   onSearchChange,
   onIssueTypeChange,
   onOpdChange,
@@ -283,35 +285,35 @@ export default function HygieneIssuesSection({
                         <Eye className="h-3.5 w-3.5" aria-hidden="true" />
                         Detail
                       </Link>
+                      {canCreateTicket(issue.opd_name) && (
+                        <button
+                          type="button"
+                          onClick={() => onOpenTicket(issue)}
+                          title="Buat tiket tindak lanjut"
+                          className="inline-flex min-h-10 items-center gap-1 rounded-md border border-status-warn-border bg-status-warn-bg px-2.5 py-1 text-xs font-semibold text-status-warn transition-colors duration-150 hover:opacity-90 sm:min-h-8"
+                        >
+                          <Ticket className="h-3.5 w-3.5" aria-hidden="true" />
+                          Buat Tiket
+                        </button>
+                      )}
                       {canEditService(issue.opd_name) && (
-                        <>
-                          <button
-                            type="button"
-                            onClick={() => onOpenTicket(issue)}
-                            title="Buat tiket tindak lanjut"
-                            className="inline-flex min-h-10 items-center gap-1 rounded-md border border-status-warn-border bg-status-warn-bg px-2.5 py-1 text-xs font-semibold text-status-warn transition-colors duration-150 hover:opacity-90 sm:min-h-8"
-                          >
-                            <Ticket className="h-3.5 w-3.5" aria-hidden="true" />
-                            Buat Tiket
-                          </button>
-                          <button
-                            type="button"
-                            disabled={loadingEditId === issue.service_id}
-                            onClick={() => onOpenQuickEdit(issue.service_id)}
-                            title="Perbaiki data layanan"
-                            className="inline-flex min-h-10 items-center gap-1 rounded-md border border-brand-border bg-brand-soft px-2.5 py-1 text-xs font-semibold text-brand-ink transition-colors duration-150 hover:border-brand disabled:opacity-50 sm:min-h-8"
-                          >
-                            {loadingEditId === issue.service_id ? (
-                              <Loader2
-                                className="h-3.5 w-3.5 animate-spin motion-reduce:animate-none"
-                                aria-hidden="true"
-                              />
-                            ) : (
-                              <Pencil className="h-3.5 w-3.5" aria-hidden="true" />
-                            )}
-                            Perbaiki
-                          </button>
-                        </>
+                        <button
+                          type="button"
+                          disabled={loadingEditId === issue.service_id}
+                          onClick={() => onOpenQuickEdit(issue.service_id)}
+                          title="Perbaiki data layanan"
+                          className="inline-flex min-h-10 items-center gap-1 rounded-md border border-brand-border bg-brand-soft px-2.5 py-1 text-xs font-semibold text-brand-ink transition-colors duration-150 hover:border-brand disabled:opacity-50 sm:min-h-8"
+                        >
+                          {loadingEditId === issue.service_id ? (
+                            <Loader2
+                              className="h-3.5 w-3.5 animate-spin motion-reduce:animate-none"
+                              aria-hidden="true"
+                            />
+                          ) : (
+                            <Pencil className="h-3.5 w-3.5" aria-hidden="true" />
+                          )}
+                          Perbaiki
+                        </button>
                       )}
                     </div>
                   </td>

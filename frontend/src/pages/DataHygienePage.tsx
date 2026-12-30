@@ -17,6 +17,7 @@ import { useUpdateServiceMutation } from '../features/services/queries';
 import ServiceFormModal from '../features/services/ServiceFormModal';
 import type { ServiceItem, ServicePayload } from '../features/services/types';
 import CreateTicketModal from '../features/tickets/CreateTicketModal';
+import { canCreateTicket, canEditServiceByRole } from '../features/tickets/permissions';
 import type { TicketDetail, TicketPrefill } from '../features/tickets/types';
 import { useDebouncedValue } from '../hooks/useDebouncedValue';
 import { ApiError } from '../lib/api-client';
@@ -27,7 +28,6 @@ export default function DataHygienePage() {
   const { user } = useAuth();
   const { showToast } = useToast();
   const queryClient = useQueryClient();
-  const isAdmin = user?.role === 'admin_kominfo';
   const isOperator = user?.role === 'operator_opd';
 
   const [issueType, setIssueType] = useState<HygieneIssueType | ''>('');
@@ -68,11 +68,11 @@ export default function DataHygienePage() {
   const meta = issuesQuery.data?.meta ?? { page: 1, per_page: 15, total: 0, total_pages: 0 };
 
   function canEditService(opd: string) {
-    if (isAdmin) return true;
-    if (isOperator && user?.opd_name) {
-      return user.opd_name.trim().toLowerCase() === opd.trim().toLowerCase();
-    }
-    return false;
+    return canEditServiceByRole(user, opd);
+  }
+
+  function canCreateHygieneTicket(opd: string) {
+    return canCreateTicket(user, { opdName: opd, category: 'data_hygiene' });
   }
 
   async function handleOpenQuickEdit(serviceId: number) {
@@ -250,6 +250,7 @@ export default function DataHygienePage() {
         hasActiveFilter={hasActiveFilter}
         loadingEditId={loadingEditId}
         canEditService={canEditService}
+        canCreateTicket={canCreateHygieneTicket}
         onSearchChange={setSearchInput}
         onIssueTypeChange={(next) => {
           setIssueType(next);

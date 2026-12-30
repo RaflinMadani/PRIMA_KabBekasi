@@ -18,6 +18,8 @@ var (
 	ErrInvalidCredentials = errors.New("username atau password salah")
 	// ErrAccountInactive dikembalikan bila akun dinonaktifkan.
 	ErrAccountInactive = errors.New("akun tidak aktif")
+	// ErrLocalLoginNotAllowed dikembalikan bila akun SSO mencoba login lewat password lokal.
+	ErrLocalLoginNotAllowed = errors.New("akun ini menggunakan autentikasi SSO dan tidak dapat login dengan password lokal")
 	// ErrValidation dikembalikan untuk kesalahan validasi input.
 	ErrValidation = errors.New("validasi input gagal")
 )
@@ -31,12 +33,14 @@ type UserStore interface {
 
 // AuthUser adalah representasi profil pengguna yang aman dikirim ke klien.
 type AuthUser struct {
-	ID          int64      `json:"id"`
-	Username    string     `json:"username"`
-	FullName    string     `json:"full_name"`
-	Role        string     `json:"role"`
-	OPDName     *string    `json:"opd_name"`
-	LastLoginAt *time.Time `json:"last_login_at"`
+	ID           int64      `json:"id"`
+	Username     string     `json:"username"`
+	FullName     string     `json:"full_name"`
+	Email        *string    `json:"email"`
+	Role         string     `json:"role"`
+	OPDName      *string    `json:"opd_name"`
+	AuthProvider string     `json:"auth_provider"`
+	LastLoginAt  *time.Time `json:"last_login_at"`
 }
 
 // LoginResult berisi profil pengguna, token JWT, dan waktu kedaluwarsanya.
@@ -76,7 +80,15 @@ func (s *AuthService) Login(ctx context.Context, username, password string) (Log
 		return LoginResult{}, ErrAccountInactive
 	}
 
-	if err := bcrypt.CompareHashAndPassword([]byte(user.PasswordHash), []byte(password)); err != nil {
+	if user.AuthProvider != auth.AuthProviderLocal {
+		return LoginResult{}, ErrLocalLoginNotAllowed
+	}
+
+	if user.PasswordHash == nil || strings.TrimSpace(*user.PasswordHash) == "" {
+		return LoginResult{}, ErrInvalidCredentials
+	}
+
+	if err := bcrypt.CompareHashAndPassword([]byte(*user.PasswordHash), []byte(password)); err != nil {
 		return LoginResult{}, ErrInvalidCredentials
 	}
 
@@ -96,12 +108,14 @@ func (s *AuthService) Login(ctx context.Context, username, password string) (Log
 
 	return LoginResult{
 		User: AuthUser{
-			ID:          user.ID,
-			Username:    user.Username,
-			FullName:    user.FullName,
-			Role:        user.Role,
-			OPDName:     user.OPDName,
-			LastLoginAt: &now,
+			ID:           user.ID,
+			Username:     user.Username,
+			FullName:     user.FullName,
+			Email:        user.Email,
+			Role:         user.Role,
+			OPDName:      user.OPDName,
+			AuthProvider: user.AuthProvider,
+			LastLoginAt:  &now,
 		},
 		Token:     token,
 		ExpiresAt: expiresAt,
@@ -121,11 +135,13 @@ func (s *AuthService) Me(ctx context.Context, userID int64) (AuthUser, error) {
 		return AuthUser{}, ErrAccountInactive
 	}
 	return AuthUser{
-		ID:          user.ID,
-		Username:    user.Username,
-		FullName:    user.FullName,
-		Role:        user.Role,
-		OPDName:     user.OPDName,
-		LastLoginAt: user.LastLoginAt,
+		ID:           user.ID,
+		Username:     user.Username,
+		FullName:     user.FullName,
+		Email:        user.Email,
+		Role:         user.Role,
+		OPDName:      user.OPDName,
+		AuthProvider: user.AuthProvider,
+		LastLoginAt:  user.LastLoginAt,
 	}, nil
 }

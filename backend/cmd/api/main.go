@@ -67,6 +67,8 @@ func run() error {
 
 	userRepo := repository.NewUserRepository(pool)
 	authSvc := service.NewAuthService(userRepo, tokenManager)
+	userSvc := service.NewUserService(userRepo)
+	ssoProvider := auth.NewStubSSOProvider(cfg.SSOEnabled, cfg.SSOProviderName, cfg.SSOAuthorizeURL)
 
 	serviceRepo := repository.NewServiceRepository(pool)
 	serviceSvc := service.NewServiceCatalogService(serviceRepo)
@@ -143,9 +145,12 @@ func run() error {
 		Logger:      logger,
 	})
 
+	authHandler := handler.NewAuthHandler(authSvc, logger, cfg.IsProduction())
+	authHandler.SetSSOProvider(ssoProvider)
+
 	handlers := router.Handlers{
 		Health:         handler.NewHealthHandler(healthSvc, logger),
-		Auth:           handler.NewAuthHandler(authSvc, logger, cfg.IsProduction()),
+		Auth:           authHandler,
 		Services:       handler.NewServiceHandler(serviceSvc, logger),
 		Monitoring:     handler.NewMonitoringHandler(monitoringSvc, ctx, logger),
 		Hygiene:        handler.NewHygieneHandler(hygieneSvc, logger),
@@ -153,6 +158,7 @@ func run() error {
 		Tickets:        handler.NewTicketHandler(ticketSvc, logger),
 		Reports:        handler.NewReportHandler(reportSvc, logger),
 		Notifications:  handler.NewNotificationHandler(tgNotifier, logger),
+		Users:          handler.NewUserHandler(userSvc, logger),
 		Tokens:         tokenManager,
 		LoginRateLimit: loginRateLimit,
 	}

@@ -13,6 +13,7 @@ import ServicesPage from './pages/ServicesPage';
 import SimilarityPage from './pages/SimilarityPage';
 import TicketDetailPage from './pages/TicketDetailPage';
 import TicketsPage from './pages/TicketsPage';
+import UsersPage from './pages/UsersPage';
 
 export default function App() {
   return (
@@ -30,6 +31,9 @@ export default function App() {
               <Route path="/similarity" element={<SimilarityPage />} />
               <Route path="/tickets" element={<TicketsPage />} />
               <Route path="/tickets/:id" element={<TicketDetailPage />} />
+              <Route element={<ProtectedRoute allowedRoles={['admin_kominfo']} />}>
+                <Route path="/users" element={<UsersPage />} />
+              </Route>
               {/* Redirect path lama ke rute resmi */}
               <Route path="/monitoring" element={<Navigate to="/" replace />} />
               <Route path="/data-hygiene" element={<Navigate to="/hygiene" replace />} />

@@ -3,27 +3,85 @@ package repository
 import (
 	"context"
 	"errors"
+	"fmt"
+	"strings"
 	"time"
 
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
-// ErrUserNotFound dikembalikan bila baris user tidak ditemukan.
-var ErrUserNotFound = errors.New("user tidak ditemukan")
+var (
+	// ErrUserNotFound dikembalikan bila baris user tidak ditemukan.
+	ErrUserNotFound = errors.New("user tidak ditemukan")
+	// ErrUsernameExists dikembalikan bila username sudah digunakan akun lain.
+	ErrUsernameExists = errors.New("username sudah digunakan")
+	// ErrEmailExists dikembalikan bila email sudah digunakan akun lain.
+	ErrEmailExists = errors.New("email sudah digunakan")
+	// ErrExternalSubjectExists dikembalikan bila external_subject_id SSO sudah terdaftar.
+	ErrExternalSubjectExists = errors.New("external_subject_id sudah digunakan")
+)
 
 // UserRecord merepresentasikan satu baris tabel users.
 type UserRecord struct {
-	ID           int64      `json:"id"`
-	Username     string     `json:"username"`
-	PasswordHash string     `json:"-"`
-	FullName     string     `json:"full_name"`
-	Role         string     `json:"role"`
-	OPDName      *string    `json:"opd_name"`
-	IsActive     bool       `json:"is_active"`
-	LastLoginAt  *time.Time `json:"last_login_at"`
-	CreatedAt    time.Time  `json:"created_at"`
-	UpdatedAt    time.Time  `json:"updated_at"`
+	ID                int64      `json:"id"`
+	Username          string     `json:"username"`
+	PasswordHash      *string    `json:"-"`
+	FullName          string     `json:"full_name"`
+	Email             *string    `json:"email"`
+	Role              string     `json:"role"`
+	OPDName           *string    `json:"opd_name"`
+	AuthProvider      string     `json:"auth_provider"`
+	ExternalSubjectID *string    `json:"external_subject_id"`
+	IsActive          bool       `json:"is_active"`
+	LastLoginAt       *time.Time `json:"last_login_at"`
+	CreatedAt         time.Time  `json:"created_at"`
+	UpdatedAt         time.Time  `json:"updated_at"`
+}
+
+// UserFilter menyimpan parameter filter dan pagination untuk manajemen user.
+type UserFilter struct {
+	Search       string
+	Role         string
+	OPDName      string
+	IsActive     *bool
+	AuthProvider string
+	Page         int
+	PerPage      int
+}
+
+// UserSummary merangkum agregasi akun pengguna pada halaman Manajemen User.
+type UserSummary struct {
+	Total         int `json:"total"`
+	Active        int `json:"active"`
+	Inactive      int `json:"inactive"`
+	AdminCount    int `json:"admin_count"`
+	CSIRTCount    int `json:"csirt_count"`
+	OperatorCount int `json:"operator_count"`
+	SSOCount      int `json:"sso_count"`
+}
+
+// CreateUserInput menyimpan nilai kolom saat pembuatan akun baru.
+type CreateUserInput struct {
+	Username          string
+	PasswordHash      *string
+	FullName          string
+	Email             *string
+	Role              string
+	OPDName           *string
+	AuthProvider      string
+	ExternalSubjectID *string
+	IsActive          bool
+}
+
+// UpdateUserInput menyimpan nilai profil yang diperbarui melalui PUT /api/v1/users/{id}.
+// Status aktif (is_active) sengaja dipisahkan ke UpdateStatus (PATCH /api/v1/users/{id}/status).
+type UpdateUserInput struct {
+	FullName string
+	Email    *string
+	Role     string
+	OPDName  *string
 }
 
 // UserRepository menangani akses data untuk tabel users.
@@ -36,18 +94,16 @@ func NewUserRepository(pool *pgxpool.Pool) *UserRepository {
 	return &UserRepository{pool: pool}
 }
 
-// FindByUsername mencari user berdasarkan username (case-insensitive).
-func (r *UserRepository) FindByUsername(ctx context.Context, username string) (UserRecord, error) {
-	const q = `
-		SELECT id, username, password_hash, full_name, role, opd_name, is_active, last_login_at, created_at, updated_at
-		FROM users
-		WHERE lower(username) = lower($1)
-		LIMIT 1`
+const userSelectColumns = `
+	id, username, password_hash, full_name, email, role, opd_name,
+	auth_provider, external_subject_id, is_active, last_login_at, created_at, updated_at`
 
+func scanUserRecord(row pgx.Row) (UserRecord, error) {
 	var u UserRecord
-	err := r.pool.QueryRow(ctx, q, username).Scan(
-		&u.ID, &u.Username, &u.PasswordHash, &u.FullName, &u.Role,
-		&u.OPDName, &u.IsActive, &u.LastLoginAt, &u.CreatedAt, &u.UpdatedAt,
+	err := row.Scan(
+		&u.ID, &u.Username, &u.PasswordHash, &u.FullName, &u.Email, &u.Role,
+		&u.OPDName, &u.AuthProvider, &u.ExternalSubjectID, &u.IsActive,
+		&u.LastLoginAt, &u.CreatedAt, &u.UpdatedAt,
 	)
 	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
@@ -58,26 +114,223 @@ func (r *UserRepository) FindByUsername(ctx context.Context, username string) (U
 	return u, nil
 }
 
+func mapUserUniqueViolation(err error) error {
+	var pgErr *pgconn.PgError
+	if errors.As(err, &pgErr) && pgErr.Code == "23505" {
+		switch pgErr.ConstraintName {
+		case "uq_users_username":
+			return ErrUsernameExists
+		case "uq_users_email":
+			return ErrEmailExists
+		case "uq_users_external_subject":
+			return ErrExternalSubjectExists
+		}
+	}
+	return err
+}
+
+// FindByUsername mencari user berdasarkan username (case-insensitive).
+func (r *UserRepository) FindByUsername(ctx context.Context, username string) (UserRecord, error) {
+	const q = `SELECT ` + userSelectColumns + ` FROM users WHERE lower(username) = lower($1) LIMIT 1`
+	return scanUserRecord(r.pool.QueryRow(ctx, q, username))
+}
+
 // FindByID mencari user berdasarkan primary key id.
 func (r *UserRepository) FindByID(ctx context.Context, id int64) (UserRecord, error) {
-	const q = `
-		SELECT id, username, password_hash, full_name, role, opd_name, is_active, last_login_at, created_at, updated_at
-		FROM users
-		WHERE id = $1
-		LIMIT 1`
+	const q = `SELECT ` + userSelectColumns + ` FROM users WHERE id = $1 LIMIT 1`
+	return scanUserRecord(r.pool.QueryRow(ctx, q, id))
+}
 
-	var u UserRecord
-	err := r.pool.QueryRow(ctx, q, id).Scan(
-		&u.ID, &u.Username, &u.PasswordHash, &u.FullName, &u.Role,
-		&u.OPDName, &u.IsActive, &u.LastLoginAt, &u.CreatedAt, &u.UpdatedAt,
-	)
+// FindByExternalSubject mencari user berdasarkan pasangan (auth_provider, external_subject_id).
+func (r *UserRepository) FindByExternalSubject(ctx context.Context, provider, subjectID string) (UserRecord, error) {
+	const q = `SELECT ` + userSelectColumns + ` FROM users WHERE auth_provider = $1 AND external_subject_id = $2 LIMIT 1`
+	return scanUserRecord(r.pool.QueryRow(ctx, q, provider, subjectID))
+}
+
+// List mengembalikan daftar user terpaginasi beserta total filter dan ringkasan global.
+func (r *UserRepository) List(ctx context.Context, filter UserFilter) ([]UserRecord, int, UserSummary, error) {
+	whereParts := make([]string, 0, 5)
+	args := make([]any, 0, 7)
+	argIdx := 1
+
+	if search := strings.TrimSpace(filter.Search); search != "" {
+		whereParts = append(whereParts, fmt.Sprintf(
+			`(username ILIKE $%d OR full_name ILIKE $%d OR COALESCE(email, '') ILIKE $%d OR COALESCE(opd_name, '') ILIKE $%d)`,
+			argIdx, argIdx, argIdx, argIdx,
+		))
+		args = append(args, "%"+search+"%")
+		argIdx++
+	}
+	if role := strings.TrimSpace(filter.Role); role != "" {
+		whereParts = append(whereParts, fmt.Sprintf("role = $%d", argIdx))
+		args = append(args, role)
+		argIdx++
+	}
+	if opd := strings.TrimSpace(filter.OPDName); opd != "" {
+		whereParts = append(whereParts, fmt.Sprintf("lower(COALESCE(opd_name, '')) = lower($%d)", argIdx))
+		args = append(args, opd)
+		argIdx++
+	}
+	if filter.IsActive != nil {
+		whereParts = append(whereParts, fmt.Sprintf("is_active = $%d", argIdx))
+		args = append(args, *filter.IsActive)
+		argIdx++
+	}
+	if provider := strings.TrimSpace(filter.AuthProvider); provider != "" {
+		whereParts = append(whereParts, fmt.Sprintf("auth_provider = $%d", argIdx))
+		args = append(args, provider)
+		argIdx++
+	}
+
+	whereSQL := ""
+	if len(whereParts) > 0 {
+		whereSQL = " WHERE " + strings.Join(whereParts, " AND ")
+	}
+
+	var total int
+	countQ := "SELECT COUNT(*) FROM users" + whereSQL
+	if err := r.pool.QueryRow(ctx, countQ, args...).Scan(&total); err != nil {
+		return nil, 0, UserSummary{}, err
+	}
+
+	summary, err := r.GetSummary(ctx)
 	if err != nil {
-		if errors.Is(err, pgx.ErrNoRows) {
-			return UserRecord{}, ErrUserNotFound
+		return nil, 0, UserSummary{}, err
+	}
+
+	page := filter.Page
+	if page < 1 {
+		page = 1
+	}
+	perPage := filter.PerPage
+	if perPage < 1 || perPage > 100 {
+		perPage = 20
+	}
+	offset := (page - 1) * perPage
+
+	listQ := `SELECT ` + userSelectColumns + ` FROM users` + whereSQL + fmt.Sprintf(`
+		ORDER BY
+			is_active DESC,
+			CASE role
+				WHEN 'admin_kominfo' THEN 1
+				WHEN 'tim_csirt' THEN 2
+				ELSE 3
+			END ASC,
+			full_name ASC,
+			id ASC
+		LIMIT $%d OFFSET $%d`, argIdx, argIdx+1)
+
+	listArgs := append(args, perPage, offset)
+	rows, err := r.pool.Query(ctx, listQ, listArgs...)
+	if err != nil {
+		return nil, 0, UserSummary{}, err
+	}
+	defer rows.Close()
+
+	items := make([]UserRecord, 0)
+	for rows.Next() {
+		u, scanErr := scanUserRecord(rows)
+		if scanErr != nil {
+			return nil, 0, UserSummary{}, scanErr
 		}
-		return UserRecord{}, err
+		items = append(items, u)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, 0, UserSummary{}, err
+	}
+	return items, total, summary, nil
+}
+
+// GetSummary mengembalikan agregasi jumlah akun pengguna berdasarkan status, role, dan provider.
+func (r *UserRepository) GetSummary(ctx context.Context) (UserSummary, error) {
+	const q = `
+		SELECT
+			COUNT(*) AS total,
+			COUNT(*) FILTER (WHERE is_active) AS active,
+			COUNT(*) FILTER (WHERE NOT is_active) AS inactive,
+			COUNT(*) FILTER (WHERE role = 'admin_kominfo' AND is_active) AS admin_count,
+			COUNT(*) FILTER (WHERE role = 'tim_csirt' AND is_active) AS csirt_count,
+			COUNT(*) FILTER (WHERE role = 'operator_opd' AND is_active) AS operator_count,
+			COUNT(*) FILTER (WHERE auth_provider = 'sso') AS sso_count
+		FROM users`
+
+	var s UserSummary
+	err := r.pool.QueryRow(ctx, q).Scan(
+		&s.Total, &s.Active, &s.Inactive,
+		&s.AdminCount, &s.CSIRTCount, &s.OperatorCount, &s.SSOCount,
+	)
+	return s, err
+}
+
+// CountActiveAdmins menghitung jumlah akun admin_kominfo yang berstatus aktif.
+func (r *UserRepository) CountActiveAdmins(ctx context.Context) (int, error) {
+	const q = `SELECT COUNT(*) FROM users WHERE role = 'admin_kominfo' AND is_active = TRUE`
+	var count int
+	err := r.pool.QueryRow(ctx, q).Scan(&count)
+	return count, err
+}
+
+// Create menambahkan akun pengguna baru (lokal maupun SSO).
+func (r *UserRepository) Create(ctx context.Context, in CreateUserInput) (UserRecord, error) {
+	const q = `
+		INSERT INTO users (
+			username, password_hash, full_name, email, role, opd_name,
+			auth_provider, external_subject_id, is_active
+		)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
+		RETURNING ` + userSelectColumns
+
+	u, err := scanUserRecord(r.pool.QueryRow(
+		ctx, q,
+		in.Username, in.PasswordHash, in.FullName, in.Email, in.Role, in.OPDName,
+		in.AuthProvider, in.ExternalSubjectID, in.IsActive,
+	))
+	if err != nil {
+		return UserRecord{}, mapUserUniqueViolation(err)
 	}
 	return u, nil
+}
+
+// Update memperbarui profil, email, role, dan OPD user tanpa mengubah is_active.
+func (r *UserRepository) Update(ctx context.Context, id int64, in UpdateUserInput) (UserRecord, error) {
+	const q = `
+		UPDATE users
+		SET full_name = $2,
+		    email = $3,
+		    role = $4,
+		    opd_name = $5
+		WHERE id = $1
+		RETURNING ` + userSelectColumns
+
+	u, err := scanUserRecord(r.pool.QueryRow(ctx, q, id, in.FullName, in.Email, in.Role, in.OPDName))
+	if err != nil {
+		return UserRecord{}, mapUserUniqueViolation(err)
+	}
+	return u, nil
+}
+
+// UpdateStatus memperbarui status aktif (soft-disable / aktivasi ulang) user.
+func (r *UserRepository) UpdateStatus(ctx context.Context, id int64, isActive bool) (UserRecord, error) {
+	const q = `
+		UPDATE users
+		SET is_active = $2
+		WHERE id = $1
+		RETURNING ` + userSelectColumns
+
+	return scanUserRecord(r.pool.QueryRow(ctx, q, id, isActive))
+}
+
+// UpdatePasswordHash memperbarui hash bcrypt untuk akun lokal.
+func (r *UserRepository) UpdatePasswordHash(ctx context.Context, id int64, passwordHash string) error {
+	const q = `UPDATE users SET password_hash = $2 WHERE id = $1`
+	tag, err := r.pool.Exec(ctx, q, id, passwordHash)
+	if err != nil {
+		return err
+	}
+	if tag.RowsAffected() == 0 {
+		return ErrUserNotFound
+	}
+	return nil
 }
 
 // UpdateLastLogin mencatat waktu login terakhir pengguna.
@@ -133,7 +386,7 @@ func (r *UserRepository) EnsureAdmin(ctx context.Context, username, passwordHash
 	return r.EnsureUser(ctx, username, passwordHash, fullName, "admin_kominfo", "Diskominfosantik Kabupaten Bekasi")
 }
 
-// EnsureUser membuat akun pengguna secara idempoten (cek username case-insensitive) tanpa menimpa akun eksisting.
+// EnsureUser membuat akun pengguna lokal secara idempoten (cek username case-insensitive) tanpa menimpa akun eksisting.
 // Mengembalikan (userID, created, error).
 func (r *UserRepository) EnsureUser(ctx context.Context, username, passwordHash, fullName, role, opdName string) (int64, bool, error) {
 	existing, err := r.FindByUsername(ctx, username)
@@ -151,8 +404,8 @@ func (r *UserRepository) EnsureUser(ctx context.Context, username, passwordHash,
 	}
 
 	const q = `
-		INSERT INTO users (username, password_hash, full_name, role, opd_name, is_active)
-		VALUES ($1, $2, $3, $4, $5, TRUE)
+		INSERT INTO users (username, password_hash, full_name, role, opd_name, auth_provider, is_active)
+		VALUES ($1, $2, $3, $4, $5, 'local', TRUE)
 		RETURNING id`
 
 	var id int64

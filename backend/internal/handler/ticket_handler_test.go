@@ -149,6 +149,9 @@ func (s *stubReportManager) ExportSimilarityCSV(_ context.Context, _ auth.Identi
 func (s *stubReportManager) ExportTicketsCSV(_ context.Context, _ auth.Identity, _ repository.TicketFilter) (service.CSVReportResult, error) {
 	return service.CSVReportResult{}, nil
 }
+func (s *stubReportManager) ExportTicketsJSON(_ context.Context, _ auth.Identity, _ repository.TicketFilter) (service.TicketsJSONReportResult, error) {
+	return service.TicketsJSONReportResult{Items: []repository.TicketRecord{}}, nil
+}
 
 func TestReportHandler_ServicesCSVHeadersAndBOM(t *testing.T) {
 	logger := slog.New(slog.NewTextHandler(io.Discard, nil))

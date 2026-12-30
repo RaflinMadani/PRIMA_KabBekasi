@@ -107,11 +107,12 @@ PRIMA_KabBekasi/
 ├── docs/
 │   ├── Dokumentasi Program/               # 10 tangkapan layar aplikasi & Virtual Mock Website (1440x900)
 │   └── Export Format/                     # Contoh keluaran ekspor PDF A4 Landscape & CSV UTF-8 BOM
-├── migrations/                            # Skema & migrasi SQL PostgreSQL (berurutan 001-004)
+├── migrations/                            # Skema & migrasi SQL PostgreSQL (berurutan 001-005)
 │   ├── 001_init_schema.sql                # 6 tabel inti, constraint CHECK, index, & trigger append-only
 │   ├── 002_health_checks_metadata.sql     # Penambahan kolom final_url & ssl_issuer pada health_checks
 │   ├── 003_similarity_metadata.sql        # Metadata kategori, kata kunci beririsan, & status tinjauan Pilar 3
-│   └── 004_tickets_metadata.sql           # Sequence kode tiket, relasi lintas pilar, & indeks anti-duplikasi
+│   ├── 004_tickets_metadata.sql           # Sequence kode tiket, relasi lintas pilar, & indeks anti-duplikasi
+│   └── 005_users_management_and_sso.sql   # Kolom email, auth_provider, external_subject_id, & kesiapan SSO
 ├── backend/                               # REST API Server, CLI Seeder, & Sandbox Mocksite (Go)
 │   ├── .env.example                       # Template konfigurasi environment backend
 │   ├── go.mod                             # Definisi modul & dependensi Go
@@ -131,7 +132,7 @@ PRIMA_KabBekasi/
 │       ├── monitor/                       # Anti-SSRF DialContext, HTTP/TLS checker, & detektor anomali konten
 │       ├── hygiene/                       # Engine audit deterministik Data Hygiene (7 aturan & skor 0-100)
 │       ├── similarity/                    # Engine TF-IDF Cosine + Jaccard murni Go & stopword pemerintahan
-│       ├── router/                        # Registrasi middleware global & seluruh 32 route /api/v1
+│       ├── router/                        # Registrasi middleware global & seluruh 41 route /api/v1
 │       ├── handler/                       # Lapisan HTTP handler untuk seluruh modul API
 │       ├── service/                       # Logika bisnis, worker pool, state machine tiket, & ekspor CSV
 │       └── repository/                    # Kueri SQL PostgreSQL terparameterisasi & transaksi atomik
@@ -177,7 +178,7 @@ cd PRIMA_KabBekasi
 ```
 
 ### 3. Persiapan Database PostgreSQL & Migrasi Skema
-Buat role dan database `prima_db`, lalu jalankan seluruh file migrasi SQL secara berurutan dari `001` hingga `004`:
+Buat role dan database `prima_db`, lalu jalankan seluruh file migrasi SQL secara berurutan dari `001` hingga `005`:
 
 ```powershell
 psql -U postgres -c "CREATE ROLE prima LOGIN PASSWORD 'ganti_password_ini';"
@@ -187,6 +188,7 @@ psql -U prima -d prima_db -f migrations/001_init_schema.sql
 psql -U prima -d prima_db -f migrations/002_health_checks_metadata.sql
 psql -U prima -d prima_db -f migrations/003_similarity_metadata.sql
 psql -U prima -d prima_db -f migrations/004_tickets_metadata.sql
+psql -U prima -d prima_db -f migrations/005_users_management_and_sso.sql
 ```
 
 ### 4. Konfigurasi File `.env` Backend & Frontend
@@ -343,7 +345,7 @@ CLI `go run ./cmd/seed` secara default hanya membuat satu akun administrator awa
 
 ## Dokumentasi Teknis Lengkap
 
-Untuk pembahasan teknis yang menyeluruh (mencakup arsitektur tingkat tinggi, *Architecture Decision Records* (ADR), skema ERD dan detail seluruh tabel PostgreSQL, bedah matematis & alur kerja keempat pilar, integrasi notifikasi Telegram, matriks RBAC, katalog lengkap 32 endpoint REST `/api/v1` beserta 11 kode error, arsitektur frontend TanStack Query v5 & modularisasi, serta strategi pengujian unit + Playwright E2E multi-role dan GitHub Actions CI), silakan merujuk langsung ke:
+Untuk pembahasan teknis yang menyeluruh (mencakup arsitektur tingkat tinggi, *Architecture Decision Records* (ADR), skema ERD dan detail seluruh tabel PostgreSQL, bedah matematis & alur kerja keempat pilar, integrasi notifikasi Telegram, matriks RBAC, katalog lengkap 41 endpoint REST `/api/v1` beserta 12 kode error, arsitektur frontend TanStack Query v5 & modularisasi, serta strategi pengujian unit + Playwright E2E multi-role dan GitHub Actions CI), silakan merujuk langsung ke:
 
 **[ARCHITECTURE.md](./ARCHITECTURE.md)**
 

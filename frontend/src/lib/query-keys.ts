@@ -2,6 +2,7 @@ import type { HygieneIssueFilter } from '../features/hygiene/types';
 import type { ServiceListQuery } from '../features/services/types';
 import type { SimilarityPairFilter } from '../features/similarity/types';
 import type { TicketListQuery } from '../features/tickets/types';
+import type { UserListQuery } from '../features/users/types';
 
 export const queryKeys = {
   health: {
@@ -41,5 +42,10 @@ export const queryKeys = {
     details: () => ['tickets', 'detail'] as const,
     detail: (id: number) => ['tickets', 'detail', id] as const,
     assignees: () => ['tickets', 'assignees'] as const,
+  },
+  users: {
+    all: ['users'] as const,
+    lists: () => ['users', 'list'] as const,
+    list: (query: UserListQuery) => ['users', 'list', query] as const,
   },
 } as const;

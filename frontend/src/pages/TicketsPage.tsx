@@ -1,13 +1,15 @@
-import { Download, Loader2, Plus, RefreshCw, XCircle } from 'lucide-react';
+import { Download, FileText, Loader2, Plus, RefreshCw, XCircle } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { useSearchParams } from 'react-router';
 import { useToast } from '../components/ui/Toast';
 import { useAuth } from '../features/auth/AuthContext';
-import { downloadTicketsReportCsv } from '../features/reports/api';
+import { downloadTicketsReportCsv, fetchTicketsReportJson } from '../features/reports/api';
+import { exportTicketsReportPdf } from '../features/reports/exportExecutivePdf';
 import { useServiceOPDsQuery } from '../features/services/queries';
 import TicketsSummaryAndFilterBar from '../features/tickets/components/TicketsSummaryAndFilterBar';
 import TicketsTable from '../features/tickets/components/TicketsTable';
 import CreateTicketModal from '../features/tickets/CreateTicketModal';
+import { canCreateTicket } from '../features/tickets/permissions';
 import { useTicketsQuery } from '../features/tickets/queries';
 import type {
   TicketCategory,
@@ -40,6 +42,7 @@ export default function TicketsPage() {
   const [page, setPage] = useState(1);
 
   const [exporting, setExporting] = useState(false);
+  const [exportingPdf, setExportingPdf] = useState(false);
   const [actionError, setActionError] = useState<string | null>(null);
   const [createOpen, setCreateOpen] = useState(false);
 
@@ -82,6 +85,46 @@ export default function TicketsPage() {
       setActionError(err instanceof ApiError ? err.message : 'Gagal mengekspor laporan CSV tiket.');
     } finally {
       setExporting(false);
+    }
+  }
+
+  async function handleExportPDF() {
+    setExportingPdf(true);
+    setActionError(null);
+    try {
+      const res = await fetchTicketsReportJson({
+        status,
+        priority,
+        category,
+        source,
+        escalated_csirt: escalatedCSIRT,
+        opd_name: isOperator ? '' : opdName,
+        search: debouncedSearch,
+      });
+      const scopedOpd = res.meta?.scoped_opd ?? (isOperator ? user?.opd_name : null);
+      const filterParts: string[] = [];
+      if (status) filterParts.push(`Status: ${status}`);
+      if (priority) filterParts.push(`Prioritas: ${priority}`);
+      if (category) filterParts.push(`Kategori: ${category}`);
+      if (source) filterParts.push(`Sumber: ${source}`);
+      if (escalatedCSIRT) filterParts.push(`CSIRT: ${escalatedCSIRT === 'true' ? 'Ya' : 'Tidak'}`);
+      if (!isOperator && opdName) filterParts.push(`OPD: ${opdName}`);
+      if (debouncedSearch) filterParts.push(`Cari: "${debouncedSearch}"`);
+
+      const filename = await exportTicketsReportPdf({
+        tickets: res.data ?? [],
+        ticketSummary: res.meta?.summary ?? meta?.summary ?? null,
+        scopedOpd,
+        filterSummary: filterParts.length > 0 ? filterParts.join(' | ') : 'Semua Status & Kategori',
+        printedBy: user?.full_name ?? null,
+      });
+      showToast(`Ekspor PDF daftar tiket selesai (${filename}).`, 'success');
+    } catch (err) {
+      const msg = err instanceof ApiError ? err.message : 'Gagal mengekspor laporan PDF tiket.';
+      setActionError(msg);
+      showToast(msg, 'error');
+    } finally {
+      setExportingPdf(false);
     }
   }
 
@@ -149,8 +192,22 @@ export default function TicketsPage() {
 
           <button
             type="button"
+            onClick={() => void handleExportPDF()}
+            disabled={exportingPdf || exporting}
+            className="inline-flex min-h-11 items-center gap-1.5 rounded-lg border border-line-strong bg-surface px-3.5 py-2 text-sm font-medium text-ink transition-colors duration-150 hover:bg-surface-subtle active:bg-line disabled:opacity-50 sm:min-h-10"
+          >
+            {exportingPdf ? (
+              <Loader2 className="h-4 w-4 animate-spin motion-reduce:animate-none" aria-hidden="true" />
+            ) : (
+              <FileText className="h-4 w-4 text-brand" aria-hidden="true" />
+            )}
+            Ekspor PDF
+          </button>
+
+          <button
+            type="button"
             onClick={() => void handleExportCSV()}
-            disabled={exporting}
+            disabled={exporting || exportingPdf}
             className="inline-flex min-h-11 items-center gap-1.5 rounded-lg border border-line-strong bg-surface px-3.5 py-2 text-sm font-medium text-ink transition-colors duration-150 hover:bg-surface-subtle active:bg-line disabled:opacity-50 sm:min-h-10"
           >
             {exporting ? (
@@ -161,14 +218,16 @@ export default function TicketsPage() {
             Ekspor CSV
           </button>
 
-          <button
-            type="button"
-            onClick={() => setCreateOpen(true)}
-            className="inline-flex min-h-11 items-center gap-1.5 rounded-lg bg-brand px-4 py-2 text-sm font-semibold text-white transition-colors duration-150 hover:bg-brand-hover active:bg-brand-hover sm:min-h-10"
-          >
-            <Plus className="h-4 w-4" aria-hidden="true" />
-            Buat Tiket Baru
-          </button>
+          {canCreateTicket(user) && (
+            <button
+              type="button"
+              onClick={() => setCreateOpen(true)}
+              className="inline-flex min-h-11 items-center gap-1.5 rounded-lg bg-brand px-4 py-2 text-sm font-semibold text-white transition-colors duration-150 hover:bg-brand-hover active:bg-brand-hover sm:min-h-10"
+            >
+              <Plus className="h-4 w-4" aria-hidden="true" />
+              Buat Tiket Baru
+            </button>
+          )}
         </div>
       </div>
 

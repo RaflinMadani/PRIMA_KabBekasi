@@ -4,14 +4,17 @@ import {
   GitCompareArrows,
   LayoutDashboard,
   Ticket,
+  Users,
   type LucideIcon,
 } from 'lucide-react';
+import type { UserRole } from '../features/auth/types';
 
 export interface NavItem {
   path: string;
   label: string;
   description: string;
   icon: LucideIcon;
+  allowedRoles?: UserRole[];
 }
 
 export const navItems: NavItem[] = [
@@ -44,5 +47,12 @@ export const navItems: NavItem[] = [
     label: 'Tiket & Eskalasi',
     description: 'Kelola tindak lanjut insiden dan eskalasi ke PIC OPD atau CSIRT.',
     icon: Ticket,
+  },
+  {
+    path: '/users',
+    label: 'Manajemen User',
+    description: 'Kelola akun Admin Kominfo, Tim CSIRT, Operator OPD, dan kesiapan SSO.',
+    icon: Users,
+    allowedRoles: ['admin_kominfo'],
   },
 ];

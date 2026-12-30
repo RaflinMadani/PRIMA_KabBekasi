@@ -21,6 +21,7 @@ type ReportManager interface {
 	ExportServicesCSV(ctx context.Context, actor auth.Identity, filter repository.ServiceFilter) (service.CSVReportResult, error)
 	ExportSimilarityCSV(ctx context.Context, actor auth.Identity, filter repository.SimilarityPairFilter) (service.CSVReportResult, error)
 	ExportTicketsCSV(ctx context.Context, actor auth.Identity, filter repository.TicketFilter) (service.CSVReportResult, error)
+	ExportTicketsJSON(ctx context.Context, actor auth.Identity, filter repository.TicketFilter) (service.TicketsJSONReportResult, error)
 }
 
 // ReportHandler melayani endpoint ekspor laporan eksekutif CSV (UTF-8 BOM).
@@ -109,6 +110,28 @@ func (h *ReportHandler) TicketsCSV(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeCSVDownload(w, report)
+}
+
+// TicketsJSON menangani GET /api/v1/reports/tickets.json (ekspor non-paginasi semua status untuk PDF/laporan).
+func (h *ReportHandler) TicketsJSON(w http.ResponseWriter, r *http.Request) {
+	actor, ok := auth.FromContext(r.Context())
+	if !ok {
+		httpx.Error(w, http.StatusUnauthorized, httpx.CodeUnauthorized, "Silakan login terlebih dahulu")
+		return
+	}
+
+	filter, err := parseTicketFilterQuery(r)
+	if err != nil {
+		httpx.Error(w, http.StatusUnprocessableEntity, httpx.CodeValidation, err.Error())
+		return
+	}
+
+	result, err := h.svc.ExportTicketsJSON(r.Context(), actor, filter)
+	if err != nil {
+		h.writeError(w, r, "gagal mengekspor data JSON tiket", err)
+		return
+	}
+	httpx.OK(w, http.StatusOK, "Data ekspor tiket berhasil dimuat", result.Items, result.Meta)
 }
 
 func writeCSVDownload(w http.ResponseWriter, report service.CSVReportResult) {

@@ -658,3 +658,99 @@ func TestTicketService_NotifierTriggersOnHighCriticalCSIRTCreateEscalateResolve(
 		t.Fatalf("expected no notification on resolving medium non-CSIRT ticket, got %d", len(recNotifier.ticketEvents))
 	}
 }
+
+func TestTicketService_RBACExecutionMatrix(t *testing.T) {
+	svc, _ := setupTicketTestEnv()
+	ctx := context.Background()
+
+	admin := auth.Identity{UserID: 1, Username: "admin", Role: auth.RoleAdminKominfo}
+	csirt := auth.Identity{UserID: 2, Username: "csirt", Role: auth.RoleTimCSIRT}
+	opdDisdik := "Dinas Pendidikan"
+	operatorDisdik := auth.Identity{UserID: 3, Username: "op_disdik", Role: auth.RoleOperatorOPD, OPDName: &opdDisdik}
+	opdLain := "Dinas Kesehatan"
+	operatorLain := auth.Identity{UserID: 4, Username: "op_dinkes", Role: auth.RoleOperatorOPD, OPDName: &opdLain}
+
+	// 1. Operator OPD dilarang membuat tiket untuk OPD lain, eskalasi CSIRT, atau assign.
+	if _, err := svc.Create(ctx, operatorLain, CreateTicketPayload{
+		ServiceID: 10, Title: "OPD lain", Category: TicketCategoryDowntime,
+	}); !errors.Is(err, ErrForbidden) {
+		t.Fatalf("operator OPD lain seharusnya 403, didapat %v", err)
+	}
+	if _, err := svc.Create(ctx, operatorDisdik, CreateTicketPayload{
+		ServiceID: 10, Title: "Eskalasi oleh operator", Category: TicketCategoryDowntime, EscalateCSIRT: true,
+	}); !errors.Is(err, ErrForbidden) {
+		t.Fatalf("operator eskalasi CSIRT seharusnya 403, didapat %v", err)
+	}
+	assigneeID := int64(2)
+	if _, err := svc.Create(ctx, operatorDisdik, CreateTicketPayload{
+		ServiceID: 10, Title: "Assign oleh operator", Category: TicketCategoryDowntime, AssigneeID: &assigneeID,
+	}); !errors.Is(err, ErrForbidden) {
+		t.Fatalf("operator assign seharusnya 403, didapat %v", err)
+	}
+
+	// 2. Tim CSIRT dilarang membuat tiket data_hygiene / rationalization tanpa eskalasi CSIRT,
+	// tetapi boleh membuat tiket keamanan (content_anomaly/ssl/downtime).
+	for _, cat := range []string{TicketCategoryDataHygiene, TicketCategoryRationalization} {
+		if _, err := svc.Create(ctx, csirt, CreateTicketPayload{
+			ServiceID: 10, Title: "Non-keamanan CSIRT", Category: cat,
+		}); !errors.Is(err, ErrForbidden) {
+			t.Fatalf("CSIRT create %s tanpa eskalasi seharusnya 403, didapat %v", cat, err)
+		}
+	}
+
+	// 3. Admin membuat tiket data_hygiene non-CSIRT untuk service 10 (Dinas Pendidikan).
+	hygieneTicket, err := svc.Create(ctx, admin, CreateTicketPayload{
+		ServiceID: 10, Title: "Perbaiki PIC", Category: TicketCategoryDataHygiene, Priority: TicketPriorityMedium,
+	})
+	if err != nil {
+		t.Fatalf("admin create hygiene ticket gagal: %v", err)
+	}
+
+	// Tim CSIRT hanya baca pada tiket non-CSIRT: dilarang ubah status maupun komentar.
+	if _, err := svc.UpdateStatus(ctx, csirt, hygieneTicket.ID, UpdateTicketStatusPayload{
+		Status: TicketStatusInProgress,
+	}); !errors.Is(err, ErrForbidden) {
+		t.Fatalf("CSIRT update tiket non-CSIRT seharusnya 403, didapat %v", err)
+	}
+	if _, err := svc.AddComment(ctx, csirt, hygieneTicket.ID, TicketCommentPayload{Note: "Komentar CSIRT"}); !errors.Is(err, ErrForbidden) {
+		t.Fatalf("CSIRT komentar tiket non-CSIRT seharusnya 403, didapat %v", err)
+	}
+
+	// Operator OPD lain dilarang melihat tiket Dinas Pendidikan.
+	if _, err := svc.GetByID(ctx, operatorLain, hygieneTicket.ID); !errors.Is(err, ErrForbidden) {
+		t.Fatalf("operator OPD lain GetByID seharusnya 403, didapat %v", err)
+	}
+
+	// Operator Dinas Pendidikan boleh open -> in_progress -> resolved + komentar,
+	// tetapi dilarang ubah prioritas, assign, eskalasi, atau closed.
+	if _, err := svc.UpdateStatus(ctx, operatorDisdik, hygieneTicket.ID, UpdateTicketStatusPayload{
+		Priority: TicketPriorityHigh,
+	}); !errors.Is(err, ErrForbidden) {
+		t.Fatalf("operator ubah prioritas seharusnya 403, didapat %v", err)
+	}
+	if _, err := svc.UpdateStatus(ctx, operatorDisdik, hygieneTicket.ID, UpdateTicketStatusPayload{
+		Status: TicketStatusInProgress,
+	}); err != nil {
+		t.Fatalf("operator open->in_progress gagal: %v", err)
+	}
+	if _, err := svc.AddComment(ctx, operatorDisdik, hygieneTicket.ID, TicketCommentPayload{Note: "Sedang dilengkapi"}); err != nil {
+		t.Fatalf("operator komentar OPD sendiri gagal: %v", err)
+	}
+	if _, err := svc.UpdateStatus(ctx, operatorDisdik, hygieneTicket.ID, UpdateTicketStatusPayload{
+		Status: TicketStatusResolved, Note: "Kontak PIC sudah diperbarui",
+	}); err != nil {
+		t.Fatalf("operator in_progress->resolved gagal: %v", err)
+	}
+	if _, err := svc.UpdateStatus(ctx, operatorDisdik, hygieneTicket.ID, UpdateTicketStatusPayload{
+		Status: TicketStatusClosed,
+	}); !errors.Is(err, ErrForbidden) {
+		t.Fatalf("operator closed seharusnya 403, didapat %v", err)
+	}
+
+	// Admin menutup tiket (resolved -> closed).
+	if _, err := svc.UpdateStatus(ctx, admin, hygieneTicket.ID, UpdateTicketStatusPayload{
+		Status: TicketStatusClosed, Note: "Diverifikasi selesai",
+	}); err != nil {
+		t.Fatalf("admin resolved->closed gagal: %v", err)
+	}
+}

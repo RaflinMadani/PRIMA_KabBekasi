@@ -25,6 +25,7 @@ type Handlers struct {
 	Tickets        *handler.TicketHandler
 	Reports        *handler.ReportHandler
 	Notifications  *handler.NotificationHandler
+	Users          *handler.UserHandler
 	Tokens         *auth.TokenManager
 	LoginRateLimit func(http.Handler) http.Handler
 }
@@ -59,6 +60,11 @@ func New(logger *slog.Logger, allowedOrigins []string, h Handlers) http.Handler 
 			}
 			r.Post("/logout", h.Auth.Logout)
 			r.With(middleware.RequireAuth(h.Tokens)).Get("/me", h.Auth.Me)
+			r.Route("/sso", func(r chi.Router) {
+				r.Get("/status", h.Auth.SSOStatus)
+				r.Get("/login", h.Auth.SSOLogin)
+				r.Get("/callback", h.Auth.SSOCallback)
+			})
 		})
 
 		// Route terproteksi autentikasi
@@ -99,12 +105,13 @@ func New(logger *slog.Logger, allowedOrigins []string, h Handlers) http.Handler 
 				r.Post("/{id}/comments", h.Tickets.AddComment)
 			})
 
-			// Ekspor Laporan Eksekutif (CSV UTF-8 BOM)
+			// Ekspor Laporan Eksekutif (CSV UTF-8 BOM & JSON non-paginasi untuk PDF)
 			r.Route("/reports", func(r chi.Router) {
 				r.Get("/services.csv", h.Reports.ServicesCSV)
 				r.With(middleware.RequireRole(auth.RoleAdminKominfo, auth.RoleTimCSIRT)).
 					Get("/similarity.csv", h.Reports.SimilarityCSV)
 				r.Get("/tickets.csv", h.Reports.TicketsCSV)
+				r.Get("/tickets.json", h.Reports.TicketsJSON)
 			})
 
 			// Administrasi Notifikasi Telegram (khusus admin_kominfo)
@@ -113,6 +120,19 @@ func New(logger *slog.Logger, allowedOrigins []string, h Handlers) http.Handler 
 					r.With(middleware.RequireRole(auth.RoleAdminKominfo)).Group(func(r chi.Router) {
 						r.Get("/telegram/status", h.Notifications.GetTelegramStatus)
 						r.Post("/telegram/test", h.Notifications.SendTelegramTest)
+					})
+				})
+			}
+
+			// Manajemen User (khusus admin_kominfo)
+			if h.Users != nil {
+				r.Route("/users", func(r chi.Router) {
+					r.With(middleware.RequireRole(auth.RoleAdminKominfo)).Group(func(r chi.Router) {
+						r.Get("/", h.Users.List)
+						r.Post("/", h.Users.Create)
+						r.Put("/{id}", h.Users.Update)
+						r.Patch("/{id}/status", h.Users.UpdateStatus)
+						r.Post("/{id}/reset-password", h.Users.ResetPassword)
 					})
 				})
 			}

@@ -8,6 +8,11 @@ import CreateTicketEscalationFields from './components/CreateTicketEscalationFie
 import CreateTicketServiceField, {
   type DuplicateConflictInfo,
 } from './components/CreateTicketServiceField';
+import {
+  canEscalateTicketOnCreate,
+  getAvailableTicketCategories,
+  resolveCategoryForEscalationChange,
+} from './permissions';
 import { useCreateTicketMutation, useTicketAssigneesQuery } from './queries';
 import {
   TICKET_CATEGORY_LABELS,
@@ -26,17 +31,6 @@ interface CreateTicketModalProps {
   onCreated: (ticket: TicketDetail) => void;
 }
 
-const ALL_CATEGORIES: TicketCategory[] = [
-  'downtime',
-  'ssl',
-  'content_anomaly',
-  'data_hygiene',
-  'rationalization',
-  'other',
-];
-
-const CSIRT_CATEGORIES: TicketCategory[] = ['content_anomaly', 'ssl', 'downtime'];
-
 const ALL_PRIORITIES: TicketPriority[] = ['low', 'medium', 'high', 'critical'];
 
 export default function CreateTicketModal({
@@ -49,7 +43,7 @@ export default function CreateTicketModal({
   const navigate = useNavigate();
   const isOperator = user?.role === 'operator_opd';
   const isCSIRT = user?.role === 'tim_csirt';
-  const canEscalateCSIRT = user?.role === 'admin_kominfo' || user?.role === 'tim_csirt';
+  const canEscalateCSIRT = canEscalateTicketOnCreate(user);
 
   const [serviceSearch, setServiceSearch] = useState('');
   const [serviceId, setServiceId] = useState<number>(0);
@@ -113,12 +107,13 @@ export default function CreateTicketModal({
     setAssigneeId('');
 
     if (prefill) {
+      const nextEscalate = Boolean(prefill.suggest_csirt && canEscalateCSIRT);
       setServiceId(prefill.service_id);
       setTitle(prefill.title);
       setDescription(prefill.description);
-      setCategory(prefill.category);
+      setEscalateCSIRT(nextEscalate);
+      setCategory(resolveCategoryForEscalationChange(user, prefill.category, nextEscalate));
       setPriority(prefill.priority);
-      setEscalateCSIRT(Boolean(prefill.suggest_csirt && canEscalateCSIRT));
     } else {
       setServiceId(0);
       setTitle('');
@@ -127,7 +122,7 @@ export default function CreateTicketModal({
       setPriority(isCSIRT ? 'high' : 'medium');
       setEscalateCSIRT(false);
     }
-  }, [open, prefill, canEscalateCSIRT, isCSIRT]);
+  }, [open, prefill, canEscalateCSIRT, isCSIRT, user]);
 
   const filteredServices = useMemo(() => {
     const q = serviceSearch.trim().toLowerCase();
@@ -140,12 +135,10 @@ export default function CreateTicketModal({
     );
   }, [services, serviceSearch]);
 
-  const availableCategories = useMemo(() => {
-    if (isCSIRT && !escalateCSIRT) {
-      return CSIRT_CATEGORIES;
-    }
-    return ALL_CATEGORIES;
-  }, [isCSIRT, escalateCSIRT]);
+  const availableCategories = useMemo(
+    () => getAvailableTicketCategories(user, escalateCSIRT),
+    [user, escalateCSIRT],
+  );
 
   if (!open) return null;
 
@@ -348,6 +341,7 @@ export default function CreateTicketModal({
             assignees={assignees}
             onEscalateChange={(checked) => {
               setEscalateCSIRT(checked);
+              setCategory((prev) => resolveCategoryForEscalationChange(user, prev, checked));
               if (checked) setPriority('critical');
             }}
             onAssigneeChange={setAssigneeId}

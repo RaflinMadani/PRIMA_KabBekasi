@@ -20,6 +20,7 @@ const (
 	CodeConflict            = "CONFLICT"
 	CodeTooManyRequests     = "TOO_MANY_REQUESTS"
 	CodeMethodNotAllowed    = "METHOD_NOT_ALLOWED"
+	CodeNotImplemented      = "NOT_IMPLEMENTED"
 	CodeBadGateway          = "BAD_GATEWAY"
 	CodeDatabaseUnavailable = "DATABASE_UNAVAILABLE"
 	CodeInternal            = "INTERNAL_ERROR"

@@ -1,8 +1,14 @@
 import { env } from '../../config/env';
-import { ApiError, ClientErrorCode } from '../../lib/api-client';
+import { apiClient, ApiError, ClientErrorCode } from '../../lib/api-client';
 import type { ServiceListQuery } from '../services/types';
 import type { SimilarityPairFilter } from '../similarity/types';
-import type { TicketListQuery } from '../tickets/types';
+import type { TicketItem, TicketListQuery, TicketSummary } from '../tickets/types';
+
+export interface TicketsExportMeta {
+  total: number;
+  scoped_opd?: string | null;
+  summary: TicketSummary;
+}
 
 function extractFilename(contentDisposition: string | null, fallback: string): string {
   if (!contentDisposition) return fallback;
@@ -73,7 +79,7 @@ export function downloadSimilarityReportCsv(query: Omit<SimilarityPairFilter, 'p
   return downloadCsv(`/reports/similarity.csv${qs ? `?${qs}` : ''}`, 'prima-similarity.csv');
 }
 
-export function downloadTicketsReportCsv(query: Omit<TicketListQuery, 'page' | 'per_page'> = {}) {
+function buildTicketsReportParams(query: Omit<TicketListQuery, 'page' | 'per_page'> = {}): string {
   const params = new URLSearchParams();
   if (query.status) params.set('status', query.status);
   if (query.priority) params.set('priority', query.priority);
@@ -81,7 +87,19 @@ export function downloadTicketsReportCsv(query: Omit<TicketListQuery, 'page' | '
   if (query.source) params.set('source', query.source);
   if (query.escalated_csirt) params.set('escalated_csirt', query.escalated_csirt);
   if (query.opd_name) params.set('opd_name', query.opd_name);
+  if (query.service_id) params.set('service_id', String(query.service_id));
   if (query.search) params.set('search', query.search);
   const qs = params.toString();
-  return downloadCsv(`/reports/tickets.csv${qs ? `?${qs}` : ''}`, 'prima-tickets.csv');
+  return qs ? `?${qs}` : '';
+}
+
+export function downloadTicketsReportCsv(query: Omit<TicketListQuery, 'page' | 'per_page'> = {}) {
+  return downloadCsv(`/reports/tickets.csv${buildTicketsReportParams(query)}`, 'prima-tickets.csv');
+}
+
+export async function fetchTicketsReportJson(query: Omit<TicketListQuery, 'page' | 'per_page'> = {}) {
+  return apiClient.get<TicketItem[], TicketsExportMeta>(
+    `/reports/tickets.json${buildTicketsReportParams(query)}`,
+    { timeoutMs: 25_000 },
+  );
 }

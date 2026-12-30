@@ -29,9 +29,23 @@ type SimilarityExportStore interface {
 	ListAllPairsForExport(ctx context.Context, filter repository.SimilarityPairFilter) ([]repository.SimilarityPairRecord, error)
 }
 
-// TicketExportStore adalah kontrak repository tiket untuk ekspor CSV.
+// TicketExportStore adalah kontrak repository tiket untuk ekspor CSV dan JSON laporan eksekutif.
 type TicketExportStore interface {
 	ListAllForExport(ctx context.Context, filter repository.TicketFilter) ([]repository.TicketRecord, error)
+	GetSummary(ctx context.Context, scopedOPD string) (repository.TicketSummary, error)
+}
+
+// TicketsExportMeta menyimpan ringkasan lengkap ekspor tiket (semua status) untuk konsumen PDF/JSON.
+type TicketsExportMeta struct {
+	Total     int                      `json:"total"`
+	ScopedOPD *string                  `json:"scoped_opd,omitempty"`
+	Summary   repository.TicketSummary `json:"summary"`
+}
+
+// TicketsJSONReportResult menyimpan seluruh daftar tiket non-paginasi beserta ringkasan status.
+type TicketsJSONReportResult struct {
+	Items []repository.TicketRecord
+	Meta  TicketsExportMeta
 }
 
 // CSVReportResult menyimpan isi CSV UTF-8 BOM beserta nama file unduhan.
@@ -232,6 +246,69 @@ func (s *ReportService) ExportSimilarityCSV(
 	}, nil
 }
 
+func normalizeTicketExportFilter(actor auth.Identity, filter repository.TicketFilter) (repository.TicketFilter, error) {
+	scopedOPD, err := resolveScopedOPD(actor)
+	if err != nil {
+		return repository.TicketFilter{}, err
+	}
+	filter.ScopedOPD = scopedOPD
+
+	filter.Status = strings.TrimSpace(filter.Status)
+	if filter.Status != "" && filter.Status != "active" && !isValidTicketStatus(filter.Status) {
+		return repository.TicketFilter{}, fmt.Errorf("%w: filter status tiket tidak valid", ErrValidation)
+	}
+	filter.Priority = strings.TrimSpace(filter.Priority)
+	if filter.Priority != "" && !isValidTicketPriority(filter.Priority) {
+		return repository.TicketFilter{}, fmt.Errorf("%w: filter prioritas tiket tidak valid", ErrValidation)
+	}
+	filter.Category = strings.TrimSpace(filter.Category)
+	if filter.Category != "" && !isValidTicketCategory(filter.Category) {
+		return repository.TicketFilter{}, fmt.Errorf("%w: filter kategori tiket tidak valid", ErrValidation)
+	}
+	filter.Source = strings.TrimSpace(filter.Source)
+	if filter.Source != "" && !isValidTicketSource(filter.Source) {
+		return repository.TicketFilter{}, fmt.Errorf("%w: filter sumber tiket tidak valid", ErrValidation)
+	}
+	return filter, nil
+}
+
+// ExportTicketsJSON menghasilkan seluruh daftar tiket non-paginasi (semua status) beserta ringkasan lengkap
+// untuk ekspor PDF Laporan Eksekutif maupun halaman Tiket dengan isolasi ScopedOPD identik dengan ExportTicketsCSV.
+func (s *ReportService) ExportTicketsJSON(
+	ctx context.Context,
+	actor auth.Identity,
+	filter repository.TicketFilter,
+) (TicketsJSONReportResult, error) {
+	normalized, err := normalizeTicketExportFilter(actor, filter)
+	if err != nil {
+		return TicketsJSONReportResult{}, err
+	}
+
+	records, err := s.tickets.ListAllForExport(ctx, normalized)
+	if err != nil {
+		return TicketsJSONReportResult{}, err
+	}
+	summary, err := s.tickets.GetSummary(ctx, normalized.ScopedOPD)
+	if err != nil {
+		return TicketsJSONReportResult{}, err
+	}
+
+	var scopedPtr *string
+	if normalized.ScopedOPD != "" {
+		v := normalized.ScopedOPD
+		scopedPtr = &v
+	}
+
+	return TicketsJSONReportResult{
+		Items: records,
+		Meta: TicketsExportMeta{
+			Total:     len(records),
+			ScopedOPD: scopedPtr,
+			Summary:   summary,
+		},
+	}, nil
+}
+
 // ExportTicketsCSV menghasilkan CSV UTF-8 BOM rekap daftar tiket, eskalasi CSIRT, dan waktu penyelesaian.
 // Untuk operator_opd, data otomatis dibatasi ke tiket milik OPD-nya.
 func (s *ReportService) ExportTicketsCSV(
@@ -239,30 +316,12 @@ func (s *ReportService) ExportTicketsCSV(
 	actor auth.Identity,
 	filter repository.TicketFilter,
 ) (CSVReportResult, error) {
-	scopedOPD, err := resolveScopedOPD(actor)
+	normalized, err := normalizeTicketExportFilter(actor, filter)
 	if err != nil {
 		return CSVReportResult{}, err
 	}
-	filter.ScopedOPD = scopedOPD
 
-	filter.Status = strings.TrimSpace(filter.Status)
-	if filter.Status != "" && filter.Status != "active" && !isValidTicketStatus(filter.Status) {
-		return CSVReportResult{}, fmt.Errorf("%w: filter status tiket tidak valid", ErrValidation)
-	}
-	filter.Priority = strings.TrimSpace(filter.Priority)
-	if filter.Priority != "" && !isValidTicketPriority(filter.Priority) {
-		return CSVReportResult{}, fmt.Errorf("%w: filter prioritas tiket tidak valid", ErrValidation)
-	}
-	filter.Category = strings.TrimSpace(filter.Category)
-	if filter.Category != "" && !isValidTicketCategory(filter.Category) {
-		return CSVReportResult{}, fmt.Errorf("%w: filter kategori tiket tidak valid", ErrValidation)
-	}
-	filter.Source = strings.TrimSpace(filter.Source)
-	if filter.Source != "" && !isValidTicketSource(filter.Source) {
-		return CSVReportResult{}, fmt.Errorf("%w: filter sumber tiket tidak valid", ErrValidation)
-	}
-
-	records, err := s.tickets.ListAllForExport(ctx, filter)
+	records, err := s.tickets.ListAllForExport(ctx, normalized)
 	if err != nil {
 		return CSVReportResult{}, err
 	}

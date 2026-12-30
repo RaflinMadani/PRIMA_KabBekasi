@@ -19,6 +19,7 @@ import {
   downloadServicesReportCsv,
   downloadSimilarityReportCsv,
   downloadTicketsReportCsv,
+  fetchTicketsReportJson,
 } from '../features/reports/api';
 import { exportExecutivePdf } from '../features/reports/exportExecutivePdf';
 import { ApiError } from '../lib/api-client';
@@ -127,14 +128,21 @@ export default function DashboardPage() {
     setExporting('pdf');
     setActionError(null);
     try {
+      const ticketsRes = await fetchTicketsReportJson();
+      const scopedOpd =
+        ticketsRes.meta?.scoped_opd ?? (user?.role === 'operator_opd' ? user.opd_name : null);
       const filename = await exportExecutivePdf({
         summary,
         hygieneSummary,
+        tickets: ticketsRes.data ?? [],
+        ticketSummary: ticketsRes.meta?.summary ?? null,
+        scopedOpd,
         printedBy: user?.full_name ?? null,
       });
       showToast(`Ekspor PDF selesai (${filename}).`, 'success');
-    } catch {
-      const message = 'Gagal membuat file PDF laporan eksekutif.';
+    } catch (err) {
+      const message =
+        err instanceof ApiError ? err.message : 'Gagal membuat file PDF laporan eksekutif.';
       setActionError(message);
       showToast(message, 'error');
     } finally {

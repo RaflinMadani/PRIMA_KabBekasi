@@ -30,6 +30,7 @@ import {
   type SimilarityReviewStatus,
 } from '../features/similarity/types';
 import CreateTicketModal from '../features/tickets/CreateTicketModal';
+import { canCreateTicket } from '../features/tickets/permissions';
 import type { TicketDetail, TicketPrefill } from '../features/tickets/types';
 import { useDebouncedValue } from '../hooks/useDebouncedValue';
 import { ApiError } from '../lib/api-client';
@@ -39,7 +40,6 @@ export default function SimilarityPage() {
   const { user } = useAuth();
   const { showToast } = useToast();
   const isAdmin = user?.role === 'admin_kominfo';
-  const isOperator = user?.role === 'operator_opd';
   const canExportCSV = user?.role === 'admin_kominfo' || user?.role === 'tim_csirt';
 
   const [category, setCategory] = useState<SimilarityCategory | ''>('');
@@ -117,12 +117,9 @@ export default function SimilarityPage() {
       { id: pair.service_a.id, name: pair.service_a.name, opd_name: pair.service_a.opd_name },
       { id: pair.service_b.id, name: pair.service_b.name, opd_name: pair.service_b.opd_name },
     ];
-    if (isAdmin) return all;
-    if (isOperator && user?.opd_name) {
-      const own = user.opd_name.trim().toLowerCase();
-      return all.filter((c) => c.opd_name.trim().toLowerCase() === own);
-    }
-    return [];
+    return all.filter((c) =>
+      canCreateTicket(user, { opdName: c.opd_name, category: 'rationalization' }),
+    );
   }
 
   function openTicketForPair(pair: SimilarityPair) {

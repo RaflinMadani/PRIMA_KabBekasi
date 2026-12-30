@@ -24,6 +24,7 @@ import ServiceHealthHistorySection from '../features/services/components/Service
 import { useServiceDetailQuery } from '../features/services/queries';
 import type { ServiceItem } from '../features/services/types';
 import CreateTicketModal from '../features/tickets/CreateTicketModal';
+import { canCreateTicket } from '../features/tickets/permissions';
 import { useTicketsQuery } from '../features/tickets/queries';
 import type { TicketDetail, TicketPrefill } from '../features/tickets/types';
 import { ApiError } from '../lib/api-client';
@@ -35,8 +36,9 @@ function buildHealthTicketPrefill(
   latest: HealthCheckRecord | null,
   sslDays: number | null,
   flags: { hasAnomaly: boolean; isDownOrError: boolean; isSSLCritical: boolean },
+  isCSIRT: boolean,
 ): TicketPrefill {
-  let category: TicketPrefill['category'] = 'other';
+  let category: TicketPrefill['category'] = isCSIRT ? 'downtime' : 'other';
   let priority: TicketPrefill['priority'] = 'medium';
   let title = `Tindak lanjut layanan ${service.name}`;
   let suggestCSIRT = false;
@@ -221,14 +223,23 @@ export default function ServiceDetailPage() {
   const isSSLCritical = sslDays !== null && sslDays < 30;
   const hasHealthFinding = hasAnomaly || isDownOrError || isSSLCritical;
 
+  const canCreateHealthTicket =
+    !!service && canCreateTicket(user, { opdName: service.opd_name, category: hasAnomaly ? 'content_anomaly' : 'downtime' });
+
   function openCreateTicketFromHealth() {
     if (!service) return;
     setTicketPrefill(
-      buildHealthTicketPrefill(service, latest, sslDays, {
-        hasAnomaly,
-        isDownOrError,
-        isSSLCritical,
-      }),
+      buildHealthTicketPrefill(
+        service,
+        latest,
+        sslDays,
+        {
+          hasAnomaly,
+          isDownOrError,
+          isSSLCritical,
+        },
+        user?.role === 'tim_csirt',
+      ),
     );
   }
 
@@ -295,7 +306,7 @@ export default function ServiceDetailPage() {
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
-          {canCheckNow && (
+          {canCreateHealthTicket && (
             <button
               type="button"
               onClick={openCreateTicketFromHealth}
@@ -364,7 +375,7 @@ export default function ServiceDetailPage() {
                   </span>
                 ))}
               </div>
-              {canCheckNow && (
+              {canCreateHealthTicket && (
                 <div className="mt-3">
                   <button
                     type="button"

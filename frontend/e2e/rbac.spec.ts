@@ -130,12 +130,16 @@ test.describe('RBAC Multi-Role — operator_opd', () => {
     );
     expect(closeAttemptRes.status()).toBe(403);
 
-    // 5. API Notifikasi Telegram wajib mengembalikan 403 Forbidden
+    // 5. API Notifikasi Telegram & Manajemen User wajib mengembalikan 403 Forbidden
     const tgStatusRes = await request.get(`${API_BASE_URL}/notifications/telegram/status`);
     expect(tgStatusRes.status()).toBe(403);
 
     const tgTestRes = await request.post(`${API_BASE_URL}/notifications/telegram/test`);
     expect(tgTestRes.status()).toBe(403);
+
+    await expect(page.getByRole('link', { name: 'Manajemen User' })).toHaveCount(0);
+    const usersRes = await request.get(`${API_BASE_URL}/users`);
+    expect(usersRes.status()).toBe(403);
   });
 });
 
@@ -172,13 +176,19 @@ test.describe('RBAC Multi-Role — tim_csirt', () => {
     await page.getByRole('button', { name: 'Cek Sekarang' }).click();
     expect((await csirtCheckPromise).ok()).toBeTruthy();
 
-    // 3. Kemiripan: Ekspor CSV tersedia, tetapi Jalankan Analisis & Tinjau Keputusan tidak ditampilkan
+    // 3. Audit Kebersihan Data & Kemiripan: tidak ada tombol mutasi layanan/tiket non-keamanan untuk tim_csirt
+    await page.goto('/hygiene');
+    await expect(page.getByRole('heading', { name: /Audit Kebersihan Data/ })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Buat Tiket' })).toHaveCount(0);
+    await expect(page.getByRole('button', { name: 'Perbaiki' })).toHaveCount(0);
+
     await page.goto('/similarity');
     await expect(
       page.getByRole('heading', { name: /Kemiripan & Rasionalisasi Layanan/ }),
     ).toBeVisible();
     await expect(page.getByRole('button', { name: 'Ekspor CSV' })).toBeVisible();
     await expect(page.getByRole('button', { name: 'Jalankan Analisis Kemiripan' })).toHaveCount(0);
+    await expect(page.getByRole('button', { name: 'Buat Tiket' })).toHaveCount(0);
     await expect(
       page.getByRole('button', { name: /Tinjau Keputusan|Ubah Keputusan/ }),
     ).toHaveCount(0);
@@ -198,6 +208,13 @@ test.describe('RBAC Multi-Role — tim_csirt', () => {
     await page.goto('/tickets');
     await page.getByRole('button', { name: 'Buat Tiket Baru' }).click();
     const dialog = page.getByRole('dialog');
+    // Verifikasi sinkronisasi kategori otomatis saat tim_csirt melepas centang eskalasi CSIRT
+    const escalateToggle = dialog.getByLabel(/Eskalasi langsung ke BEKASIKAB-CSIRT/);
+    await escalateToggle.check();
+    await dialog.getByLabel(/Kategori Masalah/).selectOption('data_hygiene');
+    await escalateToggle.uncheck();
+    await expect(dialog.getByLabel(/Kategori Masalah/)).toHaveValue('content_anomaly');
+
     await dialog.getByLabel('Saring daftar layanan atau OPD').fill(kesehatanSvc.name);
     await dialog.getByLabel(/Layanan Terdampak/).selectOption(String(kesehatanSvc.id));
     await dialog.getByLabel(/Kategori Masalah/).selectOption('content_anomaly');
@@ -230,8 +247,12 @@ test.describe('RBAC Multi-Role — tim_csirt', () => {
     await page.getByRole('button', { name: 'Tutup Tiket (Closed)' }).click();
     await expect(page.getByText(/Tiket ini telah berstatus/)).toBeVisible();
 
-    // 5. API Notifikasi Telegram wajib mengembalikan 403 Forbidden
+    // 5. API Notifikasi Telegram & Manajemen User wajib mengembalikan 403 Forbidden
     const tgTestRes = await request.post(`${API_BASE_URL}/notifications/telegram/test`);
     expect(tgTestRes.status()).toBe(403);
+
+    await expect(page.getByRole('link', { name: 'Manajemen User' })).toHaveCount(0);
+    const usersRes = await request.get(`${API_BASE_URL}/users`);
+    expect(usersRes.status()).toBe(403);
   });
 });

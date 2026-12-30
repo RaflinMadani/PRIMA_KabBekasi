@@ -1,11 +1,14 @@
 export type UserRole = 'admin_kominfo' | 'tim_csirt' | 'operator_opd';
+export type AuthProvider = 'local' | 'sso';
 
 export interface AuthUser {
   id: number;
   username: string;
   full_name: string;
+  email?: string | null;
   role: UserRole;
   opd_name: string | null;
+  auth_provider?: AuthProvider;
   last_login_at: string | null;
 }
 

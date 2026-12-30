@@ -44,6 +44,10 @@ type Config struct {
 	TelegramCooldown    time.Duration
 	TelegramSSLWarnDays int
 	TelegramAppBaseURL  string
+
+	SSOEnabled      bool
+	SSOProviderName string
+	SSOAuthorizeURL string
 }
 
 // IsProduction mengembalikan true bila aplikasi berjalan di mode production.
@@ -126,6 +130,11 @@ func Load() (Config, error) {
 		return Config{}, err
 	}
 
+	ssoEnabled, err := parseBoolEnv("SSO_ENABLED", false)
+	if err != nil {
+		return Config{}, err
+	}
+
 	cfg := Config{
 		AppEnv:                  getEnv("APP_ENV", "development"),
 		HTTPAddr:                getEnv("HTTP_ADDR", ":8080"),
@@ -149,6 +158,9 @@ func Load() (Config, error) {
 		TelegramCooldown:        time.Duration(telegramCooldownMin) * time.Minute,
 		TelegramSSLWarnDays:     telegramSSLWarnDays,
 		TelegramAppBaseURL:      strings.TrimRight(strings.TrimSpace(os.Getenv("TELEGRAM_APP_BASE_URL")), "/"),
+		SSOEnabled:              ssoEnabled,
+		SSOProviderName:         getEnv("SSO_PROVIDER_NAME", "SSO Pemkab Bekasi"),
+		SSOAuthorizeURL:         strings.TrimSpace(os.Getenv("SSO_AUTHORIZE_URL")),
 	}
 
 	origins, err := parseOrigins(os.Getenv("CORS_ALLOWED_ORIGINS"))
@@ -190,6 +202,11 @@ func (c Config) validate() error {
 	}
 	if err := validateTelegramAppBaseURL(c.TelegramAppBaseURL); err != nil {
 		return err
+	}
+	if c.SSOAuthorizeURL != "" {
+		if err := validateTelegramAppBaseURL(c.SSOAuthorizeURL); err != nil {
+			return fmt.Errorf("SSO_AUTHORIZE_URL tidak valid: %q (format: http(s)://host[:port])", c.SSOAuthorizeURL)
+		}
 	}
 	if c.TelegramEnabled {
 		if c.TelegramBotToken == "" {

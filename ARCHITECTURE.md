@@ -220,7 +220,7 @@ backend/
     │   ├── stopwords.go                 # GovernmentStopwords (kosakata generik Pemkab Bekasi & Bahasa Indonesia)
     │   └── engine.go                    # Tokenize, buildTFIDFVectors, cosine/jaccard, ComputePairs, classifyPair
     ├── router/
-    │   └── router.go                    # Perakitan middleware global & registrasi seluruh 32 endpoint /api/v1
+    │   └── router.go                    # Perakitan middleware global & registrasi seluruh 41 endpoint /api/v1
     ├── handler/
     │   ├── health_handler.go            # GET /health
     │   ├── auth_handler.go              # POST /auth/login, POST /auth/logout, GET /auth/me
@@ -819,7 +819,13 @@ Karena server backend melakukan *outbound HTTP GET* terhadap URL yang berasal da
   - `Cache-Control: no-store`
 - **Ketahanan & Privasi:** Seluruh SQL menggunakan *parameterized query* `$1, $2, ...`; `MaxBytesReader` membatasi payload (4 KB login, 1 MB JSON, 5 MB CSV); `Recoverer` menangkap panic tanpa membocorkan stack trace ke klien; `Logging` tidak mencatat query string; ekspor CSV disanitasi terhadap *formula injection*; `ticket_logs` dilindungi trigger *append-only*.
 
-### 7.3 Matriks Hak Akses Lengkap (RBAC)
+### 7.3 Alur Otoritas 3 Peran & Matriks Hak Akses Lengkap (RBAC)
+
+Model otoritas PRIMA dirancang agar pemisahan tugas tata kelola, respons insiden keamanan siber, dan operasional perangkat daerah berjalan jelas tanpa tumpang tindih:
+
+1. **Provisioning Berawal dari `admin_kominfo`:** Akun administrator awal dibuat melalui CLI `cmd/seed`. Selanjutnya seluruh akun operasional (`admin_kominfo` tambahan, `tim_csirt`, dan `operator_opd`, baik lokal maupun pemetaan SSO `external_subject_id`) dibuat, diedit, direset sandinya, dan dinonaktifkan (*soft-disable*) melalui menu **Manajemen User** (`/users`, `/api/v1/users/*`) khusus `admin_kominfo` dengan guard anti-lockout (melindungi akun sendiri dan admin aktif terakhir).
+2. **Operasional Berdampingan (`admin_kominfo` & `tim_csirt`):** `admin_kominfo` memegang kendali penuh tata kelola katalog, impor CSV, rasionalisasi SPBE, manajemen user, dan administrasi notifikasi. `tim_csirt` berjalan berdampingan pada cakupan keamanan lintas OPD: memantau ketersediaan seluruh layanan (`run-all` dan cek manual), mengekspor laporan, membuat tiket keamanan (`content_anomaly`, `ssl`, `downtime`) atau eskalasi CSIRT, serta menindaklanjuti hingga `closed` tiket yang dieskalasi ke `BEKASIKAB-CSIRT` atau berkategori `content_anomaly` (tanpa hak mengubah metadata katalog layanan, menjalankan analisis/review rasionalisasi, atau mengelola user/notifikasi).
+3. **Sinkronisasi Matriks Eksekusi Tiket (Backend ↔ Frontend):** Seluruh aturan RBAC pada `backend/internal/service/ticket_service.go` dicerminkan 1:1 melalui helper tunggal `frontend/src/features/tickets/permissions.ts` yang digunakan secara konsisten di `TicketsPage`, `TicketDetailPage`, `TicketWorkflowPanel`, `CreateTicketModal`, serta tombol aksi lintas pilar pada `ServiceDetailPage`, `DataHygienePage` (`HygieneIssuesSection`), dan `SimilarityPage`.
 
 | Modul / Tindakan | `admin_kominfo` | `tim_csirt` | `operator_opd` |
 |------------------|:---------------:|:-----------:|:--------------:|
@@ -838,9 +844,11 @@ Karena server backend melakukan *outbound HTTP GET* terhadap URL yang berasal da
 | Buat Tiket (`POST /tickets`) | Semua OPD, semua kategori, boleh eskalasi & assign | Kategori keamanan (`content_anomaly`, `ssl`, `downtime`) atau eskalasi CSIRT | **Hanya OPD sendiri**, tanpa eskalasi lintas OPD/CSIRT, tanpa assign |
 | Ubah Status / Eskalasi / Prioritas / Assign (`PATCH /tickets/{id}/status`) | Penuh (`open`→`closed`), eskalasi, prioritas, assign | Hanya tiket **CSIRT** (`bekasikab_csirt` atau `content_anomaly`), boleh hingga `closed` | **Hanya OPD sendiri**, hanya `open`→`in_progress`→`resolved` (tidak boleh `closed`, eskalasi, prioritas, assign) |
 | Tambah Komentar Tiket (`POST /tickets/{id}/comments`) | Semua tiket non-closed | Hanya tiket CSIRT non-closed | Hanya tiket OPD sendiri non-closed |
-| Ekspor CSV Katalog & Tiket (`/reports/services.csv`, `tickets.csv`) | Semua OPD | Semua OPD | **Otomatis dibatasi OPD sendiri** |
+| Ekspor CSV & JSON Katalog/Tiket (`/reports/services.csv`, `tickets.csv`, `tickets.json`) | Semua OPD | Semua OPD | **Otomatis dibatasi OPD sendiri** |
 | Ekspor CSV Kemiripan (`/reports/similarity.csv`) | Ya | Ya | Tidak (`403`) |
 | Status & Uji Notifikasi Telegram (`/notifications/telegram/*`) | Ya | Tidak (`403`) | Tidak (`403`) |
+| Manajemen User (`/users`, `/api/v1/users/*`) | Penuh (CRUD, *soft-disable*, reset sandi lokal, guard anti-lockout) | Tidak (`403`, menu disembunyikan) | Tidak (`403`, menu disembunyikan) |
+| Status & Stub SSO (`/api/v1/auth/sso/*`) | Publik (`/status`), stub terisolasi (`/login`, `/callback`) | Publik (`/status`) | Publik (`/status`) |
 
 ---
 
@@ -902,10 +910,11 @@ Karena server backend melakukan *outbound HTTP GET* terhadap URL yang berasal da
 | `VALIDATION_ERROR` | `422` | Validasi field/filter/state machine gagal (contoh: transisi status tak sah, catatan resolve kosong). |
 | `TOO_MANY_REQUESTS` | `429` | Batas percobaan login pada `POST /api/v1/auth/login` terlampaui; disertai header `Retry-After` dan `error.details.retry_after_seconds`. |
 | `INTERNAL_ERROR` | `500` | Kesalahan server/database tak terduga (detail hanya dicatat di log server, tidak dibocorkan ke klien). |
+| `NOT_IMPLEMENTED` | `501` | Adapter integrasi SSO OAuth2/OIDC belum dikonfigurasi pada stub `/auth/sso/*`. |
 | `BAD_GATEWAY` | `502` | Pengiriman pesan uji sinkron ke layanan eksternal (Telegram Bot API) gagal atau tidak terjangkau. |
 | `DATABASE_UNAVAILABLE` | `503` | PostgreSQL tidak dapat dihubungi saat pemeriksaan `GET /api/v1/health`. |
 
-### 8.3 Katalog Lengkap 32 Endpoint REST (`/api/v1`)
+### 8.3 Katalog Lengkap 41 Endpoint REST (`/api/v1`)
 
 Seluruh rute berikut terverifikasi langsung pada `backend/internal/router/router.go`:
 
@@ -960,18 +969,26 @@ Seluruh rute berikut terverifikasi langsung pada `backend/internal/router/router
 | `PATCH` | `/api/v1/tickets/{id}/status` | Semua role *(aturan RBAC & state machine)* | Path: `id`; JSON `{status, escalate_csirt, escalation_target, priority, assignee_id, clear_assignee, note}` | `200` `TicketDetail` terbarui beserta entri `ticket_logs` baru yang tercatat atomik. |
 | `POST` | `/api/v1/tickets/{id}/comments` | Semua role *(aturan RBAC, tiket non-closed)* | Path: `id`; JSON `{note}` (wajib, maks. 2000 char) | `201` `TicketLogRecord` baru (`action: "commented"`). |
 
-#### G. Ekspor Laporan Eksekutif CSV UTF-8 BOM (3 Endpoint)
+#### G. Ekspor Laporan Eksekutif (CSV UTF-8 BOM & JSON Non-Paginasi PDF — 4 Endpoint)
 | Method | Path | Akses / Role | Parameter Query | Respons & Nama File |
 |--------|------|--------------|-----------------|---------------------|
 | `GET` | `/api/v1/reports/services.csv` | Semua role (`operator_opd` otomatis scoped) | `search`, `category`, `opd`/`opd_name`, `lifecycle_status`, `health_status` (`up`, `degraded`, `down`, `down_or_error`, `anomaly`, `error`, `skipped`, `unchecked`, `ssl_critical`), `include_archived` | `200 text/csv; charset=utf-8`, `prima-services-YYYYMMDD.csv` (18 kolom, UTF-8 BOM). |
 | `GET` | `/api/v1/reports/similarity.csv` | `admin_kominfo`, `tim_csirt` | `category`, `review_status`, `search` | `200 text/csv; charset=utf-8`, `prima-similarity-YYYYMMDD.csv` (19 kolom, UTF-8 BOM). |
 | `GET` | `/api/v1/reports/tickets.csv` | Semua role (`operator_opd` otomatis scoped) | `status`, `priority`, `category`, `source`, `escalated_csirt`, `opd_name`/`opd`, `service_id`, `search` | `200 text/csv; charset=utf-8`, `prima-tickets-YYYYMMDD.csv` (17 kolom, UTF-8 BOM). |
+| `GET` | `/api/v1/reports/tickets.json` | Semua role (`operator_opd` otomatis scoped) | Identik dengan `tickets.csv` (tanpa batas paginasi 100 baris) | `200 application/json` envelope `httpx.OK`: seluruh tiket (`open`, `in_progress`, `resolved`, `closed`) + `meta: {total, scoped_opd, summary}` untuk generator PDF Dashboard & Halaman Tiket. |
 
-#### H. Administrasi Notifikasi Telegram (2 Endpoint)
+#### H. Administrasi Notifikasi Telegram & Manajemen User / SSO (10 Endpoint)
 | Method | Path | Akses / Role | Parameter / Request Body | Ringkasan Respons |
 |--------|------|--------------|--------------------------|-------------------|
 | `GET` | `/api/v1/notifications/telegram/status` | `admin_kominfo` | — | `200` `{enabled, configured, chat_id_masked, cooldown_minutes, ssl_warn_days}` (tidak pernah mengembalikan `bot_token`). |
 | `POST` | `/api/v1/notifications/telegram/test` | `admin_kominfo` | — | `200` `{sent: true}`, `422` jika `TELEGRAM_ENABLED=false`, atau `502 BAD_GATEWAY` jika Telegram Bot API gagal dijangkau. |
+| `GET` | `/api/v1/users` | `admin_kominfo` | Query: `search`, `role`, `opd`, `is_active`, `auth_provider`, `page`, `per_page` | `200` daftar `UserRecord[]` + `meta` pagination & `summary`. |
+| `POST` | `/api/v1/users` | `admin_kominfo` | JSON `{username, full_name, email?, role, opd_name?, auth_provider, password?, external_subject_id?}` | `201` `UserRecord` baru (`local` wajib password >=8; `sso` wajib `external_subject_id`). |
+| `PUT` | `/api/v1/users/{id}` | `admin_kominfo` | Path `id`; JSON `{full_name, email?, role, opd_name?}` | `200` `UserRecord` terbarui (guard anti-lockout diri sendiri & admin aktif terakhir). |
+| `PATCH` | `/api/v1/users/{id}/status` | `admin_kominfo` | Path `id`; JSON `{is_active}` | `200` *soft-disable* / aktivasi akun (tanpa hard delete, guard anti-lockout). |
+| `POST` | `/api/v1/users/{id}/reset-password` | `admin_kominfo` | Path `id`; JSON `{new_password}` | `200` reset sandi akun `local` (`422` bila akun `sso`). |
+| `GET` | `/api/v1/auth/sso/status` | Publik | — | `200` `{enabled, provider_name, authorize_url}` (default `enabled: false`). |
+| `GET` | `/api/v1/auth/sso/login`, `/callback` | Publik | Query `state` / `code` | `422` bila `SSO_ENABLED=false`, `501 NOT_IMPLEMENTED` pada stub adapter. |
 
 > **Rincian Filter `health_status` (Sinkron dengan KPI Dashboard):** `down_or_error` menyaring `last_health_status IN ('down', 'error')`; `ssl_critical` menyaring `lhc.ssl_days_remaining IS NOT NULL AND lhc.ssl_days_remaining < 30`; `anomaly` menyaring `last_health_status = 'anomaly' OR COALESCE(lhc.anomaly_count, 0) > 0`; `unchecked` menyaring `last_health_status IS NULL`.
 

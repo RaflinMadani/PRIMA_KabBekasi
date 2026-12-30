@@ -6,6 +6,7 @@ import { useAuth } from '../features/auth/AuthContext';
 import TicketAuditTimeline from '../features/tickets/components/TicketAuditTimeline';
 import TicketDetailSidebar from '../features/tickets/components/TicketDetailSidebar';
 import TicketWorkflowPanel from '../features/tickets/components/TicketWorkflowPanel';
+import { canAssignTicketOnCreate, getTicketPermissions } from '../features/tickets/permissions';
 import {
   useAddTicketCommentMutation,
   useTicketAssigneesQuery,
@@ -40,7 +41,7 @@ export default function TicketDetailPage() {
   const [editAssigneeId, setEditAssigneeId] = useState<string>('');
   const [commentNote, setCommentNote] = useState('');
 
-  const canFetchAssignees = user?.role === 'admin_kominfo' || user?.role === 'tim_csirt';
+  const canFetchAssignees = canAssignTicketOnCreate(user);
   const ticketQuery = useTicketDetailQuery(ticketId);
   const assigneesQuery = useTicketAssigneesQuery(canFetchAssignees);
   const updateStatusMutation = useUpdateTicketStatusMutation(ticketId);
@@ -115,23 +116,13 @@ export default function TicketDetailPage() {
     );
   }
 
-  const isAdmin = user?.role === 'admin_kominfo';
   const isCSIRT = user?.role === 'tim_csirt';
-  const isOperator = user?.role === 'operator_opd';
-  const isCSIRTManaged = ticket.escalated_csirt || ticket.category === 'content_anomaly';
-  const isOwnOPD =
-    isOperator &&
-    !!user?.opd_name &&
-    user.opd_name.trim().toLowerCase() === ticket.opd_name.trim().toLowerCase();
-
-  const canActOnTicket = isAdmin || (isCSIRT && isCSIRTManaged) || isOwnOPD;
-  const canCloseTicket = isAdmin || (isCSIRT && isCSIRTManaged);
-  const canEscalateToCSIRT =
-    (isAdmin || (isCSIRT && isCSIRTManaged)) &&
-    !ticket.escalated_csirt &&
-    (ticket.status === 'open' || ticket.status === 'in_progress');
-  const canEditMeta = (isAdmin || (isCSIRT && isCSIRTManaged)) && ticket.status !== 'closed';
-  const isClosed = ticket.status === 'closed';
+  const perms = getTicketPermissions(user, ticket);
+  const canActOnTicket = perms.canAct;
+  const canCloseTicket = perms.canClose;
+  const canEscalateToCSIRT = perms.canEscalateCSIRT;
+  const canEditMeta = perms.canEditPriority || perms.canAssign;
+  const isClosed = perms.isClosed;
   const error = actionError ?? queryError;
 
   function showSuccess(msg: string) {
@@ -337,6 +328,7 @@ export default function TicketDetailPage() {
             isClosed={isClosed}
             canActOnTicket={canActOnTicket}
             canCloseTicket={canCloseTicket}
+            canComment={perms.canComment}
             statusNote={statusNote}
             actionBusy={updateStatusMutation.isPending}
             commentNote={commentNote}

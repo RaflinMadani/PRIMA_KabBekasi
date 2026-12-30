@@ -38,7 +38,7 @@ export default defineConfig({
     {
       name: 'chromium-admin',
       dependencies: ['setup'],
-      testMatch: /(services-crud|monitoring-sandbox|hygiene-similarity|tickets-workflow)\.spec\.ts/,
+      testMatch: /(services-crud|monitoring-sandbox|hygiene-similarity|tickets-workflow|users-management)\.spec\.ts/,
       use: {
         ...devices['Desktop Chrome'],
         storageState: 'e2e/.auth/admin.json',

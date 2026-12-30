@@ -33,13 +33,20 @@ func (f *fakeSimilarityExportStore) ListAllPairsForExport(_ context.Context, fil
 }
 
 type fakeTicketExportStore struct {
-	records    []repository.TicketRecord
-	lastFilter repository.TicketFilter
+	records        []repository.TicketRecord
+	summary        repository.TicketSummary
+	lastFilter     repository.TicketFilter
+	lastSummaryOPD string
 }
 
 func (f *fakeTicketExportStore) ListAllForExport(_ context.Context, filter repository.TicketFilter) ([]repository.TicketRecord, error) {
 	f.lastFilter = filter
 	return f.records, nil
+}
+
+func (f *fakeTicketExportStore) GetSummary(_ context.Context, scopedOPD string) (repository.TicketSummary, error) {
+	f.lastSummaryOPD = scopedOPD
+	return f.summary, nil
 }
 
 func TestReportService_ExportCSVFormatAndBOM(t *testing.T) {
@@ -243,5 +250,62 @@ func TestSanitizeCSVText(t *testing.T) {
 				t.Errorf("sanitizeCSVText(%q) = %q, want %q", tc.in, got, tc.want)
 			}
 		})
+	}
+}
+
+func TestReportService_ExportTicketsJSON(t *testing.T) {
+	now := time.Date(2026, 5, 1, 8, 0, 0, 0, time.UTC)
+	// Simulasikan 125 tiket lintas semua status (> batas paginasi 100 baris).
+	records := make([]repository.TicketRecord, 0, 125)
+	statuses := []string{TicketStatusOpen, TicketStatusInProgress, TicketStatusResolved, TicketStatusClosed}
+	for i := 0; i < 125; i++ {
+		records = append(records, repository.TicketRecord{
+			ID:               int64(i + 1),
+			TicketCode:       "INC-2026-0001",
+			Title:            "Insiden Uji",
+			ServiceName:      "PPDB Online",
+			OPDName:          "Dinas Pendidikan",
+			Category:         TicketCategoryDowntime,
+			Source:           TicketSourceManual,
+			Priority:         TicketPriorityMedium,
+			Status:           statuses[i%len(statuses)],
+			EscalationTarget: EscalationPICOPD,
+			CreatedAt:        now,
+		})
+	}
+
+	tktStore := &fakeTicketExportStore{
+		records: records,
+		summary: repository.TicketSummary{
+			Total:                125,
+			Open:                 32,
+			InProgress:           31,
+			Active:               63,
+			Resolved:             31,
+			Closed:               31,
+			EscalatedCSIRTActive: 2,
+			EscalatedCSIRTTotal:  5,
+		},
+	}
+	reportSvc := NewReportService(&fakeServiceExportStore{}, &fakeSimilarityExportStore{}, tktStore)
+
+	disdik := "Dinas Pendidikan"
+	opDisdik := auth.Identity{UserID: 3, Username: "op_disdik", Role: auth.RoleOperatorOPD, OPDName: &disdik}
+
+	res, err := reportSvc.ExportTicketsJSON(context.Background(), opDisdik, repository.TicketFilter{OPDName: "Dinas Kesehatan"})
+	if err != nil {
+		t.Fatalf("ExportTicketsJSON gagal: %v", err)
+	}
+	if len(res.Items) != 125 || res.Meta.Total != 125 {
+		t.Fatalf("harus mengembalikan seluruh 125 tiket tanpa batas 100 baris, dapat len=%d total=%d", len(res.Items), res.Meta.Total)
+	}
+	if tktStore.lastFilter.ScopedOPD != disdik || tktStore.lastSummaryOPD != disdik {
+		t.Fatalf("ScopedOPD tidak konsisten: filter=%q summary=%q", tktStore.lastFilter.ScopedOPD, tktStore.lastSummaryOPD)
+	}
+	if res.Meta.ScopedOPD == nil || *res.Meta.ScopedOPD != disdik {
+		t.Fatalf("meta.scoped_opd seharusnya %q, dapat %v", disdik, res.Meta.ScopedOPD)
+	}
+	if res.Meta.Summary.Resolved != 31 || res.Meta.Summary.Closed != 31 || res.Meta.Summary.EscalatedCSIRTTotal != 5 {
+		t.Fatalf("meta.summary tidak lengkap: %+v", res.Meta.Summary)
 	}
 }

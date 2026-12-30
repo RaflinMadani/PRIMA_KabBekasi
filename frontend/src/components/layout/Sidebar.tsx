@@ -2,6 +2,7 @@ import { X } from 'lucide-react';
 import { useEffect, useRef } from 'react';
 import { Link, NavLink } from 'react-router';
 import { navItems, type NavItem } from '../../config/navigation';
+import { useAuth } from '../../features/auth/AuthContext';
 
 interface SidebarProps {
   open: boolean;
@@ -50,7 +51,11 @@ function NavEntry({ item, onNavigate }: { item: NavItem; onNavigate: () => void 
 }
 
 export default function Sidebar({ open, onClose }: SidebarProps) {
+  const { user } = useAuth();
   const closeButtonRef = useRef<HTMLButtonElement>(null);
+  const visibleNavItems = navItems.filter(
+    (item) => !item.allowedRoles || (user !== null && item.allowedRoles.includes(user.role)),
+  );
 
   useEffect(() => {
     if (!open) return;
@@ -117,7 +122,7 @@ export default function Sidebar({ open, onClose }: SidebarProps) {
 
         <nav className="flex-1 overflow-y-auto px-3 py-5" aria-label="Menu konsol PRIMA">
           <div className="space-y-1">
-            {navItems.map((item) => (
+            {visibleNavItems.map((item) => (
               <NavEntry key={item.path} item={item} onNavigate={() => onClose(false)} />
             ))}
           </div>
