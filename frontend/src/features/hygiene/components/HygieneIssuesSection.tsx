@@ -16,6 +16,7 @@ import {
 } from 'lucide-react';
 import type { RefObject } from 'react';
 import { Link } from 'react-router';
+import { toSafeExternalUrl } from '../../../lib/safe-url';
 import type { PaginationMeta } from '../../services/types';
 import {
   HYGIENE_ISSUE_LABELS,
@@ -215,15 +216,24 @@ export default function HygieneIssuesSection({
                       </div>
                       {issue.url ? (
                         <div className="min-w-0">
-                          <a
-                            href={issue.url}
-                            target="_blank"
-                            rel="noreferrer"
-                            className="inline-flex max-w-full items-center gap-1 truncate font-mono text-xs text-brand-ink hover:text-brand-hover hover:underline"
-                          >
-                            <span className="truncate">{issue.url}</span>
-                            <ExternalLink className="h-3 w-3 shrink-0" aria-hidden="true" />
-                          </a>
+                          {(() => {
+                            const safeUrl = toSafeExternalUrl(issue.url);
+                            return safeUrl ? (
+                              <a
+                                href={safeUrl}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                className="inline-flex max-w-full items-center gap-1 truncate font-mono text-xs text-brand-ink hover:text-brand-hover hover:underline"
+                              >
+                                <span className="truncate">{issue.url}</span>
+                                <ExternalLink className="h-3 w-3 shrink-0" aria-hidden="true" />
+                              </a>
+                            ) : (
+                              <span className="inline-flex max-w-full truncate font-mono text-xs text-ink-muted">
+                                {issue.url}
+                              </span>
+                            );
+                          })()}
                         </div>
                       ) : (
                         <p className="text-xs italic text-ink-muted">Tanpa URL</p>

@@ -210,3 +210,38 @@ func TestReportService_ExportCSVFormatAndBOM(t *testing.T) {
 		t.Fatalf("admin seharusnya memiliki ScopedOPD kosong, dapat %q", tktStore.lastFilter.ScopedOPD)
 	}
 }
+
+func TestSanitizeCSVText(t *testing.T) {
+	tests := []struct {
+		name string
+		in   string
+		want string
+	}{
+		{name: "empty", in: "", want: ""},
+		{name: "normal text", in: "Dinas Pendidikan", want: "Dinas Pendidikan"},
+		{name: "newlines replaced", in: "baris1\r\nbaris2\nbaris3\rbaris4", want: "baris1 baris2 baris3 baris4"},
+		{name: "leading equals", in: "=SUM(A1:A2)", want: "'=SUM(A1:A2)"},
+		{name: "leading plus", in: "+cmd|' /C calc'!A0", want: "'+cmd|' /C calc'!A0"},
+		{name: "leading at", in: "@foo", want: "'@foo"},
+		{name: "leading tab", in: "\tfoo", want: "'\tfoo"},
+		{name: "leading minus non-numeric", in: "-cmd", want: "'-cmd"},
+		{name: "negative integer preserved", in: "-3", want: "-3"},
+		{name: "negative multi-digit preserved", in: "-120", want: "-120"},
+		{name: "space then equals", in: " =SUM(A1:A2)", want: "' =SUM(A1:A2)"},
+		{name: "multiple spaces then plus", in: "  +cmd", want: "'  +cmd"},
+		{name: "space then at", in: " @foo", want: "' @foo"},
+		{name: "space then tab", in: " \t=1+1", want: "' \t=1+1"},
+		{name: "space then minus non-numeric", in: " -cmd", want: "' -cmd"},
+		{name: "space then negative integer preserved", in: " -3", want: " -3"},
+		{name: "single minus preserved", in: "-", want: "-"},
+		{name: "whitespace only preserved", in: "   ", want: "   "},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := sanitizeCSVText(tc.in); got != tc.want {
+				t.Errorf("sanitizeCSVText(%q) = %q, want %q", tc.in, got, tc.want)
+			}
+		})
+	}
+}

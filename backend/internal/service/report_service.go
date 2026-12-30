@@ -350,11 +350,18 @@ func sanitizeCSVText(s string) string {
 	if cleaned == "" {
 		return ""
 	}
-	switch cleaned[0] {
+	if cleaned[0] == '\t' {
+		return "'" + cleaned
+	}
+	trimmed := strings.TrimLeft(cleaned, " \v\f")
+	if trimmed == "" {
+		return cleaned
+	}
+	switch trimmed[0] {
 	case '=', '+', '@', '\t':
 		return "'" + cleaned
 	case '-':
-		if len(cleaned) > 1 && (cleaned[1] < '0' || cleaned[1] > '9') {
+		if len(trimmed) > 1 && (trimmed[1] < '0' || trimmed[1] > '9') {
 			return "'" + cleaned
 		}
 	}

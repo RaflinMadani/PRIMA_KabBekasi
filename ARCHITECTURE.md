@@ -117,7 +117,7 @@ flowchart LR
 |------------------|--------------|--------------------------|
 | **Go** | `1.27.5` | Kompilasi statis cepat di Windows, primitif konkurensi bawaan (`goroutine`, `channel`, `sync`) ideal untuk worker pool monitoring, standard library kuat (`net/http`, `net/netip`, `crypto/tls`, `encoding/csv`, `log/slog`). |
 | `github.com/go-chi/chi/v5` | `v5.5.0` | Router HTTP ringan yang 100% kompatibel dengan standar `net/http`, mendukung komposisi middleware per grup route tanpa *magic* atau refleksi tersembunyi. |
-| `github.com/jackc/pgx/v5` | `v5.13.0` | Driver & *connection pool* (`pgxpool`) native PostgreSQL berkinerja tinggi dengan dukungan tipe array `TEXT[]`, transaksi eksplisit, dan `pgconn.PgError` (deteksi SQLSTATE `23505`). |
+| `github.com/jackc/pgx/v5` | `v5.14.1` | Driver & *connection pool* (`pgxpool`) native PostgreSQL berkinerja tinggi dengan dukungan tipe array `TEXT[]`, transaksi eksplisit, dan `pgconn.PgError` (deteksi SQLSTATE `23505`). |
 | `github.com/golang-jwt/jwt/v5` | `v5.4.0` | Penandatanganan dan verifikasi token sesi JWT HS256 dengan validasi metode signing dan *issuer* eksplisit. |
 | `golang.org/x/crypto` | `v0.62.0` | Hashing kata sandi standar industri menggunakan `bcrypt` (`bcrypt.DefaultCost`). |
 | `github.com/joho/godotenv` | `v1.5.1` | Memuat file `.env` lokal secara opsional saat startup tanpa menimpa variabel environment OS. |
@@ -129,7 +129,7 @@ flowchart LR
 |------------------|--------------|--------------------------|
 | **React** & `react-dom` | `^19.3.1` | Pustaka UI deklaratif berbasis komponen dengan dukungan hooks modern dan performa render stabil untuk dasbor padat data. |
 | **TypeScript** | `^7.1.2` | Pemeriksaan tipe statis ketat (`strict: true`, `noUncheckedIndexedAccess: true`, `verbatimModuleSyntax: true`) yang menyinkronkan kontrak API backend dan frontend. |
-| **Vite** & `@vitejs/plugin-react` | `^8.4.5` / `^6.4.0` | Dev server HMR instan dan bundler produksi ringan tanpa konfigurasi rumit. |
+| **Vite** & `@vitejs/plugin-react` | `^8.4.6` / `^6.4.0` | Dev server HMR instan dan bundler produksi ringan tanpa konfigurasi rumit. |
 | **React Router** | `^8.5.5` | Routing SPA deklaratif dengan dukungan nested layout (`AppLayout`, `ProtectedRoute`), sinkronisasi query URL (`useSearchParams`), dan navigasi terprogram. |
 | `@tanstack/react-query` | `^5.109.0` | Manajemen *server-state* deklaratif (caching `staleTime` 30 detik, *smart retry* menolak 4xx, `keepPreviousData`, `refetchInterval` otomatis untuk batch monitoring, invalidasi lintas domain, & `queryClient.clear()` untuk isolasi sesi RBAC). |
 | `@tanstack/react-query-devtools` | `^5.109.0` | *(devDependencies)* Inspektor cache & query yang hanya dirender saat `import.meta.env.DEV` sehingga tidak masuk ke *production bundle*. |
@@ -767,7 +767,7 @@ Setiap aksi pembuatan tiket (`Create`), perubahan status/eskalasi/prioritas/penu
 ### 6.6 Modul Pelaporan & Ekspor (`internal/service/report_service.go`)
 - **Ekspor CSV Murni Go (`encoding/csv`):** Menghasilkan 3 laporan (`prima-services-YYYYMMDD.csv`, `prima-similarity-YYYYMMDD.csv`, `prima-tickets-YYYYMMDD.csv`) dengan prefix **UTF-8 BOM (`0xEF 0xBB 0xBF`)** agar Microsoft Excel di Windows otomatis membaca karakter UTF-8 dengan kolom rapi.
 - **Konversi Zona Waktu WIB (`UTC+7`):** Seluruh kolom stempel waktu pada CSV diformat ke `YYYY-MM-DD HH:MM:SS WIB` (`time.FixedZone("WIB", 7*3600)`).
-- **Sanitasi *CSV Formula Injection* (`sanitizeCSVText`):** Mengganti karakter baris baru (`\r`/`\n`) dengan spasi, dan menambahkan prefiks apostrof (`'`) pada teks bebas yang diawali `=`, `+`, `@`, `\t`, atau `-` yang diikuti karakter non-digit agar tidak dieksekusi sebagai rumus berbahaya oleh Excel.
+- **Sanitasi *CSV Formula Injection* (`sanitizeCSVText`):** Mengganti karakter baris baru (`\r`/`\n`) dengan spasi, dan menambahkan prefiks apostrof (`'`) pada teks bebas yang diawali `\t` atau — setelah mengabaikan whitespace di sisi kiri (`strings.TrimLeft`) — diawali `=`, `+`, `@`, `\t`, atau `-` yang diikuti karakter non-digit agar tidak dieksekusi sebagai rumus berbahaya oleh Excel (angka negatif valid tetap dipertahankan).
 - **Ekspor PDF Laporan Eksekutif & Fallback Cetak (`exportExecutivePdf.ts` & `@media print`):** Halaman Dashboard menyediakan tombol **Ekspor PDF** yang menghasilkan file unduhan langsung `prima-laporan-eksekutif-YYYYMMDD.pdf` berformat **A4 Landscape** (`jsPDF` + `jsPDF-AutoTable`) lengkap dengan kop berlogo PRIMA, ringkasan KPI, tabel Layanan Prioritas Bermasalah dengan auto-wrap dan pengulangan header per halaman, serta footer `Halaman X dari Y` tanpa header/footer URL bawaan browser. Sebagai cadangan jika pengguna tetap menekan `Ctrl+P`, stylesheet `@media print` di `frontend/src/index.css` diatur ke `A4 landscape` dengan `margin: 0` dan padding internal `12mm`.
 
 ---

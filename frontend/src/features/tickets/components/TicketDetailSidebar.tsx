@@ -1,6 +1,7 @@
 import { ExternalLink, Globe, Info, Loader2, SlidersHorizontal, UserCheck } from 'lucide-react';
 import { Link } from 'react-router';
 import { formatDateTimeWIB } from '../../../lib/format-date';
+import { toSafeExternalUrl } from '../../../lib/safe-url';
 import { formatUserIdentity } from '../../auth/types';
 import {
   ESCALATION_TARGET_LABELS,
@@ -57,15 +58,24 @@ export default function TicketDetailSidebar({
           <p className="text-xs text-ink-muted">{ticket.opd_name}</p>
           {ticket.service_url ? (
             <div className="min-w-0">
-              <a
-                href={ticket.service_url}
-                target="_blank"
-                rel="noreferrer"
-                className="inline-flex max-w-full items-center gap-1 truncate font-mono text-xs text-brand-ink hover:text-brand-hover hover:underline"
-              >
-                <span className="truncate">{ticket.service_url}</span>
-                <ExternalLink className="h-3 w-3 shrink-0" aria-hidden="true" />
-              </a>
+              {(() => {
+                const safeUrl = toSafeExternalUrl(ticket.service_url);
+                return safeUrl ? (
+                  <a
+                    href={safeUrl}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="inline-flex max-w-full items-center gap-1 truncate font-mono text-xs text-brand-ink hover:text-brand-hover hover:underline"
+                  >
+                    <span className="truncate">{ticket.service_url}</span>
+                    <ExternalLink className="h-3 w-3 shrink-0" aria-hidden="true" />
+                  </a>
+                ) : (
+                  <span className="inline-flex max-w-full truncate font-mono text-xs text-ink-muted">
+                    {ticket.service_url}
+                  </span>
+                );
+              })()}
             </div>
           ) : (
             <p className="text-xs italic text-ink-muted">Tanpa URL publik</p>

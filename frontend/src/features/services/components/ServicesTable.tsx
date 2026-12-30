@@ -9,6 +9,7 @@ import {
   ShieldAlert,
 } from 'lucide-react';
 import { Link } from 'react-router';
+import { toSafeExternalUrl } from '../../../lib/safe-url';
 import HealthStatusBadge from '../../monitoring/HealthStatusBadge';
 import {
   CATEGORY_LABELS,
@@ -115,15 +116,24 @@ export default function ServicesTable({
                       </div>
                       {item.url ? (
                         <div className="min-w-0">
-                          <a
-                            href={item.url}
-                            target="_blank"
-                            rel="noreferrer"
-                            className="inline-flex max-w-full items-center gap-1 truncate font-mono text-xs text-brand-ink hover:text-brand-hover hover:underline"
-                          >
-                            <span className="truncate">{item.url}</span>
-                            <ExternalLink className="h-3 w-3 shrink-0" aria-hidden="true" />
-                          </a>
+                          {(() => {
+                            const safeUrl = toSafeExternalUrl(item.url);
+                            return safeUrl ? (
+                              <a
+                                href={safeUrl}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                className="inline-flex max-w-full items-center gap-1 truncate font-mono text-xs text-brand-ink hover:text-brand-hover hover:underline"
+                              >
+                                <span className="truncate">{item.url}</span>
+                                <ExternalLink className="h-3 w-3 shrink-0" aria-hidden="true" />
+                              </a>
+                            ) : (
+                              <span className="inline-flex max-w-full truncate font-mono text-xs text-ink-muted">
+                                {item.url}
+                              </span>
+                            );
+                          })()}
                         </div>
                       ) : (
                         <p className="text-xs italic text-ink-muted">Tanpa URL</p>

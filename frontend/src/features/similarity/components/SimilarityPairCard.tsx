@@ -1,6 +1,7 @@
 import { CheckCircle2, ClipboardEdit, ExternalLink, Link2, Tag, Ticket } from 'lucide-react';
 import { Link } from 'react-router';
 import { formatDateTimeWIB } from '../../../lib/format-date';
+import { toSafeExternalUrl } from '../../../lib/safe-url';
 import { LIFECYCLE_LABELS } from '../../services/types';
 import {
   SIMILARITY_CATEGORY_LABELS,
@@ -65,15 +66,24 @@ function ServiceColumn({
 
       {svc.url ? (
         <div className="mt-1.5 min-w-0">
-          <a
-            href={svc.url}
-            target="_blank"
-            rel="noreferrer"
-            className="inline-flex max-w-full items-center gap-1 truncate font-mono text-xs text-brand-ink hover:text-brand-hover hover:underline"
-          >
-            <span className="truncate">{svc.url}</span>
-            <ExternalLink className="h-3 w-3 shrink-0" aria-hidden="true" />
-          </a>
+          {(() => {
+            const safeUrl = toSafeExternalUrl(svc.url);
+            return safeUrl ? (
+              <a
+                href={safeUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-flex max-w-full items-center gap-1 truncate font-mono text-xs text-brand-ink hover:text-brand-hover hover:underline"
+              >
+                <span className="truncate">{svc.url}</span>
+                <ExternalLink className="h-3 w-3 shrink-0" aria-hidden="true" />
+              </a>
+            ) : (
+              <span className="inline-flex max-w-full truncate font-mono text-xs text-ink-muted">
+                {svc.url}
+              </span>
+            );
+          })()}
         </div>
       ) : (
         <p className="mt-1.5 text-xs italic text-ink-muted">Tanpa URL</p>

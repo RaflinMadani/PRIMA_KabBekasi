@@ -28,6 +28,7 @@ import { useTicketsQuery } from '../features/tickets/queries';
 import type { TicketDetail, TicketPrefill } from '../features/tickets/types';
 import { ApiError } from '../lib/api-client';
 import { formatDateWIB, formatObservationTime } from '../lib/format-date';
+import { toSafeExternalUrl } from '../lib/safe-url';
 
 function buildHealthTicketPrefill(
   service: ServiceItem,
@@ -267,16 +268,26 @@ export default function ServiceDetailPage() {
           </p>
           {service.url ? (
             <div className="pt-0.5">
-              <a
-                href={service.url}
-                target="_blank"
-                rel="noreferrer"
-                className="inline-flex items-center gap-1.5 font-mono text-xs font-medium text-brand-ink hover:text-brand-hover hover:underline"
-              >
-                <Globe className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-                <span className="break-all">{service.url}</span>
-                <ExternalLink className="h-3 w-3 shrink-0" aria-hidden="true" />
-              </a>
+              {(() => {
+                const safeUrl = toSafeExternalUrl(service.url);
+                return safeUrl ? (
+                  <a
+                    href={safeUrl}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="inline-flex items-center gap-1.5 font-mono text-xs font-medium text-brand-ink hover:text-brand-hover hover:underline"
+                  >
+                    <Globe className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                    <span className="break-all">{service.url}</span>
+                    <ExternalLink className="h-3 w-3 shrink-0" aria-hidden="true" />
+                  </a>
+                ) : (
+                  <span className="inline-flex items-center gap-1.5 font-mono text-xs font-medium text-ink-muted">
+                    <Globe className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                    <span className="break-all">{service.url}</span>
+                  </span>
+                );
+              })()}
             </div>
           ) : (
             <p className="text-xs italic text-ink-muted">Layanan tidak memiliki URL publik</p>
