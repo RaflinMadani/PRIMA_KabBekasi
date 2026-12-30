@@ -189,7 +189,8 @@ backend/
 └── internal/
     ├── auth/
     │   ├── context.go                   # Konstanta 3 role (admin_kominfo, tim_csirt, operator_opd) & context Identity
-    │   └── jwt.go                       # CookieName ("prima_session"), Claims, TokenManager (Sign/Verify HS256)
+    │   ├── jwt.go                       # CookieName ("prima_session"), Claims, TokenManager (Sign/Verify HS256)
+    │   └── sso.go                       # Interface SSOProvider & StubSSOProvider (kesiapan OAuth2/OIDC)
     ├── config/
     │   ├── config.go                    # Config.Load(), validasi APP_ENV/DATABASE_URL/CORS/JWT_SECRET/AUTH_RATE_LIMIT_*/MONITOR_*/TELEGRAM_*
     │   └── config_test.go               # Unit test validasi MONITOR_DEV_ALLOWLIST_HOSTS, AUTH_RATE_LIMIT_*, & TELEGRAM_*
@@ -229,8 +230,10 @@ backend/
     │   ├── hygiene_handler.go           # /hygiene/summary, /hygiene/issues
     │   ├── similarity_handler.go        # /similarity/run, /similarity/pairs, /similarity/pairs/{id}/review
     │   ├── ticket_handler.go            # /tickets, /tickets/assignees, /{id}, /{id}/status, /{id}/comments (+ 409)
-    │   ├── report_handler.go            # /reports/services.csv, /reports/similarity.csv, /reports/tickets.csv
-    │   └── notification_handler.go      # GET /notifications/telegram/status & POST /notifications/telegram/test (admin_kominfo)
+    │   ├── report_handler.go            # /reports/services.csv, /reports/similarity.csv, /reports/tickets.csv, /reports/tickets.json
+    │   ├── notification_handler.go      # GET /notifications/telegram/status & POST /notifications/telegram/test (admin_kominfo)
+    │   ├── user_handler.go              # CRUD /users, PATCH /users/{id}/status, POST /users/{id}/reset-password (admin_kominfo)
+    │   └── user_handler_test.go         # Unit test RBAC manajemen user & stub endpoint SSO
     ├── service/
     │   ├── auth_service.go              # Verifikasi bcrypt, penerbitan JWT, update last_login_at
     │   ├── health_service.go            # Cek Ping DB (timeout 3s), versi PostgreSQL, & cek 6 tabel inti
@@ -239,7 +242,9 @@ backend/
     │   ├── hygiene_service.go           # Orkestrasi audit hygiene, filter & pagination isu, scope operator_opd
     │   ├── similarity_service.go        # Orkestrasi ComputePairs + SyncPairs & validasi review manusia
     │   ├── ticket_service.go            # State machine, RBAC 3 role, eskalasi CSIRT, penyusunan log audit
-    │   └── report_service.go            # Encoder CSV UTF-8 BOM, format WIB, sanitasi CSV formula injection
+    │   ├── report_service.go            # Encoder CSV UTF-8 BOM, format WIB, sanitasi CSV formula injection, & ExportTicketsJSON
+    │   ├── user_service.go              # CRUD user, normalisasi email/OPD, guard anti-lockout, reset sandi lokal
+    │   └── user_service_test.go         # Unit test manajemen user, SSO, anti-lockout, & reset sandi
     └── repository/
         ├── health_repository.go         # Ping, server_version, to_regclass cek tabel inti
         ├── user_repository.go           # FindByUsername, FindByID, UpdateLastLogin, ListActiveAssignees, EnsureAdmin
@@ -397,19 +402,22 @@ erDiagram
     tickets ||--o{ ticket_logs : "ticket_id (RESTRICT)"
 ```
 
-### 5.2 Spesifikasi Detail 6 Tabel Inti (Kondisi Final Pasca Migrasi `001`–`004`)
+### 5.2 Spesifikasi Detail 6 Tabel Inti (Kondisi Final Pasca Migrasi `001`–`005`)
 
 #### 1. Tabel `users`
-Menyimpan akun pengguna dan peran akses RBAC.
+Menyimpan akun pengguna, peran akses RBAC, dan kesiapan identitas SSO.
 
 | Kolom | Tipe Data | Null / Default | Keterangan & Constraint |
 |-------|-----------|----------------|-------------------------|
 | `id` | `BIGINT` | `NOT NULL`, `GENERATED ALWAYS AS IDENTITY` | Primary Key. |
 | `username` | `VARCHAR(50)` | `NOT NULL` | `CHECK (username ~ '^[a-z0-9_.]{3,50}$')`; unik case-insensitive via `uq_users_username`. |
-| `password_hash` | `VARCHAR(255)` | `NOT NULL` | Hash `bcrypt` (tidak pernah diserialisasi ke JSON: `json:"-"`). |
+| `password_hash` | `VARCHAR(255)` | `NULL` *(wajib untuk `local`)* | Hash `bcrypt` (tidak pernah diserialisasi ke JSON: `json:"-"`). Nullable khusus `auth_provider = 'sso'` (`chk_users_auth_credentials`). |
 | `full_name` | `VARCHAR(120)` | `NOT NULL` | Nama lengkap tampilan pengguna. |
+| `email` | `VARCHAR(160)` | `NULL` | *(Migrasi 005)* `CHECK (email IS NULL OR btrim(email) <> '')`; unik case-insensitive via partial index `uq_users_email`. |
 | `role` | `VARCHAR(20)` | `NOT NULL`, `'operator_opd'` | `CHECK (role IN ('admin_kominfo', 'tim_csirt', 'operator_opd'))`. |
 | `opd_name` | `VARCHAR(160)` | `NULL` | Wajib terisi jika `role = 'operator_opd'` (`chk_users_operator_has_opd`). |
+| `auth_provider` | `VARCHAR(20)` | `NOT NULL`, `'local'` | *(Migrasi 005)* `CHECK (auth_provider IN ('local', 'sso'))`. |
+| `external_subject_id` | `VARCHAR(255)` | `NULL` | *(Migrasi 005)* Klaim `sub` IdP OAuth2/OIDC (wajib jika `auth_provider = 'sso'`); unik via `uq_users_external_subject`. |
 | `is_active` | `BOOLEAN` | `NOT NULL`, `TRUE` | Status aktif akun; akun nonaktif ditolak login & `/auth/me`. |
 | `last_login_at` | `TIMESTAMPTZ` | `NULL` | Diperbarui setiap login berhasil. |
 | `created_at` | `TIMESTAMPTZ` | `NOT NULL`, `now()` | Waktu pembuatan akun. |
@@ -571,6 +579,7 @@ Log kronologi tindak lanjut bersifat **append-only** untuk seluruh perubahan pad
 | 2 | `002_health_checks_metadata.sql` | Transaksional | Menambahkan kolom `final_url VARCHAR(500)` dan `ssl_issuer VARCHAR(255)` pada `health_checks` untuk mencatat tujuan akhir redirect dan penerbit sertifikat TLS/SSL. |
 | 3 | `003_similarity_metadata.sql` | Transaksional | Menambahkan kolom `category`, `shared_keywords`, `description_cosine`, `same_url` pada `similarity_pairs`; memigrasikan `review_status` ke istilah resmi Bahasa Indonesia (`perlu_ditinjau`, `duplikat_dikonfirmasi`, `irisan_rekomendasi_integrasi`, `beda_fungsi_abaikan`); menambahkan index `idx_similarity_pairs_category_score`. |
 | 4 | `004_tickets_metadata.sql` | Transaksional | Membuat sequence `seq_ticket_code`; menambahkan kolom lintas pilar (`source`, `similarity_pair_id`, `hygiene_issue_type`, `escalated_at`) pada `tickets`; membuat partial unique index `uq_tickets_active_service_category`; memperluas `chk_ticket_logs_action` dengan `'priority_changed'`. |
+| 5 | `005_users_management_and_sso.sql` | Transaksional | Menambahkan `email`, `auth_provider` (`'local' \| 'sso'`), `external_subject_id` pada `users`; mengubah `password_hash` menjadi nullable khusus `sso`; menambahkan `chk_users_email_not_blank`, `chk_users_auth_provider`, `chk_users_auth_credentials`, partial unique index `uq_users_email` & `uq_users_external_subject`, serta index `idx_users_is_active` & `idx_users_opd_name`. |
 
 ---
 
@@ -1016,19 +1025,20 @@ Frontend diorganisasi berdasarkan arsitektur berlapis *Feature Slices* (`pages/`
 - `src/features/monitoring/` — `api.ts`, `queries.ts` (dashboard summary, polling otomatis batch run via `refetchInterval` 1.500 ms saat aktif + auto-invalidasi saat selesai, mutasi `run-all` & cek tunggal), `HealthStatusBadge.tsx`, `LatencyChart.tsx`, serta `components/` (`DashboardExportToolbar.tsx`, `DashboardGovernancePanel.tsx`, `DashboardPriorityIssuesTable.tsx`, `DashboardTelemetryPanel.tsx`).
 - `src/features/hygiene/` — `api.ts`, `queries.ts` (summary + issues `keepPreviousData`), `types.ts`, serta `components/` (`HygieneSummaryCards.tsx`, `HygieneOpdRankingsTable.tsx`, `HygieneIssuesSection.tsx`, `hygieneStyle.ts`).
 - `src/features/similarity/` — `api.ts`, `queries.ts` (pairs list, mutasi `run` & `review`), `types.ts`, `SimilarityReviewModal.tsx`, serta `components/` (`SimilarityKpiAndFilterBar.tsx`, `SimilarityPairCard.tsx`).
-- `src/features/tickets/` — `api.ts`, `queries.ts` (list, detail, assignees, create/status/comment mutations), `types.ts`, `TicketBadges.tsx`, `CreateTicketModal.tsx` (menjaga penanganan `409 Conflict` & `err.details`), serta `components/` (`TicketsSummaryAndFilterBar.tsx`, `TicketsTable.tsx`, `TicketWorkflowPanel.tsx`, `TicketAuditTimeline.tsx`, `TicketDetailSidebar.tsx`, `CreateTicketServiceField.tsx`, `CreateTicketEscalationFields.tsx`).
-- `src/features/reports/` — `api.ts` (helper `downloadServicesReportCsv`, `downloadSimilarityReportCsv`, `downloadTicketsReportCsv` berbasis `fetch` Blob timeout 20 detik, ekstraksi nama file `Content-Disposition`, dan pelepasan `URL.revokeObjectURL`) serta **`exportExecutivePdf.ts`** (ekspor langsung PDF Laporan Eksekutif A4 Landscape memakai `jsPDF` + `jsPDF-AutoTable`).
+- `src/features/tickets/` — `api.ts`, `permissions.ts` (helper RBAC 1:1 dengan `ticket_service.go`), `queries.ts` (list, detail, assignees, create/status/comment mutations), `types.ts`, `TicketBadges.tsx`, `CreateTicketModal.tsx` (menjaga penanganan `409 Conflict` & `err.details`), serta `components/` (`TicketsSummaryAndFilterBar.tsx`, `TicketsTable.tsx`, `TicketWorkflowPanel.tsx`, `TicketAuditTimeline.tsx`, `TicketDetailSidebar.tsx`, `CreateTicketServiceField.tsx`, `CreateTicketEscalationFields.tsx`).
+- `src/features/users/` — `api.ts`, `queries.ts` (invalidasi `queryKeys.users.all` dan `queryKeys.tickets.assignees()`), `types.ts`, serta `components/` (`UsersFilterBar.tsx`, `UsersTable.tsx`, `UserFormModal.tsx`, `ResetPasswordModal.tsx`).
+- `src/features/reports/` — `api.ts` (helper `downloadServicesReportCsv`, `downloadSimilarityReportCsv`, `downloadTicketsReportCsv`, serta `fetchTicketsReportJson` untuk ekspor non-paginasi) dan **`exportExecutivePdf.ts`** (`exportExecutivePdf` & `exportTicketsReportPdf` memakai `jsPDF` + `jsPDF-AutoTable`).
 - `src/hooks/` — Shared utility hooks (`useDebouncedValue.ts` pengganti pola `useEffect` + `setTimeout` berulang di halaman pencarian/daftar).
 - `src/components/layout/` — `AppLayout.tsx` (dengan `.skip-link`), `Sidebar.tsx` (logo resmi PRIMA di atas & logo Diskominfo di footer), `Header.tsx`.
 - `src/components/ui/` — `Toast.tsx` (`ToastProvider` & `useToast` untuk notifikasi non-blokir terpusat) dan `CursorLogoTrail.tsx` (efek siluet kursor opsional yang nonaktif otomatis pada perangkat sentuh dan `prefers-reduced-motion`).
-- `src/pages/` — 7 halaman utama orkestrator tipis (`< 400` baris/berkas): `DashboardPage`, `ServicesPage`, `ServiceDetailPage`, `DataHygienePage`, `SimilarityPage`, `TicketsPage`, `TicketDetailPage`, ditambah `LoginPage` dan `NotFoundPage`.
-- `src/lib/` — `api-client.ts`, `query-client.ts`, `query-keys.ts`, `format-date.ts`; `src/config/` — `env.ts`, `navigation.ts`; `src/types/api.ts`.
+- `src/pages/` — 8 halaman utama orkestrator tipis (`< 400` baris/berkas): `DashboardPage`, `ServicesPage`, `ServiceDetailPage`, `DataHygienePage`, `SimilarityPage`, `TicketsPage`, `TicketDetailPage`, `UsersPage`, ditambah `LoginPage` dan `NotFoundPage`.
+- `src/lib/` — `api-client.ts`, `query-client.ts`, `query-keys.ts`, `format-date.ts`, `safe-url.ts`; `src/config/` — `env.ts`, `navigation.ts`; `src/types/api.ts`.
 
 ### 9.2 API Client Terpusat (`src/lib/api-client.ts`) & TanStack Query v5 (`query-client.ts`, `query-keys.ts`)
 Seluruh panggilan REST JSON melewati objek tunggal `apiClient` (`get`, `post`, `put`, `patch`, `delete`) yang dikonsumsi secara deklaratif melalui **TanStack Query v5** (`@tanstack/react-query`):
 - **Cookie & Timeout:** Selalu mengirim `credentials: 'include'` dan `AbortSignal.timeout` (default `10.000 ms`; dapat dioverride per operasi panjang: `checkSingleService` `45.000 ms`, `runSimilarityAnalysis` `30.000 ms`, `importServicesCSV` `60.000 ms`, `downloadCsv` `20.000 ms`), digabungkan via `AbortSignal.any` dengan `signal` pembatalan otomatis dari TanStack Query.
 - **Konfigurasi `QueryClient` (`src/lib/query-client.ts`):** Menerapkan `staleTime: 30_000` (30 detik), `refetchOnWindowFocus: false`, serta *smart retry* yang mengembalikan `false` untuk `ApiError` berstatus `400, 401, 403, 404, 409, 422, 429` dan maksimal `1` kali percobaan ulang untuk kesalahan jaringan/5xx.
-- **Query Keys Terpusat (`src/lib/query-keys.ts`):** Menyediakan *typed query key factory* untuk seluruh 7 domain (`health`, `dashboard`, `monitoring`, `services`, `hygiene`, `similarity`, `tickets`) sehingga invalidasi cache lintas domain konsisten dan aman tipe.
+- **Query Keys Terpusat (`src/lib/query-keys.ts`):** Menyediakan *typed query key factory* untuk seluruh 8 domain (`health`, `dashboard`, `monitoring`, `services`, `hygiene`, `similarity`, `tickets`, `users`) sehingga invalidasi cache lintas domain konsisten dan aman tipe.
 - **Error Terstruktur (`ApiError`):** Membawa `code`, `message`, `status`, dan `details?: Record<string, unknown>` (dimanfaatkan untuk membaca `existing_ticket_id` & `existing_ticket_code` saat `409 Conflict` maupun `retry_after_seconds` saat `429 Too Many Requests`).
 - **Penanganan `401` Bebas Redirect Loop & Isolasi Cache:** Callback global `setOnUnauthorized` hanya dipicu saat status `401` berasal dari endpoint non-autentikasi (`path !== '/auth/login' && path !== '/auth/me'`), dan langsung memanggil `queryClient.clear()` bersamaan dengan `setUser(null)`.
 
@@ -1036,14 +1046,14 @@ Seluruh panggilan REST JSON melewati objek tunggal `apiClient` (`get`, `post`, `
 - **`AuthProvider`, `QueryClientProvider`, & `ProtectedRoute`:** `src/main.tsx` membungkus `<App />` dengan `<QueryClientProvider client={queryClient}>` (dan `<ReactQueryDevtools />` khusus `import.meta.env.DEV`). Saat aplikasi dimuat, `AuthProvider` memanggil `GET /api/v1/auth/me` dan menjamin pembersihan cache `queryClient.clear()` pada `logout()`, `login()`, serta callback `401`. `ProtectedRoute` menampilkan indikator verifikasi sesi saat `isLoading`, dan mengalihkan ke `/login` sambil menyimpan `state.from` bila belum terautentikasi.
 - **Definisi Rute (`src/App.tsx`):**
   - Publik: `/login`
-  - Terproteksi dalam `AppLayout`: `/` & `/monitoring` (`DashboardPage`), `/services` (`ServicesPage`), `/services/:id` (`ServiceDetailPage`), `/hygiene` (`DataHygienePage`), `/similarity` (`SimilarityPage`), `/tickets` (`TicketsPage`), `/tickets/:id` (`TicketDetailPage`).
+  - Terproteksi dalam `AppLayout`: `/` & `/monitoring` (`DashboardPage`), `/services` (`ServicesPage`), `/services/:id` (`ServiceDetailPage`), `/hygiene` (`DataHygienePage`), `/similarity` (`SimilarityPage`), `/tickets` (`TicketsPage`), `/tickets/:id` (`TicketDetailPage`), dan `/users` (`UsersPage`, dijaga `ProtectedRoute allowedRoles={['admin_kominfo']}`).
   - Alias redirect rute lama: `/data-hygiene` → `/hygiene`, `/rasionalisasi` → `/similarity`, `/tiket` → `/tickets`.
 - **Kerangka Layout & Sidebar Tetap:** `AppLayout` menggunakan `h-screen overflow-hidden` dengan area konten utama (`<main>`) bergulir independen (`overflow-y-auto overscroll-y-contain`). `Sidebar` tetap setinggi layar (`lg:sticky lg:top-0 h-screen select-none`) menampilkan identitas PRIMA, navigasi 2 bagian, serta logo resmi `/logo-diskominfo.png` di footer.
 
 ### 9.4 Sistem Desain EMQX-Warm Emerald, Identitas Visual, Ekspor PDF, & Perbaikan UX
 - **Sistem Desain EMQX-Warm Emerald (`src/index.css` & `index.html`):** Seluruh token desain dipusatkan pada blok `@theme` Tailwind CSS v4 (latar `#F7F6F2`, permukaan `#FFFDF9`, sidebar `#182320`, aksen primer emerald `#0B7B5E`, serta semantik status dengan rasio kontras WCAG AA `>= 4.5:1`), dipadukan dengan tipografi 3 font (`Plus Jakarta Sans` untuk display, `IBM Plex Sans` untuk teks body/tabel, `JetBrains Mono` untuk data numerik/URL). Aksesibilitas didukung oleh `.skip-link`, indikator `:focus-visible` kontras tinggi, `cursor: pointer` pada lapisan base, dan penghormatan `prefers-reduced-motion`.
 - **Identitas Visual & Pemisahan Peran Logo (`frontend/public/`):** Aset logo resmi PRIMA (`logo-prima.png` untuk `LoginPage`, `logo-prima-mark.png` untuk lencana `Sidebar` dan kop PDF, serta `favicon-prima.png` untuk tab browser) digunakan sebagai identitas aplikasi, terpisah secara konsisten dari `logo-diskominfo.png` yang berfungsi sebagai identitas instansi di footer Sidebar, footer Login, dan `CursorLogoTrail`.
-- **Ekspor PDF Laporan Eksekutif (`src/features/reports/exportExecutivePdf.ts`):** Menghasilkan file unduhan langsung `prima-laporan-eksekutif-YYYYMMDD.pdf` berformat A4 Landscape (297mm x 210mm, margin 14mm) berisi kop berlogo PRIMA, ringkasan KPI 2 baris, tabel Layanan Prioritas Bermasalah via `jspdf-autotable` (`overflow: 'linebreak'`, `showHead: 'everyPage'`, `rowPageBreak: 'avoid'`, empty state rapi), dan footer `Halaman X dari Y` tanpa watermark URL/timestamp browser. Fallback `@media print` di `src/index.css` juga disetel ke A4 Landscape (`margin: 0` + padding body `12mm`) dengan pembungkusan baris teks dan URL panjang.
+- **Ekspor PDF Laporan Eksekutif (`src/features/reports/exportExecutivePdf.ts`):** Menghasilkan file unduhan langsung `prima-laporan-eksekutif-YYYYMMDD.pdf` berformat A4 Landscape (297mm x 210mm, margin 14mm) berisi kop berlogo PRIMA (dengan label `Cakupan OPD` bila dicetak oleh `operator_opd`), ringkasan KPI 2 baris (termasuk rekap tiket semua status), tabel Layanan Prioritas Bermasalah, dan seksi **Rekapitulasi Tiket Insiden (Semua Status)** via `jspdf-autotable` (`overflow: 'linebreak'`, `showHead: 'everyPage'`, `rowPageBreak: 'avoid'`, empty state rapi), serta fungsi `exportTicketsReportPdf` untuk tombol **Ekspor PDF** di halaman `TicketsPage` (`prima-laporan-tiket-YYYYMMDD.pdf`). Fallback `@media print` di `src/index.css` juga disetel ke A4 Landscape (`margin: 0` + padding body `12mm`) dengan pembungkusan baris teks dan URL panjang.
 - **Standardisasi Waktu WIB (`src/lib/format-date.ts`):** Menggunakan `Intl.DateTimeFormat` dengan `timeZone: 'Asia/Jakarta'` untuk format konsisten tanpa detik: `formatDateTimeWIB` (`"24 Des 2026, 13.59"`), `formatObservationTime` (`"Pengamatan : 24 Des 2026, 13.59"`), dan `formatDateWIB` (`"24 Des 2026"`).
 - **Perbaikan Alur UX Lintas Halaman:**
   - **Dashboard ke Katalog (`DashboardPage` & `ServicesPage`):** Seluruh 6 kartu status pemantauan (`UP`, `Lambat`, `DOWN`, `Belum Dicek`, `SSL Kritis`, `Anomali Konten`) dapat diklik menuju `/services?health_status=...` dan disinkronkan dua arah melalui `useSearchParams` dengan dropdown Filter Kesehatan.
@@ -1165,7 +1175,7 @@ Repositori dilengkapi pipeline CI otomatis yang berjalan pada setiap `push` ke c
 - **Keamanan & Efisiensi Pipeline:** Menggunakan izin minimal (`permissions: contents: read`) dan `concurrency` dengan `cancel-in-progress: true` untuk membatalkan eksekusi usang pada PR/ref yang sama.
 - **Job `backend` (`Backend (Go)`, `ubuntu-latest`):** Menyiapkan Go berdasarkan `backend/go.mod` dengan cache `backend/go.sum`, lalu menjalankan `go vet ./...`, `go test -race -count=1 ./...`, dan `go build ./cmd/api ./cmd/seed ./cmd/mocksite`.
 - **Job `frontend` (`Frontend (React + TypeScript)`, `ubuntu-latest`):** Menyiapkan Node.js `22` dengan cache `frontend/package-lock.json`, lalu menjalankan `npm ci`, `npm run typecheck`, dan `npm run build`.
-- **Job `e2e` (`E2E (Playwright Multi-Role)`, `ubuntu-latest`):** Menjalankan service container `postgres:16-alpine` (healthcheck `pg_isready`), menerapkan migrasi `001`–`004`, melakukan build & seeding `seed -e2e-users -csv ./seed/sandbox_mock_services.csv`, menghidupkan `mocksite`, mock Telegram server, `api`, dan `vite preview` dengan readiness check, memasang Chromium Playwright, menjalankan `npm run test:e2e`, serta mengunggah `frontend/playwright-report/` dan `frontend/test-results/` melalui `actions/upload-artifact@v4` bila terjadi kegagalan (`if: failure()`).
+- **Job `e2e` (`E2E (Playwright Multi-Role)`, `ubuntu-latest`):** Menjalankan service container `postgres:16-alpine` (healthcheck `pg_isready`), menerapkan migrasi `001`–`005`, melakukan build & seeding `seed -e2e-users -csv ./seed/sandbox_mock_services.csv`, menghidupkan `mocksite`, mock Telegram server, `api`, dan `vite preview` dengan readiness check, memasang Chromium Playwright, menjalankan `npm run test:e2e`, serta mengunggah `frontend/playwright-report/` dan `frontend/test-results/` melalui `actions/upload-artifact@v4` bila terjadi kegagalan (`if: failure()`).
 
 ---
 
@@ -1174,16 +1184,15 @@ Repositori dilengkapi pipeline CI otomatis yang berjalan pada setiap `push` ke c
 ### 12.1 Batasan Arsitektur Saat Ini
 Secara objektif, versi berjalan saat ini memiliki beberapa batasan ruang lingkup yang disengaja untuk menjaga fokus implementasi inti:
 1. **Skala Single-Node Lokal (Windows):** Status progres batch monitoring (`runState`) dan state *sliding-window* rate limiter login (`middleware/ratelimit.go`) disimpan di memori proses Go (`sync.Mutex`), sehingga dirancang untuk satu instansi backend aktif (*single-node*), bukan multi-replika terdistribusi.
-2. **Manajemen Akun Pengguna Belum Memiliki UI:** Pembuatan akun awal dilayani via CLI `cmd/seed` atau langsung di PostgreSQL; belum tersedia halaman UI manajemen user (tambah/edit/nonaktifkan akun `tim_csirt` atau `operator_opd` serta reset password mandiri).
-3. **Notifikasi Eksternal Fokus Telegram:** Integrasi webhook notifikasi otomatis saat ini mendukung Telegram Bot API (dengan anti-spam cooldown dan endpoint uji admin); kanal tambahan seperti WhatsApp atau email belum diimplementasikan.
-4. **Entitas OPD Berupa Atribut Teks (`opd_name`):** Nama OPD disimpan terdenormalisasi di `users` dan `services` (belum dipisah ke tabel master `opds`), sehingga konsistensi penulisan nama OPD bergantung pada standar penamaan katalog Pemdigi.
-5. **Retensi Riwayat `health_checks`:** Belum ada mekanisme pemangkasan (*pruning*) atau partisi otomatis untuk pertumbuhan baris `health_checks` jangka panjang (multi-tahun).
+2. **Notifikasi Eksternal Fokus Telegram:** Integrasi webhook notifikasi otomatis saat ini mendukung Telegram Bot API (dengan anti-spam cooldown dan endpoint uji admin); kanal tambahan seperti WhatsApp atau email belum diimplementasikan.
+3. **Entitas OPD Berupa Atribut Teks (`opd_name`):** Nama OPD disimpan terdenormalisasi di `users` dan `services` (belum dipisah ke tabel master `opds`), sehingga konsistensi penulisan nama OPD bergantung pada standar penamaan katalog Pemdigi.
+4. **Retensi Riwayat `health_checks`:** Belum ada mekanisme pemangkasan (*pruning*) atau partisi otomatis untuk pertumbuhan baris `health_checks` jangka panjang (multi-tahun).
 
 ### 12.2 Peta Jalan Pengembangan Fase Berikutnya (Roadmap)
 
 | Prioritas | Inisiatif Pengembangan | Nilai Tambah Operasional |
 |-----------|------------------------|--------------------------|
-| **Fase Lanjutan 1** | **Manajemen User & Audit Login di UI** | Halaman khusus `admin_kominfo` untuk membuat akun `tim_csirt` dan `operator_opd`, rotasi kata sandi, serta menonaktifkan akun secara mandiri tanpa akses CLI/DB. |
+| **Fase Lanjutan 1** | **Manajemen User & Kesiapan SSO *(Sudah Diimplementasikan)*** | UI Manajemen User (`/users`) untuk `admin_kominfo` (CRUD, reset sandi lokal, *soft-disable*, guard anti-lockout) dan skema migrasi `005` + stub `SSOProvider` sudah tersedia; tersisa integrasi IdP OAuth2/OIDC eksternal dan tampilan audit login bila diperlukan. |
 | **Fase Lanjutan 2** | **Kanal Notifikasi Tambahan (Email / WhatsApp) & Pengaturan UI** | Menambah kanal notifikasi Email/WhatsApp melengkapi Telegram Bot API yang sudah tersedia, beserta panel pengaturan di antarmuka web. |
 | **Fase Lanjutan 3** | **Sinkronisasi Otomatis API Pemdigi & Normalisasi Tabel `opds`** | Penarikan katalog terjadwal dari sumber resmi Pemdigi disertai tabel master `opds` (kode OPD, pejabat PIC, kontak resmi) untuk mencegah variasi penulisan nama OPD. |
 | **Fase Lanjutan 4** | **Skalabilitas Multi-Node (Redis), Kontainerisasi (Docker Compose), & Uji Beban** | Migrasi state *rate limiter*, cooldown notifikasi, dan progres *batch* ke Redis untuk deployment multi-replika, pengemasan `Docker Compose`, uji beban (`k6`), halaman status publik (*Public Status Page*), serta partisi/retensi arsip tabel `health_checks` untuk operasi multi-tahun. |

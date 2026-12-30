@@ -24,7 +24,8 @@ PRIMA menyelesaikan masalah tersebut melalui **Manajemen Katalog Terpadu** dan *
 - **Pilar 1 (Pemantauan Kesehatan Layanan / External Health Check):** Pengecekan ketersediaan HTTP, waktu respons (latensi), masa aktif sertifikat SSL/TLS, judul halaman, serta deteksi dini anomali konten (indikasi *defacement* maupun sisipan konten judi online) secara manual maupun terjadwal. Secara default, pemantauan otomatis difokuskan pada **58 layanan `lokal_pemkab`** agar bebas *false alarm* dari 41 aplikasi pusat dan 2 aplikasi non-web. Seluruh **6 kartu status di Dashboard** (`UP`, `Lambat`, `DOWN`, `Belum Dicek`, `SSL Kritis`, `Anomali Konten`) dapat diklik langsung menuju filter Katalog Layanan.
 - **Pilar 2 (Audit Kebersihan Data / Data Hygiene Audit):** Penilaian otomatis kualitas katalog berdasarkan 7 aturan objektif (URL kosong/tidak valid, duplikat URL, duplikat nama layanan, kontak PIC kosong, deskripsi kosong/terlalu pendek, URL tidak aktif, dan ketidaksesuaian metadata halaman), lengkap dengan **Skor Kebersihan Data (0-100)** keseluruhan, peringkat per OPD, serta *auto-scroll* otomatis ke daftar temuan saat kategori isu atau OPD dipilih.
 - **Pilar 3 (Penyaring Kemiripan Fungsi & Rasionalisasi SPBE):** Pemindaian otomatis 5.050 kombinasi pasangan dari 101 layanan aktif (terverifikasi mendeteksi 17 pasangan nyata) dengan ringkasan kategori ramah pengguna (*Kesamaan URL*, *Kesamaan Deskripsi Website di Katalog Pemdigi*, *Irisan Fungsi*) beserta bukti kata kunci beririsan dan alur tinjauan manusia (`Perlu Ditinjau`, `Duplikat Dikonfirmasi`, `Beririsan dapat di Integrasikan`, `Beda Fungsi`).
-- **Pilar 4 (Manajemen Tiket, Eskalasi BEKASIKAB-CSIRT, & Pelaporan):** Pencatatan tindak lanjut insiden secara manual maupun 1-klik langsung dari temuan Pilar 1-3 dengan alur status terkendali, proteksi anti-duplikasi tiket aktif, jalur eskalasi ke **BEKASIKAB-CSIRT**, riwayat audit yang tidak dapat diubah (*append-only*), **Ekspor PDF Laporan Eksekutif A4 Landscape** (unduh langsung tanpa watermark header/footer browser), serta ekspor CSV UTF-8 BOM siap buka di Microsoft Excel.
+- **Pilar 4 (Manajemen Tiket, Eskalasi BEKASIKAB-CSIRT, & Pelaporan):** Pencatatan tindak lanjut insiden secara manual maupun 1-klik langsung dari temuan Pilar 1-3 dengan alur status terkendali, proteksi anti-duplikasi tiket aktif, jalur eskalasi ke **BEKASIKAB-CSIRT**, riwayat audit yang tidak dapat diubah (*append-only*), **Ekspor PDF Laporan Eksekutif A4 Landscape** (memuat **Rekapitulasi Tiket Insiden Semua Status** serta tombol **Ekspor PDF** di halaman **Tiket & Eskalasi**, unduh langsung tanpa watermark header/footer browser), serta ekspor CSV UTF-8 BOM siap buka di Microsoft Excel.
+- **Manajemen User & Kesiapan SSO (`/users`):** Halaman administrasi akun khusus **`admin_kominfo`** untuk CRUD akun (`admin_kominfo`, `tim_csirt`, `operator_opd`), reset sandi lokal, *soft-disable* (`is_active = false`), guard anti-lockout (melindungi akun sendiri dan admin aktif terakhir), serta kesiapan skema SSO (`email`, `auth_provider`, `external_subject_id`).
 
 ---
 
@@ -132,6 +133,7 @@ PRIMA_KabBekasi/
 │       ├── monitor/                       # Anti-SSRF DialContext, HTTP/TLS checker, & detektor anomali konten
 │       ├── hygiene/                       # Engine audit deterministik Data Hygiene (7 aturan & skor 0-100)
 │       ├── similarity/                    # Engine TF-IDF Cosine + Jaccard murni Go & stopword pemerintahan
+│       ├── notifier/                      # Kontrak Notifier & adapter Telegram Bot API non-blocking (anti-spam cooldown)
 │       ├── router/                        # Registrasi middleware global & seluruh 41 route /api/v1
 │       ├── handler/                       # Lapisan HTTP handler untuk seluruh modul API
 │       ├── service/                       # Logika bisnis, worker pool, state machine tiket, & ekspor CSV
@@ -313,7 +315,7 @@ npm run build
 ```
 
 **Menjalankan Playwright E2E secara lokal (deterministik & offline-safe):**
-1. Siapkan database PostgreSQL ter-migrasi `001`–`004` lalu seed akun uji multi-role + 12 layanan sandbox:
+1. Siapkan database PostgreSQL ter-migrasi `001`–`005` lalu seed akun uji multi-role + 12 layanan sandbox:
    ```powershell
    cd backend
    go run ./cmd/seed -e2e-users -csv ./seed/sandbox_mock_services.csv
