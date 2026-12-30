@@ -1,103 +1,102 @@
 ﻿ID,Nama Layanan,Akronim,OPD,URL,Kategori,Kepemilikan,Lingkup Akses,Status Siklus,PIC,Kontak PIC,Monitoring Aktif,Status Kesehatan Terakhir,Kode HTTP,Latensi (ms),Sisa SSL (hari),Jumlah Anomali,Waktu Cek Terakhir
-75,BISMA,,Badan Kepegawaian dan Pengembangan Sumber Daya Manusia,https://bisma.bekasikab.go.id,administrasi_pemerintahan,lokal_pemkab,publik,aktif,"Dedi Kurniawan, S.Kom",0812-8900-0075,Ya,up,200,70,141,0,2026-12-28 10:30:57 WIB
-74,SIASN,,Badan Kepegawaian dan Pengembangan Sumber Daya Manusia,https://siasn-instansi.bkn.go.id,administrasi_pemerintahan,aplikasi_pusat,publik,perlu_evaluasi,"Dedi Kurniawan, S.Kom",0812-8900-0074,Tidak,unchecked,,,,0,
-66,SIKAKA,,Badan Kepegawaian dan Pengembangan Sumber Daya Manusia,https://sikaka2.bekasikab.go.id/,administrasi_pemerintahan,lokal_pemkab,publik,aktif,"Dedi Kurniawan, S.Kom",0812-8900-0066,Ya,up,200,1032,141,0,2026-12-28 10:30:57 WIB
-76,SIKAWAN,,Badan Kepegawaian dan Pengembangan Sumber Daya Manusia,https://sikawan.bekasikab.go.id,administrasi_pemerintahan,lokal_pemkab,publik,kaji_konsolidasi,"Dedi Kurniawan, S.Kom",0812-8900-0076,Ya,down,,48,,0,2026-12-28 10:30:57 WIB
-73,Sistem Informasi Aparatur Sipil Negara (SIASN),,Badan Kepegawaian dan Pengembangan Sumber Daya Manusia,https://siasn-instansi.bkn.go.id,administrasi_pemerintahan,aplikasi_pusat,publik,perlu_evaluasi,"Dedi Kurniawan, S.Kom",0812-8900-0073,Tidak,unchecked,,,,0,
-88,Aplikasi Elegan (Elektronik Logistik dan Peralatan),,Badan Penanggulangan Bencana Daerah,https://elegan.bpbd.bekasikab.go.id,administrasi_pemerintahan,lokal_pemkab,publik,perlu_evaluasi,,,Ya,down,,27,,0,2026-12-28 10:30:57 WIB
-42,Sitangguh,,Badan Penanggulangan Bencana Daerah,https://sitangguh.bekasikab.go.id,layanan_publik,lokal_pemkab,publik,perlu_evaluasi,,,Ya,up,200,160,141,0,2026-12-28 10:30:56 WIB
-39,SIMPAD,,Badan Pendapatan Daerah,https://simpad.bekasikab.go.id,layanan_publik,lokal_pemkab,publik,aktif,"Firdaus Hakim, S.E",0812-8900-0039,Ya,up,200,305,141,0,2026-12-28 10:30:56 WIB
-70,ATISISBADA,,Badan Pengelolaan Keuangan dan Aset Daerah,https://atisisbada.bekasikab.go.id,administrasi_pemerintahan,lokal_pemkab,publik,kaji_konsolidasi,"Heri Susanto, S.E",0812-8900-0070,Ya,up,200,44,141,0,2026-12-28 10:30:57 WIB
-71,SIMBAPE,,Badan Pengelolaan Keuangan dan Aset Daerah,https://simbape.bekasikab.go.id,administrasi_pemerintahan,lokal_pemkab,publik,kaji_konsolidasi,"Heri Susanto, S.E",,Ya,down,,41,,0,2026-12-28 10:30:57 WIB
-69,Siren,,Badan Pengelolaan Keuangan dan Aset Daerah,https://siren.bekasikab.go.id,administrasi_pemerintahan,lokal_pemkab,publik,aktif,"Heri Susanto, S.E",0812-8900-0069,Ya,down,,52,,0,2026-12-28 10:30:57 WIB
-60,AMI,,Bappeda & Sekretariat Daerah Kabupaten Bekasi,https://ami.bekasikab.go.id,administrasi_pemerintahan,lokal_pemkab,publik,perlu_evaluasi,"Agus Pranoto, M.Si",0812-8900-0060,Ya,up,200,57,141,0,2026-12-28 10:30:56 WIB
-4,Geoportal,,Bappeda & Sekretariat Daerah Kabupaten Bekasi,https://geoportal.bekasikab.go.id,layanan_publik,lokal_pemkab,publik,kaji_konsolidasi,"Dimas Saputra, S.T",0812-8900-0004,Ya,up,200,103,141,0,2026-12-28 10:30:55 WIB
-16,Satu Peta,,Bappeda & Sekretariat Daerah Kabupaten Bekasi,https://satupeta.bekasikab.go.id,layanan_publik,lokal_pemkab,publik,kaji_konsolidasi,"Dimas Saputra, S.T",0812-8900-0016,Ya,up,200,44,141,0,2026-12-28 10:30:55 WIB
-87,SIMAK,,Bappeda & Sekretariat Daerah Kabupaten Bekasi,https://simak.bekasikab.go.id,administrasi_pemerintahan,lokal_pemkab,publik,aktif,"Agus Pranoto, M.Si",0812-8900-0087,Ya,down,,87,,0,2026-12-28 10:30:57 WIB
-72,SIPD,,Bappeda & Sekretariat Daerah Kabupaten Bekasi,https://sipd-ri.kemendagri.go.id,administrasi_pemerintahan,aplikasi_pusat,publik,aktif,"Agus Pranoto, M.Si",0812-8900-0072,Tidak,unchecked,,,,0,
-65,SPSE,,Bappeda & Sekretariat Daerah Kabupaten Bekasi,https://spse.inaproc.id/bekasikab,administrasi_pemerintahan,aplikasi_pusat,publik,aktif,"Wahyu Ramadhan, S.Kom",0812-8900-0065,Tidak,unchecked,,,,0,
-47,iBekasiKab,,Dinas Arsip dan Perpustakaan,https://ibekasikab.bekasikab.go.id,layanan_publik,lokal_pemkab,publik,aktif,"Lestari Putri, S.Sos",0812-8900-0047,Ya,down,,30,,0,2026-12-28 10:30:56 WIB
-46,Inlislite,,Dinas Arsip dan Perpustakaan,https://inlislite.bekasikab.go.id,layanan_publik,lokal_pemkab,publik,kaji_konsolidasi,"Lestari Putri, S.Sos",0812-8900-0046,Ya,down,,24,,0,2026-12-28 10:30:56 WIB
-101,Silat,,Dinas Arsip dan Perpustakaan,https://silat.bekasikab.go.id,administrasi_pemerintahan,lokal_pemkab,publik,aktif,"Lestari Putri, S.Sos",0812-8900-0101,Ya,up,200,63,141,0,2026-12-28 10:30:57 WIB
-45,SLiMS,,Dinas Arsip dan Perpustakaan,https://slims.bekasikab.go.id,layanan_publik,lokal_pemkab,publik,kaji_konsolidasi,"Lestari Putri, S.Sos",0812-8900-0045,Ya,down,,33,,0,2026-12-28 10:30:56 WIB
-102,Srikandi,,Dinas Arsip dan Perpustakaan,https://srikandi.arsip.go.id,administrasi_pemerintahan,aplikasi_pusat,publik,aktif,"Lestari Putri, S.Sos",0812-8900-0102,Tidak,unchecked,,,,0,
-20,Banpin,,"Dinas Kebudayaan, Pemuda dan Olahraga",https://banpin.bekasikab.go.id,layanan_publik,lokal_pemkab,publik,perlu_evaluasi,"M. Iqbal, S.Pd",0812-8900-0020,Ya,up,200,62,141,0,2026-12-28 10:30:55 WIB
-77,Dapobud,,"Dinas Kebudayaan, Pemuda dan Olahraga",https://dapobud.bekasikab.go.id,administrasi_pemerintahan,lokal_pemkab,publik,perlu_evaluasi,,,Ya,down,,3101,,0,2026-12-28 10:31:00 WIB
-78,Perbud dalam Angka,,"Dinas Kebudayaan, Pemuda dan Olahraga",https://perbud.bekasikab.go.id,administrasi_pemerintahan,lokal_pemkab,publik,aktif,"M. Iqbal, S.Pd",,Ya,down,,87,,0,2026-12-28 10:30:57 WIB
-19,SItepak,,Dinas Kependudukan dan Pencatatan Sipil,https://sitepak.bekasikab.go.id,layanan_publik,lokal_pemkab,publik,aktif,"Hendra Wijaya, S.Kom",0812-8900-0019,Ya,up,200,432,141,0,2026-12-28 10:30:56 WIB
-97,E-MONEV OBAT,,Dinas Kesehatan,https://monevkatalogobat.kemkes.go.id,administrasi_pemerintahan,aplikasi_pusat,publik,aktif,dr. Sinta Wulandari,0812-8900-0097,Tidak,unchecked,,,,0,
-90,eBLUD,,Dinas Kesehatan,https://eblud.kemendagri.go.id,administrasi_pemerintahan,aplikasi_pusat,publik,aktif,dr. Sinta Wulandari,0812-8900-0090,Tidak,unchecked,,,,0,
-43,HFIS BPJS KESEHATAN,,Dinas Kesehatan,https://hfis.bpjs-kesehatan.go.id,layanan_publik,aplikasi_pusat,publik,aktif,dr. Sinta Wulandari,0812-8900-0043,Tidak,unchecked,,,,0,
-89,PELITA KESMAS,,Dinas Kesehatan,https://pelitakesmas.kemkes.go.id,administrasi_pemerintahan,aplikasi_pusat,publik,aktif,dr. Sinta Wulandari,0812-8900-0089,Tidak,unchecked,,,,0,
-95,SIHA,,Dinas Kesehatan,https://siha.kemkes.go.id,administrasi_pemerintahan,aplikasi_pusat,publik,aktif,dr. Sinta Wulandari,0812-8900-0095,Tidak,down,503,137,51,0,2026-12-24 13:17:16 WIB
-92,SIHEPI,,Dinas Kesehatan,https://sihepi.kemkes.go.id,administrasi_pemerintahan,aplikasi_pusat,publik,aktif,dr. Sinta Wulandari,0812-8900-0092,Tidak,unchecked,,,,0,
-98,SIPNAP,,Dinas Kesehatan,https://sipnap.kemkes.go.id,administrasi_pemerintahan,aplikasi_pusat,publik,aktif,dr. Sinta Wulandari,0812-8900-0098,Tidak,unchecked,,,,0,
-99,SISDMK,,Dinas Kesehatan,https://sisdmk.kemkes.go.id,administrasi_pemerintahan,aplikasi_pusat,publik,aktif,dr. Sinta Wulandari,0812-8900-0099,Tidak,unchecked,,,,0,
-93,SITB,,Dinas Kesehatan,https://sitb.id,administrasi_pemerintahan,aplikasi_pusat,publik,aktif,dr. Sinta Wulandari,0812-8900-0093,Tidak,unchecked,,,,0,
-50,FSVA BADAN PANGAN,,Dinas Ketahanan Pangan,https://fsva.badanpangan.go.id,administrasi_pemerintahan,aplikasi_pusat,publik,aktif,"Sri Wahyuni, S.P",0812-8900-0050,Tidak,unchecked,,,,0,
-49,PROYEKSI NERACA PANGAN BADAN PANGAN,,Dinas Ketahanan Pangan,https://neracapangan.badanpangan.go.id,administrasi_pemerintahan,aplikasi_pusat,publik,aktif,"Sri Wahyuni, S.P",0812-8900-0049,Tidak,unchecked,,,,0,
-48,SIPSAT BADAN PANGAN,,Dinas Ketahanan Pangan,https://sipsat.badanpangan.go.id,administrasi_pemerintahan,aplikasi_pusat,publik,aktif,"Sri Wahyuni, S.P",0812-8900-0048,Tidak,unchecked,,,,0,
-51,SKPG BADAN PANGAN,,Dinas Ketahanan Pangan,https://skpg.badanpangan.go.id,administrasi_pemerintahan,aplikasi_pusat,publik,aktif,"Sri Wahyuni, S.P",0812-8900-0051,Tidak,unchecked,,,,0,
-22,Layanan Pendaftaran Kartu Pencari Kerja,,Dinas Ketenagakerjaan,https://ak1.disnaker.bekasikab.go.id,layanan_publik,lokal_pemkab,publik,aktif,,,Ya,down,,132,,0,2026-12-28 10:30:55 WIB
-21,Sistem Pencatatan Kontrak Perjanjian Kerja Waktu Tertentu (PKWT),,Dinas Ketenagakerjaan,https://pkwt.disnaker.bekasikab.go.id,layanan_publik,lokal_pemkab,publik,aktif,"Eko Prasetyo, S.Kom",0812-8900-0021,Ya,down,,128,,0,2026-12-28 10:30:55 WIB
-56,BABA,,"Dinas Komunikasi, Informatika, Persandian dan Statistik",https://baba.bekasikab.go.id,administrasi_pemerintahan,lokal_pemkab,publik,aktif,"Nadia Kusuma, S.T",0812-8900-0056,Ya,down,,51,,0,2026-12-28 10:30:56 WIB
-14,Bebunge,,"Dinas Komunikasi, Informatika, Persandian dan Statistik",https://bebunge.bekasikab.go.id,layanan_publik,lokal_pemkab,publik,aktif,"Rizal Fauzi, S.Kom",0812-8900-0014,Ya,up,200,125,141,0,2026-12-28 10:30:55 WIB
-63,Bekasikab Cloud,,"Dinas Komunikasi, Informatika, Persandian dan Statistik",https://files.bekasikab.go.id,administrasi_pemerintahan,lokal_pemkab,publik,aktif,"Rendra Saputra, S.T",0812-8900-0063,Ya,up,200,182,141,0,2026-12-28 10:30:56 WIB
-3,CSIRT,,"Dinas Komunikasi, Informatika, Persandian dan Statistik",https://csirt.bekasikab.go.id,layanan_publik,lokal_pemkab,publik,aktif,"Nadia Kusuma, S.T",0812-8900-0003,Ya,up,200,41,141,0,2026-12-28 10:30:55 WIB
-62,EKIN,,"Dinas Komunikasi, Informatika, Persandian dan Statistik",https://ekin.bekasikab.go.id,administrasi_pemerintahan,lokal_pemkab,publik,perlu_evaluasi,"Rizal Fauzi, S.Kom",0812-8900-0062,Ya,down,,71,,0,2026-12-28 10:30:56 WIB
-61,GIS FIBEROPTIK,,"Dinas Komunikasi, Informatika, Persandian dan Statistik",https://gis-fo.bekasikab.go.id,administrasi_pemerintahan,lokal_pemkab,publik,aktif,"Rendra Saputra, S.T",0812-8900-0061,Ya,down,,24,,0,2026-12-28 10:30:56 WIB
-58,GITLAB,,"Dinas Komunikasi, Informatika, Persandian dan Statistik",https://gitlab.bekasikab.go.id,administrasi_pemerintahan,lokal_pemkab,intranet,aktif,"Budi Santoso, M.Kom",0812-8900-0058,Ya,up,200,412,141,0,2026-12-28 10:30:56 WIB
-54,MAIL BEKASIKAB,,"Dinas Komunikasi, Informatika, Persandian dan Statistik",https://mail.bekasikab.go.id,administrasi_pemerintahan,lokal_pemkab,publik,aktif,"Rendra Saputra, S.T",0812-8900-0054,Ya,up,200,87,141,0,2026-12-28 10:30:56 WIB
-59,Monitoring JIPD,,"Dinas Komunikasi, Informatika, Persandian dan Statistik",https://dashboard-jipd.bekasikab.go.id/,administrasi_pemerintahan,lokal_pemkab,publik,perlu_evaluasi,"Rendra Saputra, S.T",0812-8900-0059,Ya,down,,32,,0,2026-12-28 10:30:56 WIB
-18,PPID Menyala,,"Dinas Komunikasi, Informatika, Persandian dan Statistik",https://ppid.bekasikab.go.id/ppidmenyala,layanan_publik,lokal_pemkab,publik,aktif,"Arief Budiman, S.Kom",0812-8900-0018,Ya,up,200,1245,141,0,2026-12-28 10:30:56 WIB
-68,SATTE,,"Dinas Komunikasi, Informatika, Persandian dan Statistik",https://tte.bekasikab.go.id/,administrasi_pemerintahan,lokal_pemkab,publik,aktif,"Ilham Maulana, S.Kom",0812-8900-0068,Ya,up,200,37,141,0,2026-12-28 10:30:56 WIB
-17,Satu Data,,"Dinas Komunikasi, Informatika, Persandian dan Statistik",https://opendata.bekasikab.go.id,layanan_publik,lokal_pemkab,publik,aktif,"Bagas Pratama, S.Si",0812-8900-0017,Ya,up,200,63,141,0,2026-12-28 10:30:55 WIB
-6,Sidamentel,,"Dinas Komunikasi, Informatika, Persandian dan Statistik",https://sidamentel.bekasikab.go.id,layanan_publik,lokal_pemkab,publik,perlu_evaluasi,"Wahyu Hidayat, S.T",,Ya,down,503,55,141,0,2026-12-28 10:30:55 WIB
-57,SIMONAS,,"Dinas Komunikasi, Informatika, Persandian dan Statistik",https://simonas.bekasikab.go.id,administrasi_pemerintahan,lokal_pemkab,publik,perlu_evaluasi,"Nadia Kusuma, S.T",0812-8900-0057,Ya,down,,69,,0,2026-12-28 10:30:56 WIB
-67,SP4N LAPOR,,"Dinas Komunikasi, Informatika, Persandian dan Statistik",https://www.lapor.go.id,administrasi_pemerintahan,aplikasi_pusat,publik,aktif,"Arief Budiman, S.Kom",0812-8900-0067,Tidak,unchecked,,,,0,
-55,SPLP,,"Dinas Komunikasi, Informatika, Persandian dan Statistik",https://splp.bekasikab.go.id,administrasi_pemerintahan,lokal_pemkab,publik,aktif,"Budi Santoso, M.Kom",0812-8900-0055,Ya,down,,15001,,0,2026-12-28 10:31:11 WIB
-5,WMTV,,"Dinas Komunikasi, Informatika, Persandian dan Statistik",https://wmtv.bekasikab.go.id,layanan_publik,lokal_pemkab,publik,perlu_evaluasi,"Taufik Rahman, S.I.Kom",0812-8900-0005,Ya,up,200,1357,141,0,2026-12-28 10:30:56 WIB
-15,Bebeli,,Dinas Koperasi dan Usaha Kecil Menengah,https://bebeli.bekasikab.go.id,layanan_publik,lokal_pemkab,publik,aktif,"Siti Nurhaliza, S.E",0812-8900-0015,Ya,up,200,230,141,0,2026-12-28 10:30:55 WIB
-24,Sibijak,,Dinas Koperasi dan Usaha Kecil Menengah,https://sibijak.bekasikab.go.id,layanan_publik,lokal_pemkab,publik,aktif,"Agung Wibowo, S.E",0812-8900-0024,Ya,down,,115,,0,2026-12-28 10:30:55 WIB
-23,Simpum,,Dinas Koperasi dan Usaha Kecil Menengah,https://simpum.bekasikab.go.id,layanan_publik,lokal_pemkab,publik,perlu_evaluasi,"Siti Nurhaliza, S.E",0812-8900-0023,Ya,up,200,163,141,0,2026-12-28 10:30:55 WIB
-25,Aplikasi Panic Button,,Dinas Pemadam Kebakaran,https://panicbutton.disdamkar.bekasikab.go.id,layanan_publik,lokal_pemkab,publik,aktif,"Hadi Kusuma, S.T",0812-8900-0025,Ya,down,,11080,,0,2026-12-28 10:31:06 WIB
-26,Aplikasi Pemeriksaan dan Penilaian Alat Pemadam Kebakaran,,Dinas Pemadam Kebakaran,https://apk.disdamkar.bekasikab.go.id,layanan_publik,lokal_pemkab,publik,aktif,,,Ya,down,,11075,,0,2026-12-28 10:31:06 WIB
-53,Kabupaten Layak Anak (KLA),,Dinas Pemberdayaan Perempuan dan Perlindungan Anak,https://kla.bekasikab.go.id,administrasi_pemerintahan,lokal_pemkab,publik,aktif,"Ratna Sari, S.Psi",0812-8900-0053,Ya,up,200,151,141,0,2026-12-28 10:30:56 WIB
-2,SAPA 129,,Dinas Pemberdayaan Perempuan dan Perlindungan Anak,https://sapakemenpppa.go.id,layanan_publik,aplikasi_pusat,publik,aktif,"Ratna Sari, S.Psi",0812-8900-0002,Tidak,unchecked,,,,0,
-52,SIMFONI PPA,,Dinas Pemberdayaan Perempuan dan Perlindungan Anak,https://kekerasan.kemenpppa.go.id,administrasi_pemerintahan,aplikasi_pusat,publik,aktif,"Ratna Sari, S.Psi",0812-8900-0052,Tidak,unchecked,,,,0,
-12,BOSS,,Dinas Penanaman Modal dan Pelayanan Terpadu Satu Pintu,https://boss.bekasikab.go.id,layanan_publik,lokal_pemkab,publik,aktif,"Fajar Pratama, S.Kom",0812-8900-0012,Ya,up,200,42,141,0,2026-12-28 10:30:55 WIB
-8,GPP,,Dinas Penanaman Modal dan Pelayanan Terpadu Satu Pintu,https://gpp.bekasikab.go.id,layanan_publik,lokal_pemkab,publik,kaji_konsolidasi,"Rina Marlina, S.E",0812-8900-0008,Ya,up,200,129,141,0,2026-12-28 10:30:55 WIB
-9,IKM MPP,,Dinas Penanaman Modal dan Pelayanan Terpadu Satu Pintu,https://ikm-mpp.bekasikab.go.id,layanan_publik,lokal_pemkab,publik,aktif,"Fajar Pratama, S.Kom",0812-8900-0009,Ya,down,,8003,,0,2026-12-28 10:31:03 WIB
-7,KIOSK GPP,,Dinas Penanaman Modal dan Pelayanan Terpadu Satu Pintu,https://kiosk-gpp.bekasikab.go.id,layanan_publik,lokal_pemkab,publik,kaji_konsolidasi,"Rina Marlina, S.E",0812-8900-0007,Ya,up,200,53,141,0,2026-12-28 10:30:55 WIB
-64,MAIL BOSS,,Dinas Penanaman Modal dan Pelayanan Terpadu Satu Pintu,https://mail-boss.bekasikab.go.id,administrasi_pemerintahan,lokal_pemkab,publik,aktif,"Fajar Pratama, S.Kom",0812-8900-0064,Ya,down,,45,,0,2026-12-28 10:30:56 WIB
-10,MPP,,Dinas Penanaman Modal dan Pelayanan Terpadu Satu Pintu,https://mpp.bekasikab.go.id,layanan_publik,lokal_pemkab,publik,aktif,"Rina Marlina, S.E",0812-8900-0010,Ya,up,200,64,65,0,2026-12-28 10:30:55 WIB
-40,OSS,,Dinas Penanaman Modal dan Pelayanan Terpadu Satu Pintu,https://oss.go.id,layanan_publik,aplikasi_pusat,publik,aktif,"Rina Marlina, S.E",0812-8900-0040,Tidak,unchecked,,,,0,
-13,PMD DPMPTSP,,Dinas Penanaman Modal dan Pelayanan Terpadu Satu Pintu,https://pmd.dpmptsp.bekasikab.go.id,layanan_publik,lokal_pemkab,publik,perlu_evaluasi,"Andi Wijaya, S.T",0812-8900-0013,Ya,down,,52,,0,2026-12-28 10:30:55 WIB
-11,SIRAME,,Dinas Penanaman Modal dan Pelayanan Terpadu Satu Pintu,https://sirame.bekasikab.go.id,layanan_publik,lokal_pemkab,publik,aktif,"Andi Wijaya, S.T",0812-8900-0011,Ya,down,503,44,141,0,2026-12-28 10:30:55 WIB
-79,Akun belajar.id,,Dinas Pendidikan,https://belajar.id,administrasi_pemerintahan,aplikasi_pusat,publik,aktif,"Rahmat Hidayat, M.Pd",0812-8900-0079,Tidak,unchecked,,,,0,
-85,ARKAS BOS (Aplikasi Rencana Kegiatan dan Anggaran Sekolah),,Dinas Pendidikan,https://arkas.kemdikbud.go.id,administrasi_pemerintahan,aplikasi_pusat,publik,aktif,"Rahmat Hidayat, M.Pd",0812-8900-0085,Tidak,unchecked,,,,0,
-1,Banpin,,Dinas Pendidikan,https://banpin.bekasikab.go.id,layanan_publik,lokal_pemkab,publik,perlu_evaluasi,,,Ya,up,200,76,141,0,2026-12-28 10:30:55 WIB
-31,Dapodik (Data Pokok Pendidikan),,Dinas Pendidikan,https://dapo.kemdikbud.go.id,layanan_publik,aplikasi_pusat,publik,aktif,"Rahmat Hidayat, M.Pd",0812-8900-0031,Tidak,unchecked,,,,0,
-84,Dashboard Ijazah,,Dinas Pendidikan,https://ijazah.data.kemdikbud.go.id,administrasi_pemerintahan,aplikasi_pusat,publik,aktif,"Rahmat Hidayat, M.Pd",0812-8900-0084,Tidak,unchecked,,,,0,
-83,Dashboard Sulingjar (Survei Lingkungan Belajar),,Dinas Pendidikan,https://dashboardslb.kemdikbud.go.id,administrasi_pemerintahan,aplikasi_pusat,publik,aktif,"Rahmat Hidayat, M.Pd",0812-8900-0083,Tidak,unchecked,,,,0,
-32,GETAK (CeGah Tangani Kekerasan),,Dinas Pendidikan,https://getak.disdik.bekasikab.go.id,layanan_publik,lokal_pemkab,publik,aktif,"Nurmala Dewi, S.Pd",0812-8900-0032,Ya,down,,39,,0,2026-12-28 10:30:56 WIB
-30,PIP (Program Indonesia Pintar) Sipintar,,Dinas Pendidikan,https://pip.kemdikbud.go.id,layanan_publik,aplikasi_pusat,publik,aktif,"Rahmat Hidayat, M.Pd",0812-8900-0030,Tidak,unchecked,,,,0,
-80,Portal Layanan Program GTK Kemendikdasmen,,Dinas Pendidikan,https://gtk.belajar.kemdikbud.go.id,administrasi_pemerintahan,aplikasi_pusat,publik,aktif,"Rahmat Hidayat, M.Pd",0812-8900-0080,Tidak,unchecked,,,,0,
-86,Pusdatin Kemdikbudristek,,Dinas Pendidikan,https://vervalpd.data.kemdikbud.go.id,administrasi_pemerintahan,aplikasi_pusat,publik,aktif,"Rahmat Hidayat, M.Pd",0812-8900-0086,Tidak,unchecked,,,,0,
-29,Rapor Pendidikan,,Dinas Pendidikan,https://raporpendidikan.kemdikbud.go.id,layanan_publik,aplikasi_pusat,publik,aktif,"Rahmat Hidayat, M.Pd",0812-8900-0029,Tidak,unchecked,,,,0,
-81,SIM ANTUN (Sistem Informasi Manajemen Aneka Tunjangan),,Dinas Pendidikan,https://simantun.kemdikbud.go.id,administrasi_pemerintahan,aplikasi_pusat,publik,kaji_konsolidasi,"Rahmat Hidayat, M.Pd",0812-8900-0081,Tidak,unchecked,,,,0,
-82,SIMTUN GTK (Sistem Informasi Manajemen Tunjangan Guru dan Tenaga Kependidikan),,Dinas Pendidikan,https://simtun.kemdikbud.go.id,administrasi_pemerintahan,aplikasi_pusat,publik,kaji_konsolidasi,"Rahmat Hidayat, M.Pd",0812-8900-0082,Tidak,unchecked,,,,0,
-27,SIP ENAK (Sistem Penetapan Nilai Angka Kredit),,Dinas Pendidikan,https://sipenak.disdik.bekasikab.go.id,layanan_publik,lokal_pemkab,publik,perlu_evaluasi,"Rahmat Hidayat, M.Pd",0812-8900-0027,Ya,down,,40,,0,2026-12-28 10:30:56 WIB
-28,SPMB (Sistem Penerimaan Murid Baru) / PPDB Online,,Dinas Pendidikan,https://spmb.bekasikab.go.id,layanan_publik,lokal_pemkab,publik,aktif,"Rahmat Hidayat, M.Pd",0812-8900-0028,Ya,down,,39,,0,2026-12-28 10:30:56 WIB
-41,SIINas,,Dinas Perdagangan dan Perindustrian,https://siinas.kemenperin.go.id,layanan_publik,aplikasi_pusat,publik,aktif,"Darmawan, S.T",0812-8900-0041,Tidak,unchecked,,,,0,
-33,Ekir,,Dinas Perhubungan,,layanan_publik,non_web,desktop_mobile,aktif,Bambang Sutrisno,0812-8900-0033,Tidak,unchecked,,,,0,
-35,e-pas kecil,,Dinas Perikanan,https://epaskecil.dephub.go.id,layanan_publik,aplikasi_pusat,publik,aktif,"Yusuf Maulana, S.Pi",0812-8900-0035,Tidak,unchecked,,,,0,
-34,PENDAFTARAN KAPAL PERIKANAN ONLINE,,Dinas Perikanan,https://kapalperikanan.kkp.go.id,layanan_publik,aplikasi_pusat,publik,aktif,"Yusuf Maulana, S.Pi",0812-8900-0034,Tidak,unchecked,,,,0,
-36,Portal Satu Data (Perikanan),,Dinas Perikanan,https://satudata.kkp.go.id,layanan_publik,aplikasi_pusat,publik,aktif,"Yusuf Maulana, S.Pi",0812-8900-0036,Tidak,unchecked,,,,0,
-38,SIPKALI,,Dinas Perikanan,https://sipkali.bekasikab.go.id,layanan_publik,lokal_pemkab,publik,aktif,"Yusuf Maulana, S.Pi",0812-8900-0038,Ya,up,200,69,141,0,2026-12-28 10:30:56 WIB
-37,SKP - ONLINE,,Dinas Perikanan,https://skp-pdspkp.kkp.go.id,layanan_publik,aplikasi_pusat,publik,aktif,"Yusuf Maulana, S.Pi",0812-8900-0037,Tidak,unchecked,,,,0,
-96,APOTEK-BPJS,,RSUD Cabangbungin Kabupaten Bekasi,https://apotek.bpjs-kesehatan.go.id,administrasi_pemerintahan,aplikasi_pusat,publik,aktif,dr. Rudi Hartono,0812-8900-0096,Tidak,unchecked,,,,0,
-100,EKIN,,RSUD Cabangbungin Kabupaten Bekasi,https://ekin-rsud.bekasikab.go.id,administrasi_pemerintahan,lokal_pemkab,publik,perlu_evaluasi,dr. Rudi Hartono,,Ya,down,,26,,0,2026-12-28 10:30:57 WIB
-91,RS ONLINE & SIRS ONLINE,,RSUD Cabangbungin Kabupaten Bekasi,https://sirs.kemkes.go.id,administrasi_pemerintahan,aplikasi_pusat,publik,aktif,dr. Rudi Hartono,0812-8900-0091,Tidak,unchecked,,,,0,
-44,SIMRS KHANZA,,RSUD Cabangbungin Kabupaten Bekasi,,layanan_publik,non_web,desktop_mobile,aktif,dr. Rudi Hartono,0812-8900-0044,Tidak,unchecked,,,,0,
-94,VCLAIM BPJS,,RSUD Cabangbungin Kabupaten Bekasi,https://vclaim.bpjs-kesehatan.go.id,administrasi_pemerintahan,aplikasi_pusat,publik,aktif,dr. Rudi Hartono,0812-8900-0094,Tidak,unchecked,,,,0,
+75,BISMA,,Badan Kepegawaian dan Pengembangan Sumber Daya Manusia,https://bisma.bekasikab.go.id,administrasi_pemerintahan,lokal_pemkab,publik,aktif,,,Ya,up,200,67,139,0,2026-12-30 08:06:45 WIB
+74,SIASN,,Badan Kepegawaian dan Pengembangan Sumber Daya Manusia,https://siasn-instansi.bkn.go.id,administrasi_pemerintahan,aplikasi_pusat,publik,perlu_evaluasi,,,Tidak,unchecked,,,,0,
+66,SIKAKA,,Badan Kepegawaian dan Pengembangan Sumber Daya Manusia,https://sikaka2.bekasikab.go.id/,administrasi_pemerintahan,lokal_pemkab,publik,aktif,,,Ya,up,200,184,139,0,2026-12-30 08:06:45 WIB
+76,SIKAWAN,,Badan Kepegawaian dan Pengembangan Sumber Daya Manusia,https://sikawan.bekasikab.go.id,administrasi_pemerintahan,lokal_pemkab,publik,kaji_konsolidasi,,,Ya,down,,7,,0,2026-12-30 08:06:45 WIB
+73,Sistem Informasi Aparatur Sipil Negara (SIASN),,Badan Kepegawaian dan Pengembangan Sumber Daya Manusia,https://siasn-instansi.bkn.go.id,administrasi_pemerintahan,aplikasi_pusat,publik,perlu_evaluasi,,,Tidak,unchecked,,,,0,
+88,Aplikasi Elegan (Elektronik Logistik dan Peralatan),,Badan Penanggulangan Bencana Daerah,https://elegan.bpbd.bekasikab.go.id,administrasi_pemerintahan,lokal_pemkab,publik,perlu_evaluasi,,,Ya,down,,21,,0,2026-12-30 08:06:45 WIB
+42,Sitangguh,,Badan Penanggulangan Bencana Daerah,https://sitangguh.bekasikab.go.id,layanan_publik,lokal_pemkab,publik,perlu_evaluasi,,,Ya,up,200,116,139,0,2026-12-30 08:06:45 WIB
+39,SIMPAD,,Badan Pendapatan Daerah,https://simpad.bekasikab.go.id,layanan_publik,lokal_pemkab,publik,aktif,,,Ya,up,200,197,139,0,2026-12-30 08:06:45 WIB
+70,ATISISBADA,,Badan Pengelolaan Keuangan dan Aset Daerah,https://atisisbada.bekasikab.go.id,administrasi_pemerintahan,lokal_pemkab,publik,kaji_konsolidasi,,,Ya,up,200,44,139,0,2026-12-30 08:06:45 WIB
+71,SIMBAPE,,Badan Pengelolaan Keuangan dan Aset Daerah,https://simbape.bekasikab.go.id,administrasi_pemerintahan,lokal_pemkab,publik,kaji_konsolidasi,,,Ya,down,,7,,0,2026-12-30 08:06:45 WIB
+69,Siren,,Badan Pengelolaan Keuangan dan Aset Daerah,https://siren.bekasikab.go.id,administrasi_pemerintahan,lokal_pemkab,publik,aktif,,,Ya,down,,14,,0,2026-12-30 08:06:45 WIB
+60,AMI,,Bappeda & Sekretariat Daerah Kabupaten Bekasi,https://ami.bekasikab.go.id,administrasi_pemerintahan,lokal_pemkab,publik,perlu_evaluasi,,,Ya,up,200,86,139,0,2026-12-30 08:06:45 WIB
+4,Geoportal,,Bappeda & Sekretariat Daerah Kabupaten Bekasi,https://geoportal.bekasikab.go.id,layanan_publik,lokal_pemkab,publik,kaji_konsolidasi,,,Ya,up,200,111,139,0,2026-12-30 08:06:45 WIB
+16,Satu Peta,,Bappeda & Sekretariat Daerah Kabupaten Bekasi,https://satupeta.bekasikab.go.id,layanan_publik,lokal_pemkab,publik,kaji_konsolidasi,,,Ya,up,200,45,139,0,2026-12-30 08:06:45 WIB
+87,SIMAK,,Bappeda & Sekretariat Daerah Kabupaten Bekasi,https://simak.bekasikab.go.id,administrasi_pemerintahan,lokal_pemkab,publik,aktif,,,Ya,down,,6,,0,2026-12-30 08:06:45 WIB
+72,SIPD,,Bappeda & Sekretariat Daerah Kabupaten Bekasi,https://sipd-ri.kemendagri.go.id,administrasi_pemerintahan,aplikasi_pusat,publik,aktif,,,Tidak,unchecked,,,,0,
+65,SPSE,,Bappeda & Sekretariat Daerah Kabupaten Bekasi,https://spse.inaproc.id/bekasikab,administrasi_pemerintahan,aplikasi_pusat,publik,aktif,,,Tidak,unchecked,,,,0,
+47,iBekasiKab,,Dinas Arsip dan Perpustakaan,https://ibekasikab.bekasikab.go.id,layanan_publik,lokal_pemkab,publik,aktif,,,Ya,down,,10,,0,2026-12-30 08:06:45 WIB
+46,Inlislite,,Dinas Arsip dan Perpustakaan,https://inlislite.bekasikab.go.id,layanan_publik,lokal_pemkab,publik,kaji_konsolidasi,,,Ya,down,,8,,0,2026-12-30 08:06:45 WIB
+101,Silat,,Dinas Arsip dan Perpustakaan,https://silat.bekasikab.go.id,administrasi_pemerintahan,lokal_pemkab,publik,aktif,,,Ya,up,200,104,139,0,2026-12-30 08:06:45 WIB
+45,SLiMS,,Dinas Arsip dan Perpustakaan,https://slims.bekasikab.go.id,layanan_publik,lokal_pemkab,publik,kaji_konsolidasi,,,Ya,down,,8,,0,2026-12-30 08:06:45 WIB
+102,Srikandi,,Dinas Arsip dan Perpustakaan,https://srikandi.arsip.go.id,administrasi_pemerintahan,aplikasi_pusat,publik,aktif,,,Tidak,up,200,187,94,0,2026-12-29 09:14:37 WIB
+20,Banpin,,"Dinas Kebudayaan, Pemuda dan Olahraga",https://banpin.bekasikab.go.id,layanan_publik,lokal_pemkab,publik,perlu_evaluasi,,,Ya,up,200,63,139,0,2026-12-30 08:06:45 WIB
+77,Dapobud,,"Dinas Kebudayaan, Pemuda dan Olahraga",https://dapobud.bekasikab.go.id,administrasi_pemerintahan,lokal_pemkab,publik,perlu_evaluasi,,,Ya,down,,10,,0,2026-12-30 08:06:45 WIB
+78,Perbud dalam Angka,,"Dinas Kebudayaan, Pemuda dan Olahraga",https://perbud.bekasikab.go.id,administrasi_pemerintahan,lokal_pemkab,publik,aktif,,,Ya,down,,17,,0,2026-12-30 08:06:45 WIB
+19,SItepak,,Dinas Kependudukan dan Pencatatan Sipil,https://sitepak.bekasikab.go.id,layanan_publik,lokal_pemkab,publik,aktif,,,Ya,up,200,283,139,0,2026-12-30 08:06:45 WIB
+97,E-MONEV OBAT,,Dinas Kesehatan,https://monevkatalogobat.kemkes.go.id,administrasi_pemerintahan,aplikasi_pusat,publik,aktif,,,Tidak,unchecked,,,,0,
+90,eBLUD,,Dinas Kesehatan,https://eblud.kemendagri.go.id,administrasi_pemerintahan,aplikasi_pusat,publik,aktif,,,Tidak,unchecked,,,,0,
+43,HFIS BPJS KESEHATAN,,Dinas Kesehatan,https://hfis.bpjs-kesehatan.go.id,layanan_publik,aplikasi_pusat,publik,aktif,,,Tidak,unchecked,,,,0,
+89,PELITA KESMAS,,Dinas Kesehatan,https://pelitakesmas.kemkes.go.id,administrasi_pemerintahan,aplikasi_pusat,publik,aktif,,,Tidak,unchecked,,,,0,
+95,SIHA,,Dinas Kesehatan,https://siha.kemkes.go.id,administrasi_pemerintahan,aplikasi_pusat,publik,aktif,,,Tidak,down,503,137,51,0,2026-12-24 13:17:16 WIB
+92,SIHEPI,,Dinas Kesehatan,https://sihepi.kemkes.go.id,administrasi_pemerintahan,aplikasi_pusat,publik,aktif,,,Tidak,unchecked,,,,0,
+98,SIPNAP,,Dinas Kesehatan,https://sipnap.kemkes.go.id,administrasi_pemerintahan,aplikasi_pusat,publik,aktif,,,Tidak,unchecked,,,,0,
+99,SISDMK,,Dinas Kesehatan,https://sisdmk.kemkes.go.id,administrasi_pemerintahan,aplikasi_pusat,publik,aktif,,,Tidak,unchecked,,,,0,
+93,SITB,,Dinas Kesehatan,https://sitb.id,administrasi_pemerintahan,aplikasi_pusat,publik,aktif,,,Tidak,unchecked,,,,0,
+50,FSVA BADAN PANGAN,,Dinas Ketahanan Pangan,https://fsva.badanpangan.go.id,administrasi_pemerintahan,aplikasi_pusat,publik,aktif,,,Tidak,unchecked,,,,0,
+49,PROYEKSI NERACA PANGAN BADAN PANGAN,,Dinas Ketahanan Pangan,https://neracapangan.badanpangan.go.id,administrasi_pemerintahan,aplikasi_pusat,publik,aktif,,,Tidak,unchecked,,,,0,
+48,SIPSAT BADAN PANGAN,,Dinas Ketahanan Pangan,https://sipsat.badanpangan.go.id,administrasi_pemerintahan,aplikasi_pusat,publik,aktif,,,Tidak,unchecked,,,,0,
+51,SKPG BADAN PANGAN,,Dinas Ketahanan Pangan,https://skpg.badanpangan.go.id,administrasi_pemerintahan,aplikasi_pusat,publik,aktif,,,Tidak,unchecked,,,,0,
+22,Layanan Pendaftaran Kartu Pencari Kerja,,Dinas Ketenagakerjaan,https://ak1.disnaker.bekasikab.go.id,layanan_publik,lokal_pemkab,publik,aktif,,,Ya,down,,10,,0,2026-12-30 08:06:45 WIB
+21,Sistem Pencatatan Kontrak Perjanjian Kerja Waktu Tertentu (PKWT),,Dinas Ketenagakerjaan,https://pkwt.disnaker.bekasikab.go.id,layanan_publik,lokal_pemkab,publik,aktif,,,Ya,down,,11,,0,2026-12-30 08:06:45 WIB
+56,BABA,,"Dinas Komunikasi, Informatika, Persandian dan Statistik",https://baba.bekasikab.go.id,administrasi_pemerintahan,lokal_pemkab,publik,aktif,,,Ya,down,,34,,0,2026-12-30 08:06:45 WIB
+14,Bebunge,,"Dinas Komunikasi, Informatika, Persandian dan Statistik",https://bebunge.bekasikab.go.id,layanan_publik,lokal_pemkab,publik,aktif,,,Ya,up,200,135,139,0,2026-12-30 08:06:45 WIB
+63,Bekasikab Cloud,,"Dinas Komunikasi, Informatika, Persandian dan Statistik",https://files.bekasikab.go.id,administrasi_pemerintahan,lokal_pemkab,publik,aktif,,,Ya,up,200,214,139,0,2026-12-30 08:06:45 WIB
+3,CSIRT,,"Dinas Komunikasi, Informatika, Persandian dan Statistik",https://csirt.bekasikab.go.id,layanan_publik,lokal_pemkab,publik,aktif,,,Ya,up,200,57,139,0,2026-12-30 08:06:45 WIB
+62,EKIN,,"Dinas Komunikasi, Informatika, Persandian dan Statistik",https://ekin.bekasikab.go.id,administrasi_pemerintahan,lokal_pemkab,publik,perlu_evaluasi,,,Ya,down,,13,,0,2026-12-30 08:06:45 WIB
+61,GIS FIBEROPTIK,,"Dinas Komunikasi, Informatika, Persandian dan Statistik",https://gis-fo.bekasikab.go.id,administrasi_pemerintahan,lokal_pemkab,publik,aktif,,,Ya,down,,13,,0,2026-12-30 08:06:45 WIB
+58,GITLAB,,"Dinas Komunikasi, Informatika, Persandian dan Statistik",https://gitlab.bekasikab.go.id,administrasi_pemerintahan,lokal_pemkab,intranet,aktif,,,Ya,up,200,345,139,0,2026-12-30 08:06:45 WIB
+54,MAIL BEKASIKAB,,"Dinas Komunikasi, Informatika, Persandian dan Statistik",https://mail.bekasikab.go.id,administrasi_pemerintahan,lokal_pemkab,publik,aktif,,,Ya,up,200,56,139,0,2026-12-30 08:06:45 WIB
+59,Monitoring JIPD,,"Dinas Komunikasi, Informatika, Persandian dan Statistik",https://dashboard-jipd.bekasikab.go.id/,administrasi_pemerintahan,lokal_pemkab,publik,perlu_evaluasi,,,Ya,down,,27,,0,2026-12-30 08:06:45 WIB
+18,PPID Menyala,,"Dinas Komunikasi, Informatika, Persandian dan Statistik",https://ppid.bekasikab.go.id/ppidmenyala,layanan_publik,lokal_pemkab,publik,aktif,,,Ya,up,200,1193,139,0,2026-12-30 08:06:46 WIB
+68,SATTE,,"Dinas Komunikasi, Informatika, Persandian dan Statistik",https://tte.bekasikab.go.id/,administrasi_pemerintahan,lokal_pemkab,publik,aktif,,,Ya,up,200,40,139,0,2026-12-30 08:06:45 WIB
+17,Satu Data,,"Dinas Komunikasi, Informatika, Persandian dan Statistik",https://opendata.bekasikab.go.id,layanan_publik,lokal_pemkab,publik,aktif,,,Ya,up,200,58,139,0,2026-12-30 08:06:45 WIB
+6,Sidamentel,,"Dinas Komunikasi, Informatika, Persandian dan Statistik",https://sidamentel.bekasikab.go.id,layanan_publik,lokal_pemkab,publik,perlu_evaluasi,,,Ya,down,503,56,139,0,2026-12-30 08:06:45 WIB
+57,SIMONAS,,"Dinas Komunikasi, Informatika, Persandian dan Statistik",https://simonas.bekasikab.go.id,administrasi_pemerintahan,lokal_pemkab,publik,perlu_evaluasi,,,Ya,down,,5,,0,2026-12-30 08:06:45 WIB
+67,SP4N LAPOR,,"Dinas Komunikasi, Informatika, Persandian dan Statistik",https://www.lapor.go.id,administrasi_pemerintahan,aplikasi_pusat,publik,aktif,,,Tidak,unchecked,,,,0,
+55,SPLP,,"Dinas Komunikasi, Informatika, Persandian dan Statistik",https://splp.bekasikab.go.id,administrasi_pemerintahan,lokal_pemkab,publik,aktif,,,Ya,up,200,718,139,0,2026-12-30 08:06:46 WIB
+5,WMTV,,"Dinas Komunikasi, Informatika, Persandian dan Statistik",https://wmtv.bekasikab.go.id,layanan_publik,lokal_pemkab,publik,perlu_evaluasi,,,Ya,up,200,1427,139,0,2026-12-30 08:06:46 WIB
+15,Bebeli,,Dinas Koperasi dan Usaha Kecil Menengah,https://bebeli.bekasikab.go.id,layanan_publik,lokal_pemkab,publik,aktif,,,Ya,up,200,213,139,0,2026-12-30 08:06:45 WIB
+24,Sibijak,,Dinas Koperasi dan Usaha Kecil Menengah,https://sibijak.bekasikab.go.id,layanan_publik,lokal_pemkab,publik,aktif,,,Ya,down,,99,,0,2026-12-30 08:06:45 WIB
+23,Simpum,,Dinas Koperasi dan Usaha Kecil Menengah,https://simpum.bekasikab.go.id,layanan_publik,lokal_pemkab,publik,perlu_evaluasi,,,Ya,up,200,97,139,0,2026-12-30 08:06:45 WIB
+25,Aplikasi Panic Button,,Dinas Pemadam Kebakaran,https://panicbutton.disdamkar.bekasikab.go.id,layanan_publik,lokal_pemkab,publik,aktif,,,Ya,down,,8,,0,2026-12-30 08:06:45 WIB
+26,Aplikasi Pemeriksaan dan Penilaian Alat Pemadam Kebakaran,,Dinas Pemadam Kebakaran,https://apk.disdamkar.bekasikab.go.id,layanan_publik,lokal_pemkab,publik,aktif,,,Ya,down,,23,,0,2026-12-30 08:06:45 WIB
+53,Kabupaten Layak Anak (KLA),,Dinas Pemberdayaan Perempuan dan Perlindungan Anak,https://kla.bekasikab.go.id,administrasi_pemerintahan,lokal_pemkab,publik,aktif,,,Ya,up,200,111,139,0,2026-12-30 08:06:45 WIB
+2,SAPA 129,,Dinas Pemberdayaan Perempuan dan Perlindungan Anak,https://sapakemenpppa.go.id,layanan_publik,aplikasi_pusat,publik,aktif,,,Tidak,unchecked,,,,0,
+52,SIMFONI PPA,,Dinas Pemberdayaan Perempuan dan Perlindungan Anak,https://kekerasan.kemenpppa.go.id,administrasi_pemerintahan,aplikasi_pusat,publik,aktif,,,Tidak,unchecked,,,,0,
+12,BOSS,,Dinas Penanaman Modal dan Pelayanan Terpadu Satu Pintu,https://boss.bekasikab.go.id,layanan_publik,lokal_pemkab,publik,aktif,,,Ya,up,200,43,139,0,2026-12-30 08:06:45 WIB
+8,GPP,,Dinas Penanaman Modal dan Pelayanan Terpadu Satu Pintu,https://gpp.bekasikab.go.id,layanan_publik,lokal_pemkab,publik,kaji_konsolidasi,,,Ya,up,200,132,139,0,2026-12-30 08:06:45 WIB
+9,IKM MPP,,Dinas Penanaman Modal dan Pelayanan Terpadu Satu Pintu,https://ikm-mpp.bekasikab.go.id,layanan_publik,lokal_pemkab,publik,aktif,,,Ya,up,200,173,139,0,2026-12-30 08:06:45 WIB
+7,KIOSK GPP,,Dinas Penanaman Modal dan Pelayanan Terpadu Satu Pintu,https://kiosk-gpp.bekasikab.go.id,layanan_publik,lokal_pemkab,publik,kaji_konsolidasi,,,Ya,up,200,79,139,0,2026-12-30 08:06:45 WIB
+64,MAIL BOSS,,Dinas Penanaman Modal dan Pelayanan Terpadu Satu Pintu,https://mail-boss.bekasikab.go.id,administrasi_pemerintahan,lokal_pemkab,publik,aktif,,,Ya,down,,11,,0,2026-12-30 08:06:45 WIB
+10,MPP,,Dinas Penanaman Modal dan Pelayanan Terpadu Satu Pintu,https://mpp.bekasikab.go.id,layanan_publik,lokal_pemkab,publik,aktif,,,Ya,up,200,83,63,0,2026-12-30 08:06:45 WIB
+40,OSS,,Dinas Penanaman Modal dan Pelayanan Terpadu Satu Pintu,https://oss.go.id,layanan_publik,aplikasi_pusat,publik,aktif,,,Tidak,unchecked,,,,0,
+13,PMD DPMPTSP,,Dinas Penanaman Modal dan Pelayanan Terpadu Satu Pintu,https://pmd.dpmptsp.bekasikab.go.id,layanan_publik,lokal_pemkab,publik,perlu_evaluasi,,,Ya,down,,6,,0,2026-12-30 08:06:45 WIB
+11,SIRAME,,Dinas Penanaman Modal dan Pelayanan Terpadu Satu Pintu,https://sirame.bekasikab.go.id,layanan_publik,lokal_pemkab,publik,aktif,,,Ya,down,503,36,139,0,2026-12-30 08:06:45 WIB
+79,Akun belajar.id,,Dinas Pendidikan,https://belajar.id,administrasi_pemerintahan,aplikasi_pusat,publik,aktif,,,Tidak,unchecked,,,,0,
+85,ARKAS BOS (Aplikasi Rencana Kegiatan dan Anggaran Sekolah),,Dinas Pendidikan,https://arkas.kemdikbud.go.id,administrasi_pemerintahan,aplikasi_pusat,publik,aktif,,,Tidak,unchecked,,,,0,
+31,Dapodik (Data Pokok Pendidikan),,Dinas Pendidikan,https://dapo.kemdikbud.go.id,layanan_publik,aplikasi_pusat,publik,aktif,,,Tidak,unchecked,,,,0,
+84,Dashboard Ijazah,,Dinas Pendidikan,https://ijazah.data.kemdikbud.go.id,administrasi_pemerintahan,aplikasi_pusat,publik,aktif,,,Tidak,unchecked,,,,0,
+83,Dashboard Sulingjar (Survei Lingkungan Belajar),,Dinas Pendidikan,https://dashboardslb.kemdikbud.go.id,administrasi_pemerintahan,aplikasi_pusat,publik,aktif,,,Tidak,unchecked,,,,0,
+32,GETAK (CeGah Tangani Kekerasan),,Dinas Pendidikan,https://getak.disdik.bekasikab.go.id,layanan_publik,lokal_pemkab,publik,aktif,,,Ya,down,,8,,0,2026-12-30 08:06:45 WIB
+30,PIP (Program Indonesia Pintar) Sipintar,,Dinas Pendidikan,https://pip.kemdikbud.go.id,layanan_publik,aplikasi_pusat,publik,aktif,,,Tidak,unchecked,,,,0,
+80,Portal Layanan Program GTK Kemendikdasmen,,Dinas Pendidikan,https://gtk.belajar.kemdikbud.go.id,administrasi_pemerintahan,aplikasi_pusat,publik,aktif,,,Tidak,unchecked,,,,0,
+86,Pusdatin Kemdikbudristek,,Dinas Pendidikan,https://vervalpd.data.kemdikbud.go.id,administrasi_pemerintahan,aplikasi_pusat,publik,aktif,,,Tidak,unchecked,,,,0,
+29,Rapor Pendidikan,,Dinas Pendidikan,https://raporpendidikan.kemdikbud.go.id,layanan_publik,aplikasi_pusat,publik,aktif,,,Tidak,unchecked,,,,0,
+81,SIM ANTUN (Sistem Informasi Manajemen Aneka Tunjangan),,Dinas Pendidikan,https://simantun.kemdikbud.go.id,administrasi_pemerintahan,aplikasi_pusat,publik,kaji_konsolidasi,,,Tidak,down,,73,,0,2026-12-29 08:07:08 WIB
+82,SIMTUN GTK (Sistem Informasi Manajemen Tunjangan Guru dan Tenaga Kependidikan),,Dinas Pendidikan,https://simtun.kemdikbud.go.id,administrasi_pemerintahan,aplikasi_pusat,publik,kaji_konsolidasi,,,Tidak,down,,27,,0,2026-12-29 08:07:01 WIB
+27,SIP ENAK (Sistem Penetapan Nilai Angka Kredit),,Dinas Pendidikan,https://sipenak.disdik.bekasikab.go.id,layanan_publik,lokal_pemkab,publik,perlu_evaluasi,,,Ya,down,,16,,0,2026-12-30 08:06:45 WIB
+28,SPMB (Sistem Penerimaan Murid Baru) / PPDB Online,,Dinas Pendidikan,https://spmb.bekasikab.go.id,layanan_publik,lokal_pemkab,publik,aktif,,,Ya,down,,11,,0,2026-12-30 08:06:45 WIB
+41,SIINas,,Dinas Perdagangan dan Perindustrian,https://siinas.kemenperin.go.id,layanan_publik,aplikasi_pusat,publik,aktif,,,Tidak,unchecked,,,,0,
+33,Ekir,,Dinas Perhubungan,,layanan_publik,non_web,desktop_mobile,aktif,,,Tidak,unchecked,,,,0,
+35,e-pas kecil,,Dinas Perikanan,https://epaskecil.dephub.go.id,layanan_publik,aplikasi_pusat,publik,aktif,,,Tidak,unchecked,,,,0,
+34,PENDAFTARAN KAPAL PERIKANAN ONLINE,,Dinas Perikanan,https://kapalperikanan.kkp.go.id,layanan_publik,aplikasi_pusat,publik,aktif,,,Tidak,unchecked,,,,0,
+36,Portal Satu Data (Perikanan),,Dinas Perikanan,https://satudata.kkp.go.id,layanan_publik,aplikasi_pusat,publik,aktif,,,Tidak,unchecked,,,,0,
+38,SIPKALI,,Dinas Perikanan,https://sipkali.bekasikab.go.id,layanan_publik,lokal_pemkab,publik,aktif,,,Ya,up,200,46,139,0,2026-12-30 08:06:45 WIB
+37,SKP - ONLINE,,Dinas Perikanan,https://skp-pdspkp.kkp.go.id,layanan_publik,aplikasi_pusat,publik,aktif,,,Tidak,unchecked,,,,0,
+96,APOTEK-BPJS,,RSUD Cabangbungin Kabupaten Bekasi,https://apotek.bpjs-kesehatan.go.id,administrasi_pemerintahan,aplikasi_pusat,publik,aktif,,,Tidak,unchecked,,,,0,
+100,EKIN,,RSUD Cabangbungin Kabupaten Bekasi,https://ekin-rsud.bekasikab.go.id,administrasi_pemerintahan,lokal_pemkab,publik,perlu_evaluasi,,,Ya,down,,18,,0,2026-12-30 08:06:45 WIB
+91,RS ONLINE & SIRS ONLINE,,RSUD Cabangbungin Kabupaten Bekasi,https://sirs.kemkes.go.id,administrasi_pemerintahan,aplikasi_pusat,publik,aktif,,,Tidak,unchecked,,,,0,
+44,SIMRS KHANZA,,RSUD Cabangbungin Kabupaten Bekasi,,layanan_publik,non_web,desktop_mobile,aktif,,,Tidak,unchecked,,,,0,
+94,VCLAIM BPJS,,RSUD Cabangbungin Kabupaten Bekasi,https://vclaim.bpjs-kesehatan.go.id,administrasi_pemerintahan,aplikasi_pusat,publik,aktif,,,Tidak,unchecked,,,,0,
