@@ -55,7 +55,7 @@ GEMINI.md
 # Local reports & presentation generators
 docs/Backup Data/
 docs/Laporan dan PPT/
-source code/
+docs/Source Code/
 scripts/
 *.pptx
 ppt_cache/
