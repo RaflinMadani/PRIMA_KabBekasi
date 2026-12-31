@@ -110,3 +110,54 @@ func TestSimilarityService_RunAnalysisAndReviewValidation(t *testing.T) {
 		t.Fatalf("diharapkan ErrNotFound, dapat: %v", err)
 	}
 }
+
+type blockingSimilarityStore struct {
+	fakeSimilarityStore
+	started chan struct{}
+	release chan struct{}
+}
+
+func (b *blockingSimilarityStore) ListActiveForSimilarity(ctx context.Context) ([]similarity.Document, error) {
+	close(b.started)
+	<-b.release
+	return b.fakeSimilarityStore.ListActiveForSimilarity(ctx)
+}
+
+func TestSimilarityService_AsyncStartRunAndAntiOverlap(t *testing.T) {
+	store := &blockingSimilarityStore{
+		fakeSimilarityStore: fakeSimilarityStore{
+			docs: []similarity.Document{
+				{ID: 1, Name: "Banpin", URL: "https://banpin.bekasikab.go.id", Description: "Bantuan pendidikan daerah Bekasi."},
+				{ID: 2, Name: "Banpin", URL: "https://banpin.bekasikab.go.id/", Description: "Bantuan pendidikan daerah Bekasi."},
+			},
+		},
+		started: make(chan struct{}),
+		release: make(chan struct{}),
+	}
+
+	svc := NewSimilarityService(store)
+
+	status, err := svc.StartRun(context.Background())
+	if err != nil {
+		t.Fatalf("StartRun pertama gagal: %v", err)
+	}
+	if !status.Running || status.StartedAt == nil {
+		t.Fatalf("StartRun harus mengembalikan running=true: %+v", status)
+	}
+
+	<-store.started
+	if _, err := svc.StartRun(context.Background()); !errors.Is(err, ErrSimilarityAlreadyRunning) {
+		t.Fatalf("StartRun kedua saat masih berjalan harus ErrSimilarityAlreadyRunning, dapat: %v", err)
+	}
+
+	close(store.release)
+	svc.WaitActiveRun()
+
+	finalStatus := svc.GetRunStatus()
+	if finalStatus.Running || finalStatus.FinishedAt == nil || finalStatus.LastError != nil {
+		t.Fatalf("status akhir tidak sesuai: %+v", finalStatus)
+	}
+	if finalStatus.LastResult == nil || finalStatus.LastResult.PairsDetected != 1 {
+		t.Fatalf("LastResult tidak sesuai: %+v", finalStatus.LastResult)
+	}
+}

@@ -231,3 +231,48 @@ func TestComputePairs_RealPemdigiCSVDataset(t *testing.T) {
 		}
 	}
 }
+
+func TestComputePairs_InvertedIndexPruningParallelAndSameURL(t *testing.T) {
+	// Bangun >= 40 dokumen agar worker pool paralel (>32 docs) aktif, dengan pasangan URL identik
+	// meski teks sama sekali berbeda (harus tetap tertangkap lewat urlPostings) dan dokumen disjoint (di-prune).
+	docs := make([]Document, 0, 42)
+	docs = append(docs,
+		Document{
+			ID:          1,
+			Name:        "Alpha Portal",
+			URL:         "https://same-endpoint.bekasikab.go.id/app",
+			Description: "Pencatatan kearsipan dokumen pertanahan kecamatan.",
+			OPDName:     "OPD A",
+		},
+		Document{
+			ID:          2,
+			Name:        "Beta Console",
+			URL:         "http://same-endpoint.bekasikab.go.id/app/",
+			Description: "Pemantauan cuaca meteorologi dan peringatan banjir.",
+			OPDName:     "OPD B",
+		},
+	)
+	for i := 3; i <= 42; i++ {
+		docs = append(docs, Document{
+			ID:          int64(i),
+			Name:        "UnikNama" + string(rune('A'+(i%26))) + strings.Repeat("x", i%5+1),
+			URL:         "https://unik-" + strings.Repeat("z", i%4+1) + ".bekasikab.go.id/" + string(rune('a'+(i%26))),
+			Description: "KataKhusus" + strings.Repeat("q", i) + " tersendiri.",
+			OPDName:     "OPD Unik",
+		})
+	}
+
+	pairs := ComputePairs(docs, DefaultThreshold)
+	foundSameURL := false
+	for _, p := range pairs {
+		if p.ServiceAID == 1 && p.ServiceBID == 2 {
+			foundSameURL = true
+			if !p.SameURL || p.Category != CategoryDuplikatEntri {
+				t.Fatalf("pasangan URL sama seharusnya duplikat_entri: %+v", p)
+			}
+		}
+	}
+	if !foundSameURL {
+		t.Fatalf("pasangan same-URL dengan token disjoint tidak tertangkap oleh urlPostings")
+	}
+}

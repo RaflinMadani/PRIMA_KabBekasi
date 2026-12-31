@@ -20,13 +20,30 @@ type Config struct {
 	AppEnv             string
 	HTTPAddr           string
 	DatabaseURL        string
+	DBAllowInsecureSSL bool
+	DBMaxConns         int
+	DBMinConns         int
 	CORSAllowedOrigins []string
 	JWTSecret          string
 	JWTTTL             time.Duration
 
-	AuthRateLimitMax        int
-	AuthRateLimitWindow     time.Duration
-	AuthRateLimitTrustProxy bool
+	AuthRateLimitMax               int
+	AuthRateLimitWindow            time.Duration
+	AuthRateLimitUsernameMax       int
+	AuthRateLimitUsernameWindow    time.Duration
+	AuthRateLimitTrustProxy        bool
+	AuthRateLimitTrustedProxyCount int
+	AuthRateLimitTrustedProxyCIDRs []netip.Prefix
+
+	RateLimitCheckMax       int
+	RateLimitCheckWindow    time.Duration
+	RateLimitHeavyMax       int
+	RateLimitHeavyWindow    time.Duration
+	RateLimitReportsMax     int
+	RateLimitReportsWindow  time.Duration
+
+	CSVImportMaxRows int
+	HygieneCacheTTL  time.Duration
 
 	MonitorEnabled           bool
 	MonitorInterval          time.Duration
@@ -34,6 +51,7 @@ type Config struct {
 	MonitorTimeout           time.Duration
 	MonitorSlowMs            int
 	MonitorDevAllowlistHosts []string
+	HealthCheckRetentionDays int
 
 	TelegramEnabled     bool
 	TelegramBotToken    string
@@ -53,12 +71,20 @@ type Config struct {
 // IsProduction mengembalikan true bila aplikasi berjalan di mode production.
 func (c Config) IsProduction() bool { return c.AppEnv == "production" }
 
+// DatabaseUsesInsecureSSL mengembalikan true bila DATABASE_URL secara eksplisit menonaktifkan SSL (sslmode=disable).
+func (c Config) DatabaseUsesInsecureSSL() bool {
+	return databaseURLDisablesSSL(c.DatabaseURL)
+}
+
 // Load membaca file .env (opsional) lalu environment variable, dan memvalidasi hasilnya.
 // Variabel yang sudah ada di environment OS tidak ditimpa oleh isi .env.
 func Load() (Config, error) {
 	if err := godotenv.Load(); err != nil && !errors.Is(err, os.ErrNotExist) {
 		return Config{}, fmt.Errorf("membaca file .env: %w", err)
 	}
+
+	appEnv := getEnv("APP_ENV", "development")
+	isProd := appEnv == "production"
 
 	ttlHours, err := strconv.Atoi(getEnv("JWT_TTL_HOURS", "24"))
 	if err != nil || ttlHours <= 0 || ttlHours > 168 {
@@ -75,7 +101,106 @@ func Load() (Config, error) {
 		return Config{}, err
 	}
 
+	defaultUsernameMax := 15
+	defaultUsernameWindowSec := 60
+	defaultCheckMax := 60
+	defaultCheckWindowSec := 60
+	defaultHeavyMax := 20
+	defaultHeavyWindowSec := 60
+	defaultReportsMax := 60
+	defaultReportsWindowSec := 60
+	if isProd {
+		defaultUsernameMax = 5
+		defaultUsernameWindowSec = 300
+		defaultCheckMax = 10
+		defaultCheckWindowSec = 60
+		defaultHeavyMax = 5
+		defaultHeavyWindowSec = 60
+		defaultReportsMax = 15
+		defaultReportsWindowSec = 60
+	}
+
+	authRateLimitUsernameMax, err := parseIntRangeEnv("AUTH_RATE_LIMIT_USERNAME_MAX", defaultUsernameMax, 1, 200)
+	if err != nil {
+		return Config{}, err
+	}
+
+	authRateLimitUsernameWindowSec, err := parseIntRangeEnv("AUTH_RATE_LIMIT_USERNAME_WINDOW_SECONDS", defaultUsernameWindowSec, 1, 3600)
+	if err != nil {
+		return Config{}, err
+	}
+
 	authRateLimitTrustProxy, err := parseBoolEnv("AUTH_RATE_LIMIT_TRUST_PROXY", false)
+	if err != nil {
+		return Config{}, err
+	}
+
+	trustedProxyCountKey := "TRUSTED_PROXY_COUNT"
+	if strings.TrimSpace(os.Getenv("AUTH_RATE_LIMIT_TRUSTED_PROXY_COUNT")) != "" {
+		trustedProxyCountKey = "AUTH_RATE_LIMIT_TRUSTED_PROXY_COUNT"
+	}
+	authRateLimitTrustedProxyCount, err := parseIntRangeEnv(trustedProxyCountKey, 1, 1, 10)
+	if err != nil {
+		return Config{}, err
+	}
+
+	trustedProxyCIDRsRaw := strings.TrimSpace(os.Getenv("TRUSTED_PROXY_CIDRS"))
+	if v := strings.TrimSpace(os.Getenv("AUTH_RATE_LIMIT_TRUSTED_PROXY_CIDRS")); v != "" {
+		trustedProxyCIDRsRaw = v
+	}
+	authRateLimitTrustedProxyCIDRs, err := parseTrustedProxyCIDRs(trustedProxyCIDRsRaw)
+	if err != nil {
+		return Config{}, err
+	}
+
+	rateLimitCheckMax, err := parseIntRangeEnv("RATE_LIMIT_CHECK_MAX", defaultCheckMax, 1, 1000)
+	if err != nil {
+		return Config{}, err
+	}
+	rateLimitCheckWindowSec, err := parseIntRangeEnv("RATE_LIMIT_CHECK_WINDOW_SECONDS", defaultCheckWindowSec, 1, 3600)
+	if err != nil {
+		return Config{}, err
+	}
+
+	rateLimitHeavyMax, err := parseIntRangeEnv("RATE_LIMIT_HEAVY_MAX", defaultHeavyMax, 1, 1000)
+	if err != nil {
+		return Config{}, err
+	}
+	rateLimitHeavyWindowSec, err := parseIntRangeEnv("RATE_LIMIT_HEAVY_WINDOW_SECONDS", defaultHeavyWindowSec, 1, 3600)
+	if err != nil {
+		return Config{}, err
+	}
+
+	rateLimitReportsMax, err := parseIntRangeEnv("RATE_LIMIT_REPORTS_MAX", defaultReportsMax, 1, 1000)
+	if err != nil {
+		return Config{}, err
+	}
+	rateLimitReportsWindowSec, err := parseIntRangeEnv("RATE_LIMIT_REPORTS_WINDOW_SECONDS", defaultReportsWindowSec, 1, 3600)
+	if err != nil {
+		return Config{}, err
+	}
+
+	csvImportMaxRows, err := parseIntRangeEnv("CSV_IMPORT_MAX_ROWS", 1000, 1, 50000)
+	if err != nil {
+		return Config{}, err
+	}
+
+	hygieneCacheTTLSec, err := parseIntRangeEnv("HYGIENE_CACHE_TTL_SECONDS", 45, 0, 3600)
+	if err != nil {
+		return Config{}, err
+	}
+
+	dbAllowInsecureSSL, err := parseBoolEnv("DB_ALLOW_INSECURE_SSL", false)
+	if err != nil {
+		return Config{}, err
+	}
+
+	dbMaxConns, err := parseIntRangeEnv("DB_MAX_CONNS", 25, 2, 200)
+	if err != nil {
+		return Config{}, err
+	}
+
+	dbMinConns, err := parseIntRangeEnv("DB_MIN_CONNS", 2, 0, 100)
 	if err != nil {
 		return Config{}, err
 	}
@@ -101,6 +226,11 @@ func Load() (Config, error) {
 	}
 
 	monitorSlowMs, err := parseIntRangeEnv("MONITOR_SLOW_MS", 3000, 100, 60000)
+	if err != nil {
+		return Config{}, err
+	}
+
+	healthCheckRetentionDays, err := parseIntRangeEnv("HEALTH_CHECK_RETENTION_DAYS", 90, 0, 3650)
 	if err != nil {
 		return Config{}, err
 	}
@@ -136,20 +266,36 @@ func Load() (Config, error) {
 	}
 
 	cfg := Config{
-		AppEnv:                  getEnv("APP_ENV", "development"),
-		HTTPAddr:                getEnv("HTTP_ADDR", ":8080"),
-		DatabaseURL:             strings.TrimSpace(os.Getenv("DATABASE_URL")),
-		JWTSecret:               strings.TrimSpace(os.Getenv("JWT_SECRET")),
-		JWTTTL:                  time.Duration(ttlHours) * time.Hour,
-		AuthRateLimitMax:        authRateLimitMax,
-		AuthRateLimitWindow:     time.Duration(authRateLimitWindowSec) * time.Second,
-		AuthRateLimitTrustProxy: authRateLimitTrustProxy,
-		MonitorEnabled:          monitorEnabled,
-		MonitorInterval:         time.Duration(monitorIntervalMin) * time.Minute,
-		MonitorWorkers:          monitorWorkers,
-		MonitorTimeout:          time.Duration(monitorTimeoutSec) * time.Second,
-		MonitorSlowMs:           monitorSlowMs,
-		TelegramEnabled:         telegramEnabled,
+		AppEnv:                         appEnv,
+		HTTPAddr:                       getEnv("HTTP_ADDR", ":8080"),
+		DatabaseURL:                    strings.TrimSpace(os.Getenv("DATABASE_URL")),
+		DBAllowInsecureSSL:             dbAllowInsecureSSL,
+		DBMaxConns:                     dbMaxConns,
+		DBMinConns:                     dbMinConns,
+		JWTSecret:                      strings.TrimSpace(os.Getenv("JWT_SECRET")),
+		JWTTTL:                         time.Duration(ttlHours) * time.Hour,
+		AuthRateLimitMax:               authRateLimitMax,
+		AuthRateLimitWindow:            time.Duration(authRateLimitWindowSec) * time.Second,
+		AuthRateLimitUsernameMax:       authRateLimitUsernameMax,
+		AuthRateLimitUsernameWindow:    time.Duration(authRateLimitUsernameWindowSec) * time.Second,
+		AuthRateLimitTrustProxy:        authRateLimitTrustProxy,
+		AuthRateLimitTrustedProxyCount: authRateLimitTrustedProxyCount,
+		AuthRateLimitTrustedProxyCIDRs: authRateLimitTrustedProxyCIDRs,
+		RateLimitCheckMax:              rateLimitCheckMax,
+		RateLimitCheckWindow:           time.Duration(rateLimitCheckWindowSec) * time.Second,
+		RateLimitHeavyMax:              rateLimitHeavyMax,
+		RateLimitHeavyWindow:           time.Duration(rateLimitHeavyWindowSec) * time.Second,
+		RateLimitReportsMax:            rateLimitReportsMax,
+		RateLimitReportsWindow:         time.Duration(rateLimitReportsWindowSec) * time.Second,
+		CSVImportMaxRows:               csvImportMaxRows,
+		HygieneCacheTTL:                time.Duration(hygieneCacheTTLSec) * time.Second,
+		MonitorEnabled:           monitorEnabled,
+		MonitorInterval:          time.Duration(monitorIntervalMin) * time.Minute,
+		MonitorWorkers:           monitorWorkers,
+		MonitorTimeout:           time.Duration(monitorTimeoutSec) * time.Second,
+		MonitorSlowMs:            monitorSlowMs,
+		HealthCheckRetentionDays: healthCheckRetentionDays,
+		TelegramEnabled:          telegramEnabled,
 		TelegramBotToken:        strings.TrimSpace(os.Getenv("TELEGRAM_BOT_TOKEN")),
 		TelegramChatID:          strings.TrimSpace(os.Getenv("TELEGRAM_CHAT_ID")),
 		TelegramThreadID:        telegramThreadID,
@@ -188,14 +334,33 @@ func (c Config) validate() error {
 	if c.DatabaseURL == "" {
 		return errors.New("DATABASE_URL wajib diisi")
 	}
+	if c.DBMinConns > c.DBMaxConns {
+		return fmt.Errorf("DB_MIN_CONNS (%d) tidak boleh lebih besar dari DB_MAX_CONNS (%d)", c.DBMinConns, c.DBMaxConns)
+	}
+	if c.DBMaxConns <= c.MonitorWorkers {
+		return fmt.Errorf("DB_MAX_CONNS (%d) harus lebih besar dari MONITOR_WORKERS (%d) agar worker monitoring tidak menghabiskan koneksi database", c.DBMaxConns, c.MonitorWorkers)
+	}
 	if len(c.CORSAllowedOrigins) == 0 {
 		return errors.New("CORS_ALLOWED_ORIGINS wajib berisi minimal satu origin")
 	}
 	if len(c.JWTSecret) < 32 {
 		return errors.New("JWT_SECRET wajib diisi minimal 32 karakter")
 	}
-	if c.IsProduction() && len(c.MonitorDevAllowlistHosts) > 0 {
-		return errors.New("MONITOR_DEV_ALLOWLIST_HOSTS tidak diizinkan saat APP_ENV=production")
+	if c.IsProduction() {
+		if len(c.MonitorDevAllowlistHosts) > 0 {
+			return errors.New("MONITOR_DEV_ALLOWLIST_HOSTS tidak diizinkan saat APP_ENV=production")
+		}
+		for _, origin := range c.CORSAllowedOrigins {
+			if !strings.HasPrefix(strings.ToLower(origin), "https://") {
+				return fmt.Errorf("CORS_ALLOWED_ORIGINS wajib menggunakan skema https:// saat APP_ENV=production, didapat %q", origin)
+			}
+		}
+		if c.SSOAuthorizeURL != "" && !strings.HasPrefix(strings.ToLower(c.SSOAuthorizeURL), "https://") {
+			return fmt.Errorf("SSO_AUTHORIZE_URL wajib menggunakan skema https:// saat APP_ENV=production, didapat %q", c.SSOAuthorizeURL)
+		}
+		if c.DatabaseUsesInsecureSSL() && !c.DBAllowInsecureSSL {
+			return errors.New("DATABASE_URL tidak boleh menggunakan sslmode=disable saat APP_ENV=production (aktifkan TLS PostgreSQL atau set DB_ALLOW_INSECURE_SSL=true secara eksplisit)")
+		}
 	}
 	if err := validateTelegramAPIBaseURL(c.TelegramAPIBaseURL, c.IsProduction()); err != nil {
 		return err
@@ -415,6 +580,45 @@ func normalizeLoopbackAllowlistHost(rawHost string) (string, error) {
 		return "", errors.New("bukan alamat loopback")
 	}
 	return unmapped.String(), nil
+}
+
+func databaseURLDisablesSSL(raw string) bool {
+	trimmed := strings.TrimSpace(raw)
+	if trimmed == "" {
+		return false
+	}
+	if u, err := url.Parse(trimmed); err == nil && u.RawQuery != "" {
+		if strings.EqualFold(strings.TrimSpace(u.Query().Get("sslmode")), "disable") {
+			return true
+		}
+	}
+	lower := strings.ToLower(trimmed)
+	return strings.Contains(lower, "sslmode=disable")
+}
+
+func parseTrustedProxyCIDRs(raw string) ([]netip.Prefix, error) {
+	var prefixes []netip.Prefix
+	for _, part := range strings.Split(raw, ",") {
+		entry := strings.TrimSpace(part)
+		if entry == "" {
+			continue
+		}
+		if strings.Contains(entry, "/") {
+			p, err := netip.ParsePrefix(entry)
+			if err != nil {
+				return nil, fmt.Errorf("TRUSTED_PROXY_CIDRS tidak valid: %q", entry)
+			}
+			prefixes = append(prefixes, p.Masked())
+			continue
+		}
+		addr, err := netip.ParseAddr(entry)
+		if err != nil || addr.Zone() != "" {
+			return nil, fmt.Errorf("TRUSTED_PROXY_CIDRS tidak valid: %q", entry)
+		}
+		unmapped := addr.Unmap()
+		prefixes = append(prefixes, netip.PrefixFrom(unmapped, unmapped.BitLen()))
+	}
+	return prefixes, nil
 }
 
 // parseOrigins memecah daftar origin dipisah koma dan memastikan tiap origin valid & eksplisit.

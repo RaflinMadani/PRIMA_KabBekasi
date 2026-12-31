@@ -16,30 +16,46 @@ import (
 
 // Handlers mengelompokkan semua handler yang didaftarkan ke router.
 type Handlers struct {
-	Health     *handler.HealthHandler
-	Auth       *handler.AuthHandler
-	Services   *handler.ServiceHandler
-	Monitoring *handler.MonitoringHandler
-	Hygiene    *handler.HygieneHandler
-	Similarity *handler.SimilarityHandler
-	Tickets        *handler.TicketHandler
-	Reports        *handler.ReportHandler
-	Notifications  *handler.NotificationHandler
-	Users          *handler.UserHandler
-	Tokens         *auth.TokenManager
-	LoginRateLimit func(http.Handler) http.Handler
+	Health           *handler.HealthHandler
+	Auth             *handler.AuthHandler
+	Services         *handler.ServiceHandler
+	Monitoring       *handler.MonitoringHandler
+	Hygiene          *handler.HygieneHandler
+	Similarity       *handler.SimilarityHandler
+	Tickets          *handler.TicketHandler
+	Reports          *handler.ReportHandler
+	Notifications    *handler.NotificationHandler
+	Users            *handler.UserHandler
+	Audit            *handler.AuditHandler
+	Tokens           *auth.TokenManager
+	Sessions         middleware.SessionValidator
+	IsProduction     bool
+	LoginRateLimit   func(http.Handler) http.Handler
+	CheckRateLimit   func(http.Handler) http.Handler
+	HeavyRateLimit   func(http.Handler) http.Handler
+	ReportsRateLimit func(http.Handler) http.Handler
+}
+
+func withOptionalMiddleware(mw func(http.Handler) http.Handler) func(http.Handler) http.Handler {
+	if mw != nil {
+		return mw
+	}
+	return func(next http.Handler) http.Handler { return next }
 }
 
 // New membuat http.Handler utama aplikasi.
 func New(logger *slog.Logger, allowedOrigins []string, h Handlers) http.Handler {
 	r := chi.NewRouter()
 
-	// Urutan penting: RequestID → Logging → Recoverer → SecurityHeaders → CORS.
+	// Urutan penting: RequestID → Logging → Recoverer → SecurityHeaders → CORS → CSRF → Content-Type → Compress.
 	r.Use(chimw.RequestID)
 	r.Use(middleware.Logging(logger))
 	r.Use(middleware.Recoverer(logger))
-	r.Use(middleware.SecurityHeaders)
+	r.Use(middleware.SecurityHeadersWithConfig(h.IsProduction))
 	r.Use(middleware.CORS(allowedOrigins))
+	r.Use(middleware.CSRFProtection(allowedOrigins))
+	r.Use(middleware.RequireContentType("/api/v1/services/import-csv"))
+	r.Use(chimw.Compress(5, "application/json", "text/csv", "text/plain", "text/html", "application/javascript", "text/css"))
 
 	r.NotFound(func(w http.ResponseWriter, _ *http.Request) {
 		httpx.Error(w, http.StatusNotFound, httpx.CodeNotFound, "Endpoint tidak ditemukan")
@@ -59,7 +75,8 @@ func New(logger *slog.Logger, allowedOrigins []string, h Handlers) http.Handler 
 				r.Post("/login", h.Auth.Login)
 			}
 			r.Post("/logout", h.Auth.Logout)
-			r.With(middleware.RequireAuth(h.Tokens)).Get("/me", h.Auth.Me)
+			r.With(middleware.RequireAuth(h.Tokens, h.Sessions)).Get("/me", h.Auth.Me)
+			r.With(middleware.RequireAuth(h.Tokens, h.Sessions)).Post("/change-password", h.Auth.ChangePassword)
 			r.Route("/sso", func(r chi.Router) {
 				r.Get("/status", h.Auth.SSOStatus)
 				r.Get("/login", h.Auth.SSOLogin)
@@ -67,15 +84,26 @@ func New(logger *slog.Logger, allowedOrigins []string, h Handlers) http.Handler 
 			})
 		})
 
-		// Route terproteksi autentikasi
+		// Route terproteksi autentikasi (wajib ganti password terlebih dahulu bila must_change_password=true)
 		r.Group(func(r chi.Router) {
-			r.Use(middleware.RequireAuth(h.Tokens))
+			r.Use(middleware.RequireAuth(h.Tokens, h.Sessions))
+			r.Use(middleware.EnforcePasswordChanged)
+
+			// Diagnostik kesehatan lengkap khusus admin_kominfo
+			if h.Health != nil {
+				r.With(middleware.RequireRole(auth.RoleAdminKominfo)).Get("/health/details", h.Health.Details)
+			}
+
+			// Audit trail keamanan append-only (khusus admin_kominfo, read-only)
+			if h.Audit != nil {
+				r.With(middleware.RequireRole(auth.RoleAdminKominfo)).Get("/audit-logs", h.Audit.List)
+			}
 
 			r.Get("/dashboard/summary", h.Monitoring.DashboardSummary)
 
 			r.Route("/health-checks", func(r chi.Router) {
 				r.Get("/status", h.Monitoring.RunStatus)
-				r.With(middleware.RequireRole(auth.RoleAdminKominfo, auth.RoleTimCSIRT)).
+				r.With(middleware.RequireRole(auth.RoleAdminKominfo, auth.RoleTimCSIRT), withOptionalMiddleware(h.HeavyRateLimit)).
 					Post("/run-all", h.Monitoring.RunAll)
 			})
 
@@ -86,10 +114,14 @@ func New(logger *slog.Logger, allowedOrigins []string, h Handlers) http.Handler 
 			})
 
 			// Pilar 3 — Penyaring Kemiripan Fungsi (TF-IDF + Cosine/Jaccard)
+			// Selaras dengan GET /reports/similarity.csv: hanya admin_kominfo & tim_csirt.
 			r.Route("/similarity", func(r chi.Router) {
-				r.Get("/pairs", h.Similarity.ListPairs)
+				r.With(middleware.RequireRole(auth.RoleAdminKominfo, auth.RoleTimCSIRT)).Group(func(r chi.Router) {
+					r.Get("/pairs", h.Similarity.ListPairs)
+					r.Get("/status", h.Similarity.RunStatus)
+				})
 				r.With(middleware.RequireRole(auth.RoleAdminKominfo)).Group(func(r chi.Router) {
-					r.Post("/run", h.Similarity.Run)
+					r.With(withOptionalMiddleware(h.HeavyRateLimit)).Post("/run", h.Similarity.Run)
 					r.Patch("/pairs/{id}/review", h.Similarity.ReviewPair)
 				})
 			})
@@ -107,6 +139,7 @@ func New(logger *slog.Logger, allowedOrigins []string, h Handlers) http.Handler 
 
 			// Ekspor Laporan Eksekutif (CSV UTF-8 BOM & JSON non-paginasi untuk PDF)
 			r.Route("/reports", func(r chi.Router) {
+				r.Use(withOptionalMiddleware(h.ReportsRateLimit))
 				r.Get("/services.csv", h.Reports.ServicesCSV)
 				r.With(middleware.RequireRole(auth.RoleAdminKominfo, auth.RoleTimCSIRT)).
 					Get("/similarity.csv", h.Reports.SimilarityCSV)
@@ -119,7 +152,7 @@ func New(logger *slog.Logger, allowedOrigins []string, h Handlers) http.Handler 
 				r.Route("/notifications", func(r chi.Router) {
 					r.With(middleware.RequireRole(auth.RoleAdminKominfo)).Group(func(r chi.Router) {
 						r.Get("/telegram/status", h.Notifications.GetTelegramStatus)
-						r.Post("/telegram/test", h.Notifications.SendTelegramTest)
+						r.With(withOptionalMiddleware(h.HeavyRateLimit)).Post("/telegram/test", h.Notifications.SendTelegramTest)
 					})
 				})
 			}
@@ -145,11 +178,11 @@ func New(logger *slog.Logger, allowedOrigins []string, h Handlers) http.Handler 
 				r.Get("/{id}/health-checks", h.Monitoring.ListServiceHealthChecks)
 
 				// Cek satu layanan secara manual (admin_kominfo, tim_csirt, atau operator_opd untuk OPD miliknya).
-				r.With(middleware.RequireRole(auth.RoleAdminKominfo, auth.RoleTimCSIRT, auth.RoleOperatorOPD)).
+				r.With(middleware.RequireRole(auth.RoleAdminKominfo, auth.RoleTimCSIRT, auth.RoleOperatorOPD), withOptionalMiddleware(h.CheckRateLimit)).
 					Post("/{id}/check", h.Monitoring.CheckService)
 
 				// Impor massal CSV khusus admin_kominfo.
-				r.With(middleware.RequireRole(auth.RoleAdminKominfo)).
+				r.With(middleware.RequireRole(auth.RoleAdminKominfo), withOptionalMiddleware(h.HeavyRateLimit)).
 					Post("/import-csv", h.Services.ImportCSV)
 
 				// Tambah, ubah, dan arsip layanan diizinkan untuk admin_kominfo & operator_opd

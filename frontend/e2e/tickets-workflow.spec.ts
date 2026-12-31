@@ -20,6 +20,7 @@ test.describe('Pilar 4 Manajemen Tiket, Anti-Duplikasi 409, Eskalasi CSIRT & Aud
 
     // Buat layanan [E2E] khusus agar tes 100% deterministik dan bebas konflik antar eksekusi.
     const createSvcRes = await request.post(`${API_BASE_URL}/services`, {
+      headers: { 'X-PRIMA-CSRF': '1' },
       data: {
         name: svcName,
         acronym: `TKT${String(suffix).slice(-4)}`,
@@ -187,7 +188,11 @@ test.describe('Pilar 4 Manajemen Tiket, Anti-Duplikasi 409, Eskalasi CSIRT & Aud
       await expect(timeline).toContainText(resolutionText);
       await expect(timeline).toContainText('Diverifikasi normal oleh Diskominfosantik');
     } finally {
-      await request.delete(`${API_BASE_URL}/services/${serviceId}`).catch(() => {});
+      await request
+        .delete(`${API_BASE_URL}/services/${serviceId}`, {
+          headers: { 'X-PRIMA-CSRF': '1' },
+        })
+        .catch(() => {});
     }
   });
 });

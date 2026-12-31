@@ -103,7 +103,9 @@ test.describe('Pilar 1 Monitoring Sandbox & Webhook Telegram', () => {
       expect(statusJson.data.configured).toBe(true);
       expect(statusJson.data.chat_id_masked).toContain('****');
 
-      const testSendRes = await request.post(`${API_BASE_URL}/notifications/telegram/test`);
+      const testSendRes = await request.post(`${API_BASE_URL}/notifications/telegram/test`, {
+        headers: { 'X-PRIMA-CSRF': '1' },
+      });
       expect(testSendRes.status()).toBe(200);
     }
   });

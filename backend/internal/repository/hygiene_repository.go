@@ -18,7 +18,8 @@ func NewHygieneRepository(pool *pgxpool.Pool) *HygieneRepository {
 	return &HygieneRepository{pool: pool}
 }
 
-// ListActiveForAudit mengambil seluruh layanan aktif (non-arsip) digabung dengan hasil health_checks terakhir.
+// ListActiveForAudit mengambil seluruh layanan aktif (non-arsip) beserta ringkasan health check terakhir
+// langsung dari kolom denormalisasi tabel services tanpa LEFT JOIN LATERAL ke health_checks.
 func (r *HygieneRepository) ListActiveForAudit(ctx context.Context) ([]hygiene.ServiceInput, error) {
 	const q = `
 		SELECT
@@ -32,22 +33,11 @@ func (r *HygieneRepository) ListActiveForAudit(ctx context.Context) ([]hygiene.S
 			s.lifecycle_status,
 			s.pic_name,
 			s.pic_contact,
-			COALESCE(s.last_health_status, lhc.status) AS effective_health_status,
-			lhc.page_title,
-			lhc.http_status_code,
-			lhc.error_message
+			s.last_health_status,
+			s.last_page_title,
+			s.last_http_status_code,
+			s.last_error_message
 		FROM services s
-		LEFT JOIN LATERAL (
-			SELECT
-				hc.status,
-				hc.page_title,
-				hc.http_status_code,
-				hc.error_message
-			FROM health_checks hc
-			WHERE hc.service_id = s.id
-			ORDER BY hc.checked_at DESC, hc.id DESC
-			LIMIT 1
-		) lhc ON TRUE
 		WHERE s.lifecycle_status <> 'diarsipkan'
 		ORDER BY s.id ASC`
 

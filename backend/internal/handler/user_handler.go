@@ -29,13 +29,28 @@ type UserManager interface {
 
 // UserHandler melayani endpoint Manajemen User khusus admin_kominfo.
 type UserHandler struct {
-	svc    UserManager
-	logger *slog.Logger
+	svc      UserManager
+	audit    AuditRecorder
+	clientIP ClientIPFunc
+	logger   *slog.Logger
 }
 
 // NewUserHandler membuat UserHandler.
 func NewUserHandler(svc UserManager, logger *slog.Logger) *UserHandler {
 	return &UserHandler{svc: svc, logger: logger}
+}
+
+// SetAudit menyuntikkan AuditRecorder dan extractor IP klien.
+func (h *UserHandler) SetAudit(audit AuditRecorder, clientIP ClientIPFunc) {
+	h.audit = audit
+	h.clientIP = clientIP
+}
+
+func (h *UserHandler) extractIP(r *http.Request) string {
+	if h.clientIP != nil {
+		return h.clientIP(r)
+	}
+	return r.RemoteAddr
 }
 
 // List menangani GET /api/v1/users.
@@ -90,6 +105,27 @@ func (h *UserHandler) Create(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	if actor, ok := auth.FromContext(r.Context()); ok {
+		actorID := actor.UserID
+		recordAuditEvent(r.Context(), h.audit, h.logger, repository.AuditLogInput{
+			ActorUserID:   &actorID,
+			ActorUsername: actor.Username,
+			Action:        "user.create",
+			TargetType:    "user",
+			TargetID:      strconv.FormatInt(created.ID, 10),
+			IPAddress:     h.extractIP(r),
+			UserAgent:     r.UserAgent(),
+			Status:        repository.AuditStatusSuccess,
+			Summary:       "Admin membuat akun pengguna baru",
+			Metadata: map[string]any{
+				"username":      created.Username,
+				"role":          created.Role,
+				"opd_name":      created.OPDName,
+				"auth_provider": created.AuthProvider,
+			},
+		})
+	}
+
 	httpx.OK(w, http.StatusCreated, "Akun pengguna berhasil dibuat", created, nil)
 }
 
@@ -117,6 +153,24 @@ func (h *UserHandler) Update(w http.ResponseWriter, r *http.Request) {
 		h.writeError(w, r, "gagal memperbarui akun pengguna", err)
 		return
 	}
+
+	actorID := actor.UserID
+	recordAuditEvent(r.Context(), h.audit, h.logger, repository.AuditLogInput{
+		ActorUserID:   &actorID,
+		ActorUsername: actor.Username,
+		Action:        "user.update",
+		TargetType:    "user",
+		TargetID:      strconv.FormatInt(targetID, 10),
+		IPAddress:     h.extractIP(r),
+		UserAgent:     r.UserAgent(),
+		Status:        repository.AuditStatusSuccess,
+		Summary:       "Admin memperbarui profil/role/OPD akun pengguna",
+		Metadata: map[string]any{
+			"target_username": updated.Username,
+			"role":            updated.Role,
+			"opd_name":        updated.OPDName,
+		},
+	})
 
 	httpx.OK(w, http.StatusOK, "Profil pengguna berhasil diperbarui", updated, nil)
 }
@@ -146,6 +200,23 @@ func (h *UserHandler) UpdateStatus(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	actorID := actor.UserID
+	recordAuditEvent(r.Context(), h.audit, h.logger, repository.AuditLogInput{
+		ActorUserID:   &actorID,
+		ActorUsername: actor.Username,
+		Action:        "user.update_status",
+		TargetType:    "user",
+		TargetID:      strconv.FormatInt(targetID, 10),
+		IPAddress:     h.extractIP(r),
+		UserAgent:     r.UserAgent(),
+		Status:        repository.AuditStatusSuccess,
+		Summary:       "Admin mengubah status aktif akun pengguna",
+		Metadata: map[string]any{
+			"target_username": updated.Username,
+			"is_active":       updated.IsActive,
+		},
+	})
+
 	msg := "Akun pengguna berhasil dinonaktifkan"
 	if updated.IsActive {
 		msg = "Akun pengguna berhasil diaktifkan kembali"
@@ -169,6 +240,24 @@ func (h *UserHandler) ResetPassword(w http.ResponseWriter, r *http.Request) {
 	if err := h.svc.ResetPassword(r.Context(), targetID, payload); err != nil {
 		h.writeError(w, r, "gagal mengatur ulang kata sandi pengguna", err)
 		return
+	}
+
+	if actor, ok := auth.FromContext(r.Context()); ok {
+		actorID := actor.UserID
+		recordAuditEvent(r.Context(), h.audit, h.logger, repository.AuditLogInput{
+			ActorUserID:   &actorID,
+			ActorUsername: actor.Username,
+			Action:        "user.reset_password",
+			TargetType:    "user",
+			TargetID:      strconv.FormatInt(targetID, 10),
+			IPAddress:     h.extractIP(r),
+			UserAgent:     r.UserAgent(),
+			Status:        repository.AuditStatusSuccess,
+			Summary:       "Admin mereset kata sandi akun lokal (must_change_password=true, sesi lama dicabut)",
+			Metadata: map[string]any{
+				"must_change_password": true,
+			},
+		})
 	}
 
 	httpx.OK(w, http.StatusOK, "Kata sandi akun lokal berhasil diperbarui", map[string]bool{"reset": true}, nil)

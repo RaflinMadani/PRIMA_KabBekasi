@@ -31,7 +31,7 @@ type UserManagementStore interface {
 	Create(ctx context.Context, in repository.CreateUserInput) (repository.UserRecord, error)
 	Update(ctx context.Context, id int64, in repository.UpdateUserInput) (repository.UserRecord, error)
 	UpdateStatus(ctx context.Context, id int64, isActive bool) (repository.UserRecord, error)
-	UpdatePasswordHash(ctx context.Context, id int64, passwordHash string) error
+	UpdatePasswordHash(ctx context.Context, id int64, passwordHash string, mustChangePassword bool) error
 }
 
 // UserListMeta menggabungkan metadata pagination dengan ringkasan akun pengguna.
@@ -79,12 +79,23 @@ type ResetPasswordPayload struct {
 
 // UserService mengelola operasi CRUD, soft-disable, anti-lockout, dan reset password akun pengguna.
 type UserService struct {
-	store UserManagementStore
+	store      UserManagementStore
+	bcryptCost int
 }
 
-// NewUserService membuat UserService.
+// NewUserService membuat UserService dengan bcrypt cost standar produksi (DefaultBcryptCost=12).
 func NewUserService(store UserManagementStore) *UserService {
-	return &UserService{store: store}
+	return &UserService{
+		store:      store,
+		bcryptCost: DefaultBcryptCost,
+	}
+}
+
+// SetBcryptCost mengatur cost bcrypt (berguna untuk mempercepat unit test).
+func (s *UserService) SetBcryptCost(cost int) {
+	if cost >= bcrypt.MinCost && cost <= bcrypt.MaxCost {
+		s.bcryptCost = cost
+	}
 }
 
 // List mengembalikan daftar pengguna terpaginasi beserta ringkasan global.
@@ -183,10 +194,10 @@ func (s *UserService) Create(ctx context.Context, payload CreateUserPayload) (re
 	var extSubPtr *string
 
 	if provider == auth.AuthProviderLocal {
-		if err := validatePassword(payload.Password); err != nil {
+		if err := ValidatePassword(payload.Password, username); err != nil {
 			return repository.UserRecord{}, err
 		}
-		hashed, hashErr := bcrypt.GenerateFromPassword([]byte(payload.Password), bcrypt.DefaultCost)
+		hashed, hashErr := bcrypt.GenerateFromPassword([]byte(payload.Password), s.bcryptCost)
 		if hashErr != nil {
 			return repository.UserRecord{}, fmt.Errorf("membuat hash password: %w", hashErr)
 		}
@@ -331,16 +342,17 @@ func (s *UserService) ResetPassword(ctx context.Context, targetID int64, payload
 		return fmt.Errorf("%w: reset password lokal tidak tersedia untuk akun SSO", ErrValidation)
 	}
 
-	if err := validatePassword(payload.NewPassword); err != nil {
+	if err := ValidatePassword(payload.NewPassword, target.Username); err != nil {
 		return err
 	}
 
-	hashed, err := bcrypt.GenerateFromPassword([]byte(payload.NewPassword), bcrypt.DefaultCost)
+	hashed, err := bcrypt.GenerateFromPassword([]byte(payload.NewPassword), s.bcryptCost)
 	if err != nil {
 		return fmt.Errorf("membuat hash password: %w", err)
 	}
 
-	if err := s.store.UpdatePasswordHash(ctx, targetID, string(hashed)); err != nil {
+	// Reset password oleh admin menandai must_change_password=true dan mencabut sesi lama.
+	if err := s.store.UpdatePasswordHash(ctx, targetID, string(hashed), true); err != nil {
 		return fmt.Errorf("memperbarui password pengguna: %w", err)
 	}
 	return nil
@@ -401,16 +413,6 @@ func normalizeAndValidateOPD(role string, raw *string) (*string, error) {
 		return nil, fmt.Errorf("%w: nama OPD maksimal 160 karakter", ErrValidation)
 	}
 	return &opd, nil
-}
-
-func validatePassword(password string) error {
-	if len(password) < 8 {
-		return fmt.Errorf("%w: kata sandi minimal 8 karakter", ErrValidation)
-	}
-	if len(password) > 72 {
-		return fmt.Errorf("%w: kata sandi maksimal 72 byte", ErrValidation)
-	}
-	return nil
 }
 
 func mapUserWriteError(err error) error {

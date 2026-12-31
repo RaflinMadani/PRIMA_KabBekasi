@@ -1,8 +1,12 @@
 import { apiClient } from '../../lib/api-client';
-import type { AuthUser, LoginPayload } from './types';
+import type { AuthUser, ChangePasswordPayload, LoginPayload } from './types';
 
 export function loginRequest(payload: LoginPayload) {
   return apiClient.post<AuthUser>('/auth/login', payload);
+}
+
+export function changePasswordRequest(payload: ChangePasswordPayload) {
+  return apiClient.post<AuthUser>('/auth/change-password', payload);
 }
 
 export function logoutRequest() {

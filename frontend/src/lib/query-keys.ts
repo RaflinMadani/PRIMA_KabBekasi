@@ -34,6 +34,7 @@ export const queryKeys = {
   similarity: {
     all: ['similarity'] as const,
     pairs: (filter: SimilarityPairFilter) => ['similarity', 'pairs', filter] as const,
+    runStatus: () => ['similarity', 'run-status'] as const,
   },
   tickets: {
     all: ['tickets'] as const,

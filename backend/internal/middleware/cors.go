@@ -5,7 +5,7 @@ import "net/http"
 
 const (
 	corsAllowedMethods = "GET, POST, PUT, PATCH, DELETE, OPTIONS"
-	corsAllowedHeaders = "Accept, Authorization, Content-Type, X-Request-Id"
+	corsAllowedHeaders = "Accept, Authorization, Content-Type, X-Request-Id, X-PRIMA-CSRF, X-Requested-With"
 	corsMaxAgeSeconds  = "600"
 )
 

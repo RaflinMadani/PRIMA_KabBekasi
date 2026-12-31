@@ -22,10 +22,12 @@ func IsValidRole(role string) bool {
 
 // Identity adalah informasi pengguna terautentikasi yang disimpan di request context.
 type Identity struct {
-	UserID   int64
-	Username string
-	Role     string
-	OPDName  *string
+	UserID             int64
+	Username           string
+	Role               string
+	OPDName            *string
+	TokenVersion       int
+	MustChangePassword bool
 }
 
 type contextKey struct{}

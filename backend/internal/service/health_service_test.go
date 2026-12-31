@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"testing"
+	"time"
 )
 
 type fakeStore struct {
@@ -49,5 +50,76 @@ func TestHealthService_Check(t *testing.T) {
 				t.Errorf("schema_ready = %v, ingin %v", report.Database.SchemaReady, tt.schemaReady)
 			}
 		})
+	}
+}
+
+type fakeSchedulerProvider struct {
+	status SchedulerHealthStatus
+}
+
+func (f fakeSchedulerProvider) SchedulerHealth() SchedulerHealthStatus {
+	return f.status
+}
+
+func TestHealthService_SchedulerStaleSetsDegraded(t *testing.T) {
+	svc := NewHealthService(fakeStore{missing: []string{}}, "test")
+	svc.SetSchedulerProvider(fakeSchedulerProvider{
+		status: SchedulerHealthStatus{Enabled: true, IntervalMinutes: 30, Stale: false},
+	})
+
+	okReport, err := svc.Check(context.Background())
+	if err != nil {
+		t.Fatalf("error tak terduga: %v", err)
+	}
+	if okReport.Status != "ok" {
+		t.Fatalf("expected status ok when scheduler healthy, got %q", okReport.Status)
+	}
+	if okReport.Scheduler == nil || !okReport.Scheduler.Enabled || okReport.Scheduler.Stale {
+		t.Fatalf("unexpected scheduler status: %+v", okReport.Scheduler)
+	}
+
+	svc.SetSchedulerProvider(fakeSchedulerProvider{
+		status: SchedulerHealthStatus{Enabled: true, IntervalMinutes: 30, Stale: true},
+	})
+	degradedReport, err := svc.Check(context.Background())
+	if err != nil {
+		t.Fatalf("error tak terduga: %v", err)
+	}
+	if degradedReport.Status != "degraded" {
+		t.Fatalf("expected status degraded when scheduler stale, got %q", degradedReport.Status)
+	}
+	if degradedReport.Scheduler == nil || !degradedReport.Scheduler.Stale {
+		t.Fatalf("expected scheduler.stale=true, got %+v", degradedReport.Scheduler)
+	}
+}
+
+func TestMonitoringService_SchedulerStale(t *testing.T) {
+	baseTime := time.Date(2026, 12, 31, 10, 0, 0, 0, time.UTC)
+	now := baseTime
+
+	svc := NewMonitoringService(&fakeHealthCheckStore{}, &fakeServiceLookup{}, nil, 2, nil)
+	svc.nowFn = func() time.Time { return now }
+	svc.schedulerEnabled = true
+	svc.schedulerInterval = 30 * time.Minute
+	started := baseTime
+	svc.schedulerStartedAt = &started
+
+	// Baru mulai: belum stale
+	if st := svc.SchedulerHealth(); st.Stale {
+		t.Fatalf("expected not stale right after start, got %+v", st)
+	}
+
+	// Lewat 2x interval (61 menit) tanpa selesai: stale = true
+	now = baseTime.Add(61 * time.Minute)
+	if st := svc.SchedulerHealth(); !st.Stale {
+		t.Fatalf("expected stale after >2x interval without completion, got %+v", st)
+	}
+
+	// Jalankan batch scheduler (0 targets -> langsung selesai)
+	if _, err := svc.StartRunAll(context.Background(), nil, "scheduler"); err != nil {
+		t.Fatalf("StartRunAll failed: %v", err)
+	}
+	if st := svc.SchedulerHealth(); st.Stale || st.LastBatchFinishedAt == nil {
+		t.Fatalf("expected healthy scheduler with last_batch_finished_at after run, got %+v", st)
 	}
 }

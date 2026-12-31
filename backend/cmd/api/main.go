@@ -42,10 +42,17 @@ func run() error {
 	logger := newLogger(cfg)
 	slog.SetDefault(logger)
 
+	if cfg.IsProduction() && cfg.DatabaseUsesInsecureSSL() && cfg.DBAllowInsecureSSL {
+		logger.Warn("PERINGATAN KEAMANAN: DATABASE_URL menggunakan sslmode=disable di production karena DB_ALLOW_INSECURE_SSL=true; segera aktifkan TLS PostgreSQL")
+	}
+
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 
-	pool, err := database.NewPool(ctx, cfg.DatabaseURL)
+	pool, err := database.NewPoolWithOptions(ctx, cfg.DatabaseURL, database.PoolOptions{
+		MaxConns: int32(cfg.DBMaxConns),
+		MinConns: int32(cfg.DBMinConns),
+	})
 	if err != nil {
 		return err
 	}
@@ -66,12 +73,14 @@ func run() error {
 	healthSvc := service.NewHealthService(healthRepo, appVersion)
 
 	userRepo := repository.NewUserRepository(pool)
+	auditRepo := repository.NewAuditRepository(pool)
 	authSvc := service.NewAuthService(userRepo, tokenManager)
 	userSvc := service.NewUserService(userRepo)
 	ssoProvider := auth.NewStubSSOProvider(cfg.SSOEnabled, cfg.SSOProviderName, cfg.SSOAuthorizeURL)
 
 	serviceRepo := repository.NewServiceRepository(pool)
 	serviceSvc := service.NewServiceCatalogService(serviceRepo)
+	serviceSvc.SetCSVImportMaxRows(cfg.CSVImportMaxRows)
 
 	healthCheckRepo := repository.NewHealthCheckRepository(pool)
 	var devAllowlist []string
@@ -120,14 +129,19 @@ func run() error {
 
 	monitoringSvc := service.NewMonitoringService(healthCheckRepo, serviceRepo, urlChecker, cfg.MonitorWorkers, logger)
 	monitoringSvc.SetNotifier(tgNotifier, cfg.TelegramSSLWarnDays)
+	healthSvc.SetSchedulerProvider(monitoringSvc)
 	if cfg.MonitorEnabled {
 		monitoringSvc.StartScheduler(ctx, cfg.MonitorInterval)
 	} else {
 		logger.Info("scheduler monitoring otomatis nonaktif (MONITOR_ENABLED=false)")
 	}
+	monitoringSvc.StartRetentionPruner(ctx, cfg.HealthCheckRetentionDays, 24*time.Hour)
 
 	hygieneRepo := repository.NewHygieneRepository(pool)
 	hygieneSvc := service.NewHygieneService(hygieneRepo)
+	hygieneSvc.SetCacheTTL(cfg.HygieneCacheTTL)
+	serviceSvc.SetCacheInvalidator(hygieneSvc)
+	monitoringSvc.SetCacheInvalidator(hygieneSvc)
 
 	similarityRepo := repository.NewSimilarityRepository(pool)
 	similaritySvc := service.NewSimilarityService(similarityRepo)
@@ -138,29 +152,87 @@ func run() error {
 
 	reportSvc := service.NewReportService(serviceRepo, similarityRepo, ticketRepo)
 
-	loginRateLimit := middleware.NewRateLimiter(ctx, middleware.RateLimiterConfig{
-		MaxRequests: cfg.AuthRateLimitMax,
-		Window:      cfg.AuthRateLimitWindow,
-		TrustProxy:  cfg.AuthRateLimitTrustProxy,
-		Logger:      logger,
+	loginRateLimit := middleware.NewLoginRateLimiter(ctx, middleware.LoginRateLimiterConfig{
+		IPMaxRequests:       cfg.AuthRateLimitMax,
+		IPWindow:            cfg.AuthRateLimitWindow,
+		UsernameMaxRequests: cfg.AuthRateLimitUsernameMax,
+		UsernameWindow:      cfg.AuthRateLimitUsernameWindow,
+		TrustProxy:          cfg.AuthRateLimitTrustProxy,
+		TrustedProxyCount:   cfg.AuthRateLimitTrustedProxyCount,
+		TrustedProxyCIDRs:   cfg.AuthRateLimitTrustedProxyCIDRs,
+		Logger:              logger,
+	})
+	checkRateLimit := middleware.NewRateLimiter(ctx, middleware.RateLimiterConfig{
+		MaxRequests:       cfg.RateLimitCheckMax,
+		Window:            cfg.RateLimitCheckWindow,
+		TrustProxy:        cfg.AuthRateLimitTrustProxy,
+		TrustedProxyCount: cfg.AuthRateLimitTrustedProxyCount,
+		TrustedProxyCIDRs: cfg.AuthRateLimitTrustedProxyCIDRs,
+		KeyByUserOrIP:     true,
+		MessageFormat:     "Terlalu banyak permintaan pengecekan layanan. Silakan coba lagi dalam %d detik.",
+		LogEvent:          "service check rate limit terlampaui",
+		Logger:            logger,
+	})
+	heavyRateLimit := middleware.NewRateLimiter(ctx, middleware.RateLimiterConfig{
+		MaxRequests:       cfg.RateLimitHeavyMax,
+		Window:            cfg.RateLimitHeavyWindow,
+		TrustProxy:        cfg.AuthRateLimitTrustProxy,
+		TrustedProxyCount: cfg.AuthRateLimitTrustedProxyCount,
+		TrustedProxyCIDRs: cfg.AuthRateLimitTrustedProxyCIDRs,
+		KeyByUserOrIP:     true,
+		MessageFormat:     "Terlalu banyak permintaan proses berat. Silakan coba lagi dalam %d detik.",
+		LogEvent:          "heavy operation rate limit terlampaui",
+		Logger:            logger,
+	})
+	reportsRateLimit := middleware.NewRateLimiter(ctx, middleware.RateLimiterConfig{
+		MaxRequests:       cfg.RateLimitReportsMax,
+		Window:            cfg.RateLimitReportsWindow,
+		TrustProxy:        cfg.AuthRateLimitTrustProxy,
+		TrustedProxyCount: cfg.AuthRateLimitTrustedProxyCount,
+		TrustedProxyCIDRs: cfg.AuthRateLimitTrustedProxyCIDRs,
+		KeyByUserOrIP:     true,
+		MessageFormat:     "Terlalu banyak permintaan ekspor laporan. Silakan coba lagi dalam %d detik.",
+		LogEvent:          "reports rate limit terlampaui",
+		Logger:            logger,
 	})
 
+	clientIPFn := func(r *http.Request) string {
+		return middleware.ExtractClientIP(r, cfg.AuthRateLimitTrustProxy, cfg.AuthRateLimitTrustedProxyCount, cfg.AuthRateLimitTrustedProxyCIDRs)
+	}
+
+	healthHandler := handler.NewHealthHandler(healthSvc, logger)
+	healthHandler.SetProduction(cfg.IsProduction())
+
 	authHandler := handler.NewAuthHandler(authSvc, logger, cfg.IsProduction())
+	authHandler.SetTokenManager(tokenManager)
 	authHandler.SetSSOProvider(ssoProvider)
+	authHandler.SetAudit(auditRepo, clientIPFn)
+
+	serviceHandler := handler.NewServiceHandler(serviceSvc, logger)
+	serviceHandler.SetAudit(auditRepo, clientIPFn)
+
+	userHandler := handler.NewUserHandler(userSvc, logger)
+	userHandler.SetAudit(auditRepo, clientIPFn)
 
 	handlers := router.Handlers{
-		Health:         handler.NewHealthHandler(healthSvc, logger),
-		Auth:           authHandler,
-		Services:       handler.NewServiceHandler(serviceSvc, logger),
-		Monitoring:     handler.NewMonitoringHandler(monitoringSvc, ctx, logger),
-		Hygiene:        handler.NewHygieneHandler(hygieneSvc, logger),
-		Similarity:     handler.NewSimilarityHandler(similaritySvc, logger),
-		Tickets:        handler.NewTicketHandler(ticketSvc, logger),
-		Reports:        handler.NewReportHandler(reportSvc, logger),
-		Notifications:  handler.NewNotificationHandler(tgNotifier, logger),
-		Users:          handler.NewUserHandler(userSvc, logger),
-		Tokens:         tokenManager,
-		LoginRateLimit: loginRateLimit,
+		Health:           healthHandler,
+		Auth:             authHandler,
+		Services:         serviceHandler,
+		Monitoring:       handler.NewMonitoringHandler(monitoringSvc, ctx, logger),
+		Hygiene:          handler.NewHygieneHandler(hygieneSvc, logger),
+		Similarity:       handler.NewSimilarityHandler(similaritySvc, ctx, logger),
+		Tickets:          handler.NewTicketHandler(ticketSvc, logger),
+		Reports:          handler.NewReportHandler(reportSvc, logger),
+		Notifications:    handler.NewNotificationHandler(tgNotifier, logger),
+		Users:            userHandler,
+		Audit:            handler.NewAuditHandler(auditRepo, logger),
+		Tokens:           tokenManager,
+		Sessions:         userRepo,
+		IsProduction:     cfg.IsProduction(),
+		LoginRateLimit:   loginRateLimit,
+		CheckRateLimit:   checkRateLimit,
+		HeavyRateLimit:   heavyRateLimit,
+		ReportsRateLimit: reportsRateLimit,
 	}
 
 	srv := &http.Server{
@@ -194,22 +266,29 @@ func run() error {
 	if err := srv.Shutdown(shutdownCtx); err != nil {
 		return err
 	}
-	monitoringSvc.WaitActiveBatch()
-	waitDone := make(chan struct{})
-	go func() {
+	waitWithTimeout(logger, "batch monitoring", 20*time.Second, monitoringSvc.WaitActiveBatch)
+	waitWithTimeout(logger, "analisis kemiripan", 20*time.Second, similaritySvc.WaitActiveRun)
+	waitWithTimeout(logger, "notifikasi Telegram", 10*time.Second, func() {
 		tgNotifier.Wait()
 		if closeNotifier != nil {
 			closeNotifier()
 		}
-		close(waitDone)
-	}()
-	select {
-	case <-waitDone:
-	case <-time.After(10 * time.Second):
-		logger.Warn("batas waktu tunggu notifikasi Telegram tercapai saat shutdown")
-	}
+	})
 	logger.Info("server berhenti dengan bersih")
 	return nil
+}
+
+func waitWithTimeout(logger *slog.Logger, label string, timeout time.Duration, fn func()) {
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		fn()
+	}()
+	select {
+	case <-done:
+	case <-time.After(timeout):
+		logger.Warn("batas waktu tunggu tercapai saat shutdown", "komponen", label, "timeout", timeout.String())
+	}
 }
 
 func newLogger(cfg config.Config) *slog.Logger {

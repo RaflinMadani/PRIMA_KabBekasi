@@ -1,3 +1,4 @@
+import { useQueryClient } from '@tanstack/react-query';
 import {
   ChevronLeft,
   ChevronRight,
@@ -8,7 +9,7 @@ import {
   RefreshCw,
   XCircle,
 } from 'lucide-react';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useToast } from '../components/ui/Toast';
 import { useAuth } from '../features/auth/AuthContext';
 import { downloadSimilarityReportCsv } from '../features/reports/api';
@@ -20,6 +21,7 @@ import {
   useReviewSimilarityPairMutation,
   useRunSimilarityAnalysisMutation,
   useSimilarityPairsQuery,
+  useSimilarityRunStatusQuery,
 } from '../features/similarity/queries';
 import SimilarityReviewModal from '../features/similarity/SimilarityReviewModal';
 import {
@@ -35,10 +37,12 @@ import type { TicketDetail, TicketPrefill } from '../features/tickets/types';
 import { useDebouncedValue } from '../hooks/useDebouncedValue';
 import { ApiError } from '../lib/api-client';
 import { formatObservationTime } from '../lib/format-date';
+import { queryKeys } from '../lib/query-keys';
 
 export default function SimilarityPage() {
   const { user } = useAuth();
   const { showToast } = useToast();
+  const queryClient = useQueryClient();
   const isAdmin = user?.role === 'admin_kominfo';
   const canExportCSV = user?.role === 'admin_kominfo' || user?.role === 'tim_csirt';
 
@@ -50,8 +54,10 @@ export default function SimilarityPage() {
 
   const [exportingCsv, setExportingCsv] = useState(false);
   const [actionError, setActionError] = useState<string | null>(null);
+  const [pollingActive, setPollingActive] = useState(false);
   const [reviewingPair, setReviewingPair] = useState<SimilarityPair | null>(null);
   const [ticketPrefill, setTicketPrefill] = useState<TicketPrefill | null>(null);
+  const wasRunningRef = useRef(false);
 
   useEffect(() => {
     setPage(1);
@@ -64,24 +70,65 @@ export default function SimilarityPage() {
     page,
     per_page: 10,
   });
+  const runStatusQuery = useSimilarityRunStatusQuery(canExportCSV && pollingActive);
   const runMutation = useRunSimilarityAnalysisMutation();
   const reviewMutation = useReviewSimilarityPairMutation();
 
   const pairs = pairsQuery.data?.data ?? [];
   const meta = pairsQuery.data?.meta ?? null;
   const summary = meta?.summary;
+  const runStatus = runStatusQuery.data ?? null;
+  const isRunning = runStatus?.running ?? false;
+
+  useEffect(() => {
+    const polled = runStatusQuery.data;
+    if (!polled) return;
+    if (polled.running) {
+      wasRunningRef.current = true;
+      return;
+    }
+    if (wasRunningRef.current) {
+      wasRunningRef.current = false;
+      setPollingActive(false);
+      if (polled.last_error) {
+        setActionError(polled.last_error);
+        showToast('Analisis kemiripan gagal dijalankan.', 'error');
+      } else if (polled.last_result) {
+        showToast(
+          `Analisis kemiripan selesai: ${polled.last_result.pairs_detected} pasangan terdeteksi (${polled.last_result.services_analyzed} layanan).`,
+          'success',
+        );
+      } else {
+        showToast('Analisis kemiripan selesai dijalankan.', 'success');
+      }
+      setPage(1);
+      void queryClient.invalidateQueries({ queryKey: queryKeys.similarity.all });
+    }
+  }, [queryClient, runStatusQuery.data, showToast]);
 
   async function handleRunAnalysis() {
     setActionError(null);
     try {
       const res = await runMutation.mutateAsync();
-      const d = res.data;
-      showToast(
-        `Analisis kemiripan selesai: ${d.pairs_detected} pasangan terdeteksi (${d.services_analyzed} layanan).`,
-        'success',
-      );
-      setPage(1);
+      wasRunningRef.current = res.data.running;
+      setPollingActive(res.data.running);
+      if (res.data.running) {
+        showToast(res.message || 'Analisis kemiripan fungsi layanan dimulai.', 'info');
+      } else {
+        setPage(1);
+        const d = res.data.last_result;
+        showToast(
+          d
+            ? `Analisis kemiripan selesai: ${d.pairs_detected} pasangan terdeteksi (${d.services_analyzed} layanan).`
+            : 'Analisis kemiripan selesai dijalankan.',
+          'success',
+        );
+      }
     } catch (err) {
+      if (err instanceof ApiError && err.status === 409) {
+        wasRunningRef.current = true;
+        setPollingActive(true);
+      }
       setActionError(
         err instanceof ApiError ? err.message : 'Gagal menjalankan analisis kemiripan fungsi.',
       );
@@ -226,19 +273,35 @@ export default function SimilarityPage() {
             <button
               type="button"
               onClick={() => void handleRunAnalysis()}
-              disabled={runMutation.isPending}
+              disabled={runMutation.isPending || isRunning}
               className="inline-flex min-h-11 items-center gap-1.5 rounded-lg bg-brand px-4 py-2 text-sm font-semibold text-white transition-colors duration-150 hover:bg-brand-hover active:bg-brand-hover disabled:opacity-60 sm:min-h-10"
             >
-              {runMutation.isPending ? (
+              {runMutation.isPending || isRunning ? (
                 <Loader2 className="h-4 w-4 animate-spin motion-reduce:animate-none" aria-hidden="true" />
               ) : (
                 <Play className="h-4 w-4" aria-hidden="true" />
               )}
-              {runMutation.isPending ? 'Menganalisis...' : 'Jalankan Analisis Kemiripan'}
+              {runMutation.isPending || isRunning ? 'Menganalisis...' : 'Jalankan Analisis Kemiripan'}
             </button>
           )}
         </div>
       </div>
+
+      {isRunning && (
+        <section
+          className="rounded-xl border border-brand-border bg-brand-soft px-4 py-3 text-sm text-brand-ink"
+          role="status"
+          aria-live="polite"
+        >
+          <span className="inline-flex items-center gap-2 font-semibold">
+            <Loader2
+              className="h-4 w-4 animate-spin text-brand motion-reduce:animate-none"
+              aria-hidden="true"
+            />
+            Analisis kemiripan fungsi layanan sedang berjalan di latar belakang...
+          </span>
+        </section>
+      )}
 
       {error && (
         <div
@@ -324,7 +387,7 @@ export default function SimilarityPage() {
               type="button"
               disabled={page <= 1 || pairsQuery.isFetching}
               onClick={() => setPage((p) => Math.max(1, p - 1))}
-              className="inline-flex min-h-10 items-center gap-1 rounded-lg border border-line-strong bg-surface px-3 py-1.5 font-medium text-ink transition-colors duration-150 hover:bg-surface-subtle disabled:opacity-40 sm:min-h-9"
+              className="inline-flex min-h-11 items-center gap-1 rounded-lg border border-line-strong bg-surface px-3 py-1.5 font-medium text-ink transition-colors duration-150 hover:bg-surface-subtle disabled:opacity-40 sm:min-h-9"
             >
               <ChevronLeft className="h-3.5 w-3.5" aria-hidden="true" />
               Sebelumnya
@@ -333,7 +396,7 @@ export default function SimilarityPage() {
               type="button"
               disabled={meta.total_pages === 0 || page >= meta.total_pages || pairsQuery.isFetching}
               onClick={() => setPage((p) => p + 1)}
-              className="inline-flex min-h-10 items-center gap-1 rounded-lg border border-line-strong bg-surface px-3 py-1.5 font-medium text-ink transition-colors duration-150 hover:bg-surface-subtle disabled:opacity-40 sm:min-h-9"
+              className="inline-flex min-h-11 items-center gap-1 rounded-lg border border-line-strong bg-surface px-3 py-1.5 font-medium text-ink transition-colors duration-150 hover:bg-surface-subtle disabled:opacity-40 sm:min-h-9"
             >
               Berikutnya
               <ChevronRight className="h-3.5 w-3.5" aria-hidden="true" />

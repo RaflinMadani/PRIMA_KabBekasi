@@ -9,12 +9,18 @@ export interface AuthUser {
   role: UserRole;
   opd_name: string | null;
   auth_provider?: AuthProvider;
+  must_change_password?: boolean;
   last_login_at: string | null;
 }
 
 export interface LoginPayload {
   username: string;
   password: string;
+}
+
+export interface ChangePasswordPayload {
+  current_password: string;
+  new_password: string;
 }
 
 export const ROLE_LABELS: Record<UserRole, string> = {

@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+	"sync"
 	"time"
 	"unicode/utf8"
 
@@ -12,6 +13,9 @@ import (
 	"github.com/RaflinMadani/PRIMA_KabBekasi/backend/internal/repository"
 	"github.com/RaflinMadani/PRIMA_KabBekasi/backend/internal/similarity"
 )
+
+// ErrSimilarityAlreadyRunning dikembalikan bila analisis kemiripan dipicu sementara proses sebelumnya masih berjalan.
+var ErrSimilarityAlreadyRunning = errors.New("analisis kemiripan layanan sedang berjalan, tunggu hingga selesai")
 
 // SimilarityStore adalah kontrak repository yang dibutuhkan SimilarityService.
 type SimilarityStore interface {
@@ -51,10 +55,23 @@ type SimilarityReviewPayload struct {
 	ReviewNote   *string `json:"review_note"`
 }
 
+// SimilarityRunStatus merepresentasikan status proses analisis kemiripan asinkron (POST /similarity/run & GET /similarity/status).
+type SimilarityRunStatus struct {
+	Running    bool                 `json:"running"`
+	StartedAt  *time.Time           `json:"started_at"`
+	FinishedAt *time.Time           `json:"finished_at"`
+	LastError  *string              `json:"last_error,omitempty"`
+	LastResult *SimilarityRunResult `json:"last_result,omitempty"`
+}
+
 // SimilarityService mengoordinasikan analisis kemiripan TF-IDF + Cosine/Jaccard dan alur review manusia.
 type SimilarityService struct {
 	store     SimilarityStore
 	threshold float64
+
+	mu       sync.Mutex
+	runState SimilarityRunStatus
+	wg       sync.WaitGroup
 }
 
 // NewSimilarityService membuat SimilarityService.
@@ -63,6 +80,86 @@ func NewSimilarityService(store SimilarityStore) *SimilarityService {
 		store:     store,
 		threshold: similarity.DefaultThreshold,
 	}
+}
+
+// StartRun memicu analisis kemiripan secara asinkron di background agar tidak terbentur WriteTimeout HTTP.
+// Menolak secara atomik dengan ErrSimilarityAlreadyRunning bila proses sebelumnya masih berjalan.
+func (s *SimilarityService) StartRun(appCtx context.Context) (SimilarityRunStatus, error) {
+	if appCtx == nil {
+		appCtx = context.Background()
+	}
+
+	s.mu.Lock()
+	if s.runState.Running {
+		s.mu.Unlock()
+		return SimilarityRunStatus{}, ErrSimilarityAlreadyRunning
+	}
+	now := time.Now().UTC()
+	s.runState = SimilarityRunStatus{
+		Running:   true,
+		StartedAt: &now,
+	}
+	snapshot := cloneSimilarityRunStatus(s.runState)
+	s.mu.Unlock()
+
+	s.wg.Add(1)
+	go func() {
+		defer s.wg.Done()
+		runCtx, cancel := context.WithTimeout(appCtx, 5*time.Minute)
+		defer cancel()
+
+		result, err := s.RunAnalysis(runCtx)
+		fin := time.Now().UTC()
+
+		s.mu.Lock()
+		s.runState.Running = false
+		s.runState.FinishedAt = &fin
+		if err != nil {
+			errMsg := err.Error()
+			s.runState.LastError = &errMsg
+			s.runState.LastResult = nil
+		} else {
+			resCopy := result
+			s.runState.LastResult = &resCopy
+			s.runState.LastError = nil
+		}
+		s.mu.Unlock()
+	}()
+
+	return snapshot, nil
+}
+
+// GetRunStatus mengembalikan snapshot status proses analisis kemiripan terkini secara thread-safe.
+func (s *SimilarityService) GetRunStatus() SimilarityRunStatus {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return cloneSimilarityRunStatus(s.runState)
+}
+
+// WaitActiveRun menunggu proses analisis kemiripan background yang sedang berjalan (untuk graceful shutdown & unit test).
+func (s *SimilarityService) WaitActiveRun() {
+	s.wg.Wait()
+}
+
+func cloneSimilarityRunStatus(st SimilarityRunStatus) SimilarityRunStatus {
+	out := st
+	if st.StartedAt != nil {
+		t := *st.StartedAt
+		out.StartedAt = &t
+	}
+	if st.FinishedAt != nil {
+		t := *st.FinishedAt
+		out.FinishedAt = &t
+	}
+	if st.LastError != nil {
+		e := *st.LastError
+		out.LastError = &e
+	}
+	if st.LastResult != nil {
+		r := *st.LastResult
+		out.LastResult = &r
+	}
+	return out
 }
 
 // RunAnalysis menghitung ulang kemiripan seluruh pasangan layanan aktif dan menyimpannya ke database

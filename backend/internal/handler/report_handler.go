@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"log/slog"
 	"net/http"
 	"strings"
@@ -18,9 +19,9 @@ import (
 
 // ReportManager adalah kontrak service yang dibutuhkan ReportHandler.
 type ReportManager interface {
-	ExportServicesCSV(ctx context.Context, actor auth.Identity, filter repository.ServiceFilter) (service.CSVReportResult, error)
-	ExportSimilarityCSV(ctx context.Context, actor auth.Identity, filter repository.SimilarityPairFilter) (service.CSVReportResult, error)
-	ExportTicketsCSV(ctx context.Context, actor auth.Identity, filter repository.TicketFilter) (service.CSVReportResult, error)
+	StreamServicesCSV(ctx context.Context, actor auth.Identity, filter repository.ServiceFilter, w io.Writer, beforeWrite func(filename string)) error
+	StreamSimilarityCSV(ctx context.Context, actor auth.Identity, filter repository.SimilarityPairFilter, w io.Writer, beforeWrite func(filename string)) error
+	StreamTicketsCSV(ctx context.Context, actor auth.Identity, filter repository.TicketFilter, w io.Writer, beforeWrite func(filename string)) error
 	ExportTicketsJSON(ctx context.Context, actor auth.Identity, filter repository.TicketFilter) (service.TicketsJSONReportResult, error)
 }
 
@@ -59,12 +60,21 @@ func (h *ReportHandler) ServicesCSV(w http.ResponseWriter, r *http.Request) {
 		IncludeArchived: includeArchived,
 	}
 
-	report, err := h.svc.ExportServicesCSV(r.Context(), actor, filter)
+	headersSent := false
+	err := h.svc.StreamServicesCSV(r.Context(), actor, filter, w, func(filename string) {
+		writeCSVDownloadHeaders(w, filename)
+		headersSent = true
+	})
 	if err != nil {
-		h.writeError(w, r, "gagal mengekspor laporan CSV katalog layanan", err)
-		return
+		if !headersSent {
+			h.writeError(w, r, "gagal mengekspor laporan CSV katalog layanan", err)
+			return
+		}
+		h.logger.Warn("streaming CSV katalog layanan terhenti setelah header terkirim",
+			"request_id", chimw.GetReqID(r.Context()),
+			"error", err,
+		)
 	}
-	writeCSVDownload(w, report)
 }
 
 // SimilarityCSV menangani GET /api/v1/reports/similarity.csv (khusus admin_kominfo & tim_csirt).
@@ -82,12 +92,21 @@ func (h *ReportHandler) SimilarityCSV(w http.ResponseWriter, r *http.Request) {
 		Search:       q.Get("search"),
 	}
 
-	report, err := h.svc.ExportSimilarityCSV(r.Context(), actor, filter)
+	headersSent := false
+	err := h.svc.StreamSimilarityCSV(r.Context(), actor, filter, w, func(filename string) {
+		writeCSVDownloadHeaders(w, filename)
+		headersSent = true
+	})
 	if err != nil {
-		h.writeError(w, r, "gagal mengekspor laporan CSV kemiripan layanan", err)
-		return
+		if !headersSent {
+			h.writeError(w, r, "gagal mengekspor laporan CSV kemiripan layanan", err)
+			return
+		}
+		h.logger.Warn("streaming CSV kemiripan layanan terhenti setelah header terkirim",
+			"request_id", chimw.GetReqID(r.Context()),
+			"error", err,
+		)
 	}
-	writeCSVDownload(w, report)
 }
 
 // TicketsCSV menangani GET /api/v1/reports/tickets.csv.
@@ -104,12 +123,21 @@ func (h *ReportHandler) TicketsCSV(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	report, err := h.svc.ExportTicketsCSV(r.Context(), actor, filter)
+	headersSent := false
+	err = h.svc.StreamTicketsCSV(r.Context(), actor, filter, w, func(filename string) {
+		writeCSVDownloadHeaders(w, filename)
+		headersSent = true
+	})
 	if err != nil {
-		h.writeError(w, r, "gagal mengekspor laporan CSV tiket", err)
-		return
+		if !headersSent {
+			h.writeError(w, r, "gagal mengekspor laporan CSV tiket", err)
+			return
+		}
+		h.logger.Warn("streaming CSV tiket terhenti setelah header terkirim",
+			"request_id", chimw.GetReqID(r.Context()),
+			"error", err,
+		)
 	}
-	writeCSVDownload(w, report)
 }
 
 // TicketsJSON menangani GET /api/v1/reports/tickets.json (ekspor non-paginasi semua status untuk PDF/laporan).
@@ -134,12 +162,11 @@ func (h *ReportHandler) TicketsJSON(w http.ResponseWriter, r *http.Request) {
 	httpx.OK(w, http.StatusOK, "Data ekspor tiket berhasil dimuat", result.Items, result.Meta)
 }
 
-func writeCSVDownload(w http.ResponseWriter, report service.CSVReportResult) {
+func writeCSVDownloadHeaders(w http.ResponseWriter, filename string) {
 	w.Header().Set("Content-Type", "text/csv; charset=utf-8")
-	w.Header().Set("Content-Disposition", fmt.Sprintf(`attachment; filename="%s"`, report.Filename))
+	w.Header().Set("Content-Disposition", fmt.Sprintf(`attachment; filename="%s"`, filename))
 	w.Header().Set("Cache-Control", "no-store")
 	w.WriteHeader(http.StatusOK)
-	_, _ = w.Write(report.Data)
 }
 
 func (h *ReportHandler) writeError(w http.ResponseWriter, r *http.Request, logMsg string, err error) {

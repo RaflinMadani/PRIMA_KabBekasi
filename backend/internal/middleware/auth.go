@@ -1,14 +1,23 @@
 package middleware
 
 import (
+	"context"
+	"errors"
 	"net/http"
 
 	"github.com/RaflinMadani/PRIMA_KabBekasi/backend/internal/auth"
 	"github.com/RaflinMadani/PRIMA_KabBekasi/backend/internal/httpx"
+	"github.com/RaflinMadani/PRIMA_KabBekasi/backend/internal/repository"
 )
 
-// RequireAuth memverifikasi JWT dari HttpOnly cookie lalu menyisipkan Identity ke context.
-func RequireAuth(tokens *auth.TokenManager) func(http.Handler) http.Handler {
+// SessionValidator menyediakan lookup status sesi live user dari database untuk RequireAuth.
+type SessionValidator interface {
+	FindSessionStateByID(ctx context.Context, id int64) (repository.UserSessionState, error)
+}
+
+// RequireAuth memverifikasi JWT dari HttpOnly cookie, memeriksa status aktif dan token_version
+// secara live terhadap database, lalu menyisipkan Identity tersinkronisasi ke context.
+func RequireAuth(tokens *auth.TokenManager, sessions SessionValidator) func(http.Handler) http.Handler {
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			cookie, err := r.Cookie(auth.CookieName)
@@ -25,9 +34,56 @@ func RequireAuth(tokens *auth.TokenManager) func(http.Handler) http.Handler {
 				return
 			}
 
-			next.ServeHTTP(w, r.WithContext(auth.WithIdentity(r.Context(), identity)))
+			if sessions == nil {
+				httpx.Error(w, http.StatusInternalServerError, httpx.CodeInternal,
+					"Validator sesi server tidak terkonfigurasi")
+				return
+			}
+
+			state, err := sessions.FindSessionStateByID(r.Context(), identity.UserID)
+			if err != nil {
+				if errors.Is(err, repository.ErrUserNotFound) {
+					httpx.Error(w, http.StatusUnauthorized, httpx.CodeUnauthorized,
+						"Sesi tidak valid atau sudah berakhir, silakan login kembali")
+					return
+				}
+				httpx.Error(w, http.StatusInternalServerError, httpx.CodeInternal,
+					"Gagal memverifikasi status sesi pengguna")
+				return
+			}
+
+			if !state.IsActive || state.TokenVersion != identity.TokenVersion || !auth.IsValidRole(state.Role) {
+				httpx.Error(w, http.StatusUnauthorized, httpx.CodeUnauthorized,
+					"Sesi tidak valid atau sudah berakhir, silakan login kembali")
+				return
+			}
+
+			liveIdentity := auth.Identity{
+				UserID:             state.ID,
+				Username:           state.Username,
+				Role:               state.Role,
+				OPDName:            state.OPDName,
+				TokenVersion:       state.TokenVersion,
+				MustChangePassword: state.MustChangePassword,
+			}
+
+			next.ServeHTTP(w, r.WithContext(auth.WithIdentity(r.Context(), liveIdentity)))
 		})
 	}
+}
+
+// EnforcePasswordChanged menolak akses endpoint operasional saat pengguna wajib mengganti kata sandi
+// pasca reset oleh admin (kecuali endpoint /auth/me, /auth/logout, dan /auth/change-password).
+func EnforcePasswordChanged(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		identity, ok := auth.FromContext(r.Context())
+		if ok && identity.MustChangePassword {
+			httpx.Error(w, http.StatusForbidden, httpx.CodePasswordChangeRequired,
+				"Kata sandi Anda wajib diperbarui terlebih dahulu sebelum mengakses sistem")
+			return
+		}
+		next.ServeHTTP(w, r)
+	})
 }
 
 // RequireRole membatasi akses endpoint hanya untuk role yang ditentukan.

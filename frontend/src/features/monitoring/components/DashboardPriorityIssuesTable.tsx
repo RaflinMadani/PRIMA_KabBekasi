@@ -7,11 +7,13 @@ import { ISSUE_TYPE_LABELS, type DashboardSummary } from '../types';
 interface DashboardPriorityIssuesTableProps {
   summary: DashboardSummary | null;
   loading: boolean;
+  canRunAll?: boolean;
 }
 
 export default function DashboardPriorityIssuesTable({
   summary,
   loading,
+  canRunAll = false,
 }: DashboardPriorityIssuesTableProps) {
   return (
     <section className="overflow-hidden rounded-xl border border-line bg-surface shadow-xs print:border-line-strong/40">
@@ -33,6 +35,12 @@ export default function DashboardPriorityIssuesTable({
           <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
         </Link>
       </div>
+
+      {summary && summary.priority_issues.length > 0 && (
+        <p className="border-b border-line bg-surface-subtle/50 px-4 py-1.5 text-[11px] text-ink-muted lg:hidden print:hidden">
+          Geser tabel ke samping untuk melihat semua kolom.
+        </p>
+      )}
 
       <div className="overflow-x-auto print:overflow-visible">
         <table className="min-w-full divide-y divide-line text-left text-sm print:w-full print:table-fixed">
@@ -74,12 +82,23 @@ export default function DashboardPriorityIssuesTable({
             ) : !summary || summary.priority_issues.length === 0 ? (
               <tr>
                 <td colSpan={6} className="px-4 py-12 text-center text-sm text-ink-muted">
-                  {summary && summary.status_counts.unchecked === summary.total_active_services ? (
+                  {summary && summary.total_active_services === 0 ? (
+                    <div className="mx-auto max-w-md space-y-1">
+                      <p className="font-medium text-ink">
+                        Belum ada layanan aktif yang terdaftar.
+                      </p>
+                      <p className="text-xs text-ink-muted">
+                        Tambahkan layanan baru melalui menu Katalog Layanan untuk mulai memantau
+                        ketersediaan dan kesehatan aplikasi.
+                      </p>
+                    </div>
+                  ) : summary && summary.status_counts.unchecked === summary.total_active_services ? (
                     <div className="mx-auto max-w-md space-y-1">
                       <p className="font-medium text-ink">Belum ada hasil pengecekan layanan.</p>
                       <p className="text-xs text-ink-muted">
-                        Jalankan tombol &ldquo;Jalankan Cek Semua&rdquo; di atas atau buka salah satu
-                        layanan di katalog untuk memulai pemantauan.
+                        {canRunAll
+                          ? 'Jalankan tombol "Jalankan Cek Semua" di atas atau buka salah satu layanan di katalog untuk memulai pemantauan.'
+                          : 'Buka salah satu layanan di Katalog Layanan untuk menjalankan pengecekan manual atau tunggu jadwal pemantauan otomatis.'}
                       </p>
                     </div>
                   ) : (
@@ -105,7 +124,7 @@ export default function DashboardPriorityIssuesTable({
                       <div className="flex flex-wrap items-center gap-1.5">
                         <Link
                           to={`/services/${issue.service_id}`}
-                          className="font-semibold text-ink transition-colors duration-150 hover:text-brand-ink hover:underline"
+                          className="break-words font-semibold text-ink transition-colors duration-150 hover:text-brand-ink hover:underline"
                         >
                           {issue.service_name}
                         </Link>
@@ -122,7 +141,7 @@ export default function DashboardPriorityIssuesTable({
                       )}
                     </div>
                   </td>
-                  <td className="px-4 py-3.5 text-ink print:whitespace-normal print:break-words">
+                  <td className="max-w-xs break-words px-4 py-3.5 text-ink print:whitespace-normal print:break-words">
                     {issue.opd_name}
                   </td>
                   <td className="whitespace-nowrap px-4 py-3.5">

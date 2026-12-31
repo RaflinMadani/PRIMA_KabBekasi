@@ -7,9 +7,19 @@ export interface DatabaseHealth {
   missing_tables: string[];
 }
 
+export interface SchedulerHealth {
+  enabled: boolean;
+  interval_minutes?: number;
+  last_batch_started_at?: string;
+  last_batch_finished_at?: string;
+  last_batch_error?: string;
+  stale: boolean;
+}
+
 export interface HealthReport {
   status: 'ok' | 'degraded';
-  version: string;
-  server_time: string;
-  database: DatabaseHealth;
+  version?: string;
+  server_time?: string;
+  database?: DatabaseHealth;
+  scheduler?: SchedulerHealth;
 }

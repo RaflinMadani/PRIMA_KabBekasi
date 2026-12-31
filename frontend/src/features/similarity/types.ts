@@ -79,6 +79,14 @@ export interface SimilarityRunResult {
   computed_at: string;
 }
 
+export interface SimilarityRunStatus {
+  running: boolean;
+  started_at: string | null;
+  finished_at: string | null;
+  last_error?: string | null;
+  last_result?: SimilarityRunResult | null;
+}
+
 export interface SimilarityPairFilter {
   category?: SimilarityCategory | '';
   review_status?: SimilarityReviewStatus | '';

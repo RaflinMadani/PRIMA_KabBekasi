@@ -141,13 +141,15 @@ func (f *fakeUserManagementStore) UpdateStatus(_ context.Context, id int64, isAc
 	return u, nil
 }
 
-func (f *fakeUserManagementStore) UpdatePasswordHash(_ context.Context, id int64, passwordHash string) error {
+func (f *fakeUserManagementStore) UpdatePasswordHash(_ context.Context, id int64, passwordHash string, mustChangePassword bool) error {
 	u, ok := f.users[id]
 	if !ok {
 		return repository.ErrUserNotFound
 	}
 	h := passwordHash
 	u.PasswordHash = &h
+	u.MustChangePassword = mustChangePassword
+	u.TokenVersion++
 	f.users[id] = u
 	return nil
 }
@@ -158,6 +160,7 @@ func boolPtr(v bool) *bool       { return &v }
 func TestUserService_CreateLocalAndSSO(t *testing.T) {
 	store := newFakeUserStore()
 	svc := NewUserService(store)
+	svc.SetBcryptCost(bcrypt.MinCost)
 
 	// 1. Akun lokal dengan email kosong ("   ") dinormalisasi ke nil.
 	localUser, err := svc.Create(context.Background(), CreateUserPayload{
@@ -280,17 +283,26 @@ func TestUserService_AntiLockoutGuards(t *testing.T) {
 func TestUserService_ResetPasswordLocalVsSSO(t *testing.T) {
 	hash := "$2a$10$dummyhash"
 	store := newFakeUserStore(
-		repository.UserRecord{ID: 1, Username: "lokal", FullName: "Lokal", Role: auth.RoleTimCSIRT, AuthProvider: auth.AuthProviderLocal, PasswordHash: &hash, IsActive: true},
-		repository.UserRecord{ID: 2, Username: "sso_user", FullName: "SSO", Role: auth.RoleTimCSIRT, AuthProvider: auth.AuthProviderSSO, ExternalSubjectID: rawStrPtr("sub-1"), IsActive: true},
+		repository.UserRecord{ID: 1, Username: "lokal", FullName: "Lokal", Role: auth.RoleTimCSIRT, AuthProvider: auth.AuthProviderLocal, PasswordHash: &hash, IsActive: true, TokenVersion: 1},
+		repository.UserRecord{ID: 2, Username: "sso_user", FullName: "SSO", Role: auth.RoleTimCSIRT, AuthProvider: auth.AuthProviderSSO, ExternalSubjectID: rawStrPtr("sub-1"), IsActive: true, TokenVersion: 1},
 	)
 	svc := NewUserService(store)
+	svc.SetBcryptCost(bcrypt.MinCost)
 
 	if err := svc.ResetPassword(context.Background(), 2, ResetPasswordPayload{NewPassword: "BaruAman2026!"}); !errors.Is(err, ErrValidation) {
 		t.Fatalf("reset password akun SSO harus ErrValidation, didapat %v", err)
 	}
 
-	if err := svc.ResetPassword(context.Background(), 1, ResetPasswordPayload{NewPassword: "short"}); !errors.Is(err, ErrValidation) {
-		t.Fatalf("password < 8 char harus ErrValidation, didapat %v", err)
+	if err := svc.ResetPassword(context.Background(), 1, ResetPasswordPayload{NewPassword: "short1234"}); !errors.Is(err, ErrValidation) {
+		t.Fatalf("password < 10 char harus ErrValidation, didapat %v", err)
+	}
+
+	if err := svc.ResetPassword(context.Background(), 1, ResetPasswordPayload{NewPassword: "SandiLokal2026!"}); !errors.Is(err, ErrValidation) {
+		t.Fatalf("password mengandung username harus ErrValidation, didapat %v", err)
+	}
+
+	if err := svc.ResetPassword(context.Background(), 1, ResetPasswordPayload{NewPassword: "password123"}); !errors.Is(err, ErrValidation) {
+		t.Fatalf("password umum harus ErrValidation, didapat %v", err)
 	}
 
 	if err := svc.ResetPassword(context.Background(), 1, ResetPasswordPayload{NewPassword: "BaruAman2026!"}); err != nil {
@@ -299,5 +311,11 @@ func TestUserService_ResetPasswordLocalVsSSO(t *testing.T) {
 	updated := store.users[1]
 	if updated.PasswordHash == nil || bcrypt.CompareHashAndPassword([]byte(*updated.PasswordHash), []byte("BaruAman2026!")) != nil {
 		t.Fatalf("password baru tidak tersimpan sebagai hash bcrypt")
+	}
+	if !updated.MustChangePassword {
+		t.Fatalf("reset password oleh admin wajib menyetel must_change_password=true")
+	}
+	if updated.TokenVersion != 2 {
+		t.Fatalf("reset password wajib menaikkan token_version menjadi 2, didapat %d", updated.TokenVersion)
 	}
 }

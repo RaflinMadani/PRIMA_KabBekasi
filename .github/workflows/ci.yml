@@ -40,7 +40,7 @@ jobs:
         run: go test -race -count=1 ./...
 
       - name: Build binaries
-        run: go build ./cmd/api ./cmd/seed ./cmd/mocksite
+        run: go build ./cmd/api ./cmd/migrate ./cmd/seed ./cmd/mocksite
 
   frontend:
     name: Frontend (React + TypeScript)
@@ -102,24 +102,17 @@ jobs:
           cache: npm
           cache-dependency-path: frontend/package-lock.json
 
-      - name: Run database migrations (001-005)
-        env:
-          PGPASSWORD: prima_e2e_password
-        run: |
-          for file in migrations/001_init_schema.sql migrations/002_health_checks_metadata.sql migrations/003_similarity_metadata.sql migrations/004_tickets_metadata.sql migrations/005_users_management_and_sso.sql; do
-            echo "Applying $file..."
-            psql -h 127.0.0.1 -p 5432 -U prima -d prima_e2e -v ON_ERROR_STOP=1 -f "$file"
-          done
-
-      - name: Build backend binaries and seed sandbox + E2E users
+      - name: Build backend binaries, run migrations (001-010), and seed sandbox + E2E users
         working-directory: backend
         env:
           DATABASE_URL: postgres://prima:prima_e2e_password@127.0.0.1:5432/prima_e2e?sslmode=disable
         run: |
           mkdir -p /tmp/prima-e2e-bin
           go build -o /tmp/prima-e2e-bin/api ./cmd/api
+          go build -o /tmp/prima-e2e-bin/migrate ./cmd/migrate
           go build -o /tmp/prima-e2e-bin/seed ./cmd/seed
           go build -o /tmp/prima-e2e-bin/mocksite ./cmd/mocksite
+          /tmp/prima-e2e-bin/migrate -dir ../migrations
           /tmp/prima-e2e-bin/seed -e2e-users -csv ./seed/sandbox_mock_services.csv
 
       - name: Install frontend dependencies & Playwright Chromium

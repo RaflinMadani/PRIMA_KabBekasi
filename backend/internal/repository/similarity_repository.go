@@ -9,9 +9,13 @@ import (
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
+	"golang.org/x/sync/errgroup"
 
 	"github.com/RaflinMadani/PRIMA_KabBekasi/backend/internal/similarity"
 )
+
+// similaritySyncBatchChunkSize adalah jumlah baris UPSERT per pgx.Batch dalam satu transaksi SyncPairs.
+const similaritySyncBatchChunkSize = 250
 
 // ErrSimilarityPairNotFound dikembalikan bila pasangan kemiripan dengan ID tertentu tidak ditemukan.
 var ErrSimilarityPairNotFound = errors.New("pasangan kemiripan tidak ditemukan")
@@ -124,9 +128,99 @@ func (r *SimilarityRepository) ListActiveForSimilarity(ctx context.Context) ([]s
 	return docs, rows.Err()
 }
 
-// SyncPairs melakukan UPSERT pasangan hasil analisis terbaru sambil mempertahankan keputusan review manusia
-// (review_status, review_note, reviewed_by, reviewed_at) dan membersihkan pasangan lama yang belum ditinjau
-// namun kini sudah di bawah ambang batas.
+type similarityUpsertRow struct {
+	serviceAID        int64
+	serviceBID        int64
+	cosineScore       float64
+	jaccardScore      float64
+	combinedScore     float64
+	descriptionCosine float64
+	category          string
+	sharedKeywords    []string
+	sameURL           bool
+	algorithmVersion  string
+}
+
+func prepareSimilarityUpsertRows(pairs []similarity.PairResult) []similarityUpsertRow {
+	rows := make([]similarityUpsertRow, 0, len(pairs))
+	for _, p := range pairs {
+		aID, bID := p.ServiceAID, p.ServiceBID
+		if aID > bID {
+			aID, bID = bID, aID
+		}
+		if aID == bID {
+			continue
+		}
+		keywords := p.SharedKeywords
+		if keywords == nil {
+			keywords = []string{}
+		}
+		rows = append(rows, similarityUpsertRow{
+			serviceAID:        aID,
+			serviceBID:        bID,
+			cosineScore:       p.CosineScore,
+			jaccardScore:      p.JaccardScore,
+			combinedScore:     p.CombinedScore,
+			descriptionCosine: p.DescriptionCosine,
+			category:          p.Category,
+			sharedKeywords:    keywords,
+			sameURL:           p.SameURL,
+			algorithmVersion:  p.AlgorithmVersion,
+		})
+	}
+	return rows
+}
+
+type batchSender interface {
+	SendBatch(ctx context.Context, b *pgx.Batch) pgx.BatchResults
+}
+
+func execSimilarityUpsertBatches(
+	ctx context.Context,
+	sender batchSender,
+	upsertQ string,
+	rows []similarityUpsertRow,
+	computedAt time.Time,
+	chunkSize int,
+) (int, error) {
+	if chunkSize <= 0 {
+		chunkSize = similaritySyncBatchChunkSize
+	}
+	upserted := 0
+	for start := 0; start < len(rows); start += chunkSize {
+		end := start + chunkSize
+		if end > len(rows) {
+			end = len(rows)
+		}
+		chunk := rows[start:end]
+
+		batch := &pgx.Batch{}
+		for _, row := range chunk {
+			batch.Queue(upsertQ,
+				row.serviceAID, row.serviceBID,
+				row.cosineScore, row.jaccardScore, row.combinedScore, row.descriptionCosine,
+				row.category, row.sharedKeywords, row.sameURL, row.algorithmVersion, computedAt,
+			)
+		}
+
+		br := sender.SendBatch(ctx, batch)
+		for i := range chunk {
+			if _, err := br.Exec(); err != nil {
+				_ = br.Close()
+				return 0, fmt.Errorf("gagal upsert similarity pair batch baris #%d: %w", start+i+1, err)
+			}
+		}
+		if err := br.Close(); err != nil {
+			return 0, fmt.Errorf("menutup batch similarity pairs: %w", err)
+		}
+		upserted += len(chunk)
+	}
+	return upserted, nil
+}
+
+// SyncPairs melakukan UPSERT pasangan hasil analisis terbaru menggunakan pgx.Batch per chunk
+// sambil mempertahankan keputusan review manusia (review_status, review_note, reviewed_by, reviewed_at)
+// dan membersihkan pasangan lama yang belum ditinjau namun kini sudah di bawah ambang batas.
 func (r *SimilarityRepository) SyncPairs(ctx context.Context, pairs []similarity.PairResult, computedAt time.Time) (int, int, error) {
 	tx, err := r.pool.Begin(ctx)
 	if err != nil {
@@ -162,27 +256,10 @@ func (r *SimilarityRepository) SyncPairs(ctx context.Context, pairs []similarity
 			algorithm_version  = EXCLUDED.algorithm_version,
 			computed_at        = EXCLUDED.computed_at`
 
-	upserted := 0
-	for _, p := range pairs {
-		aID, bID := p.ServiceAID, p.ServiceBID
-		if aID > bID {
-			aID, bID = bID, aID
-		}
-		if aID == bID {
-			continue
-		}
-		keywords := p.SharedKeywords
-		if keywords == nil {
-			keywords = []string{}
-		}
-		if _, err := tx.Exec(ctx, upsertQ,
-			aID, bID,
-			p.CosineScore, p.JaccardScore, p.CombinedScore, p.DescriptionCosine,
-			p.Category, keywords, p.SameURL, p.AlgorithmVersion, computedAt,
-		); err != nil {
-			return 0, 0, err
-		}
-		upserted++
+	prepared := prepareSimilarityUpsertRows(pairs)
+	upserted, err := execSimilarityUpsertBatches(ctx, tx, upsertQ, prepared, computedAt, similaritySyncBatchChunkSize)
+	if err != nil {
+		return 0, 0, err
 	}
 
 	// Bersihkan pasangan lama yang belum ditinjau manusia (perlu_ditinjau) dan tidak muncul lagi di run ini.
@@ -260,29 +337,26 @@ func scanSimilarityPair(row pgx.Row) (SimilarityPairRecord, error) {
 }
 
 // ListPairs mengambil daftar pasangan mirip terpaginasi, terurut dari skor gabungan tertinggi,
-// disertai ringkasan agregasi kategori & status review.
+// disertai ringkasan agregasi kategori & status review secara paralel.
 func (r *SimilarityRepository) ListPairs(ctx context.Context, filter SimilarityPairFilter) ([]SimilarityPairRecord, int, SimilaritySummary, error) {
-	summary, err := r.GetSummary(ctx)
-	if err != nil {
-		return nil, 0, SimilaritySummary{}, err
-	}
-
 	where := make([]string, 0, 3)
-	args := make([]any, 0, 5)
+	baseArgs := make([]any, 0, 3)
 
 	if filter.Category != "" {
-		args = append(args, filter.Category)
-		where = append(where, fmt.Sprintf("sp.category = $%d", len(args)))
+		baseArgs = append(baseArgs, filter.Category)
+		where = append(where, fmt.Sprintf("sp.category = $%d", len(baseArgs)))
 	}
 	if filter.ReviewStatus != "" {
-		args = append(args, filter.ReviewStatus)
-		where = append(where, fmt.Sprintf("sp.review_status = $%d", len(args)))
+		baseArgs = append(baseArgs, filter.ReviewStatus)
+		where = append(where, fmt.Sprintf("sp.review_status = $%d", len(baseArgs)))
 	}
+	hasSearch := false
 	if q := strings.TrimSpace(filter.Search); q != "" {
-		args = append(args, "%"+q+"%")
-		idx := len(args)
+		hasSearch = true
+		baseArgs = append(baseArgs, ilikeContainsPattern(q))
+		idx := len(baseArgs)
 		where = append(where, fmt.Sprintf(
-			"(sa.name ILIKE $%d OR sb.name ILIKE $%d OR sa.opd_name ILIKE $%d OR sb.opd_name ILIKE $%d OR COALESCE(sa.url, '') ILIKE $%d OR COALESCE(sb.url, '') ILIKE $%d)",
+			`(sa.name ILIKE $%d ESCAPE '\' OR sb.name ILIKE $%d ESCAPE '\' OR sa.opd_name ILIKE $%d ESCAPE '\' OR sb.opd_name ILIKE $%d ESCAPE '\' OR COALESCE(sa.url, '') ILIKE $%d ESCAPE '\' OR COALESCE(sb.url, '') ILIKE $%d ESCAPE '\')`,
 			idx, idx, idx, idx, idx, idx,
 		))
 	}
@@ -292,39 +366,61 @@ func (r *SimilarityRepository) ListPairs(ctx context.Context, filter SimilarityP
 		clause = "WHERE " + strings.Join(where, " AND ")
 	}
 
-	countQ := `
-		SELECT COUNT(*)
-		FROM similarity_pairs sp
-		JOIN services sa ON sa.id = sp.service_a_id
-		JOIN services sb ON sb.id = sp.service_b_id ` + clause
-
-	var total int
-	if err := r.pool.QueryRow(ctx, countQ, args...).Scan(&total); err != nil {
-		return nil, 0, SimilaritySummary{}, err
+	countQ := `SELECT COUNT(*) FROM similarity_pairs sp ` + clause
+	if hasSearch {
+		countQ = `
+			SELECT COUNT(*)
+			FROM similarity_pairs sp
+			JOIN services sa ON sa.id = sp.service_a_id
+			JOIN services sb ON sb.id = sp.service_b_id ` + clause
 	}
 
 	offset := (filter.Page - 1) * filter.PerPage
-	args = append(args, filter.PerPage, offset)
+	countArgs := append([]any(nil), baseArgs...)
+	listArgs := append(append([]any(nil), baseArgs...), filter.PerPage, offset)
 	listQ := fmt.Sprintf(
 		"%s %s ORDER BY sp.combined_score DESC, sp.cosine_score DESC, sp.id ASC LIMIT $%d OFFSET $%d",
-		similarityPairSelect, clause, len(args)-1, len(args),
+		similarityPairSelect, clause, len(listArgs)-1, len(listArgs),
 	)
 
-	rows, err := r.pool.Query(ctx, listQ, args...)
-	if err != nil {
-		return nil, 0, SimilaritySummary{}, err
-	}
-	defer rows.Close()
+	var (
+		summary SimilaritySummary
+		total   int
+		items   []SimilarityPairRecord
+	)
 
-	items := make([]SimilarityPairRecord, 0)
-	for rows.Next() {
-		rec, err := scanSimilarityPair(rows)
+	g, gctx := errgroup.WithContext(ctx)
+	g.Go(func() error {
+		var err error
+		summary, err = r.GetSummary(gctx)
+		return err
+	})
+	g.Go(func() error {
+		return r.pool.QueryRow(gctx, countQ, countArgs...).Scan(&total)
+	})
+	g.Go(func() error {
+		rows, err := r.pool.Query(gctx, listQ, listArgs...)
 		if err != nil {
-			return nil, 0, SimilaritySummary{}, err
+			return err
 		}
-		items = append(items, rec)
-	}
-	if err := rows.Err(); err != nil {
+		defer rows.Close()
+
+		scanned := make([]SimilarityPairRecord, 0)
+		for rows.Next() {
+			rec, scanErr := scanSimilarityPair(rows)
+			if scanErr != nil {
+				return scanErr
+			}
+			scanned = append(scanned, rec)
+		}
+		if err := rows.Err(); err != nil {
+			return err
+		}
+		items = scanned
+		return nil
+	})
+
+	if err := g.Wait(); err != nil {
 		return nil, 0, SimilaritySummary{}, err
 	}
 
@@ -345,10 +441,10 @@ func (r *SimilarityRepository) ListAllPairsForExport(ctx context.Context, filter
 		where = append(where, fmt.Sprintf("sp.review_status = $%d", len(args)))
 	}
 	if q := strings.TrimSpace(filter.Search); q != "" {
-		args = append(args, "%"+q+"%")
+		args = append(args, ilikeContainsPattern(q))
 		idx := len(args)
 		where = append(where, fmt.Sprintf(
-			"(sa.name ILIKE $%d OR sb.name ILIKE $%d OR sa.opd_name ILIKE $%d OR sb.opd_name ILIKE $%d OR COALESCE(sa.url, '') ILIKE $%d OR COALESCE(sb.url, '') ILIKE $%d)",
+			`(sa.name ILIKE $%d ESCAPE '\' OR sb.name ILIKE $%d ESCAPE '\' OR sa.opd_name ILIKE $%d ESCAPE '\' OR sb.opd_name ILIKE $%d ESCAPE '\' OR COALESCE(sa.url, '') ILIKE $%d ESCAPE '\' OR COALESCE(sb.url, '') ILIKE $%d ESCAPE '\')`,
 			idx, idx, idx, idx, idx, idx,
 		))
 	}

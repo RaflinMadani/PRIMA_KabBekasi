@@ -52,6 +52,11 @@ export default function ServicesTable({
 }: ServicesTableProps) {
   return (
     <section className="overflow-hidden rounded-xl border border-line bg-surface shadow-xs">
+      {!loading && items.length > 0 && (
+        <p className="border-b border-line bg-surface-subtle/50 px-4 py-1.5 text-[11px] text-ink-muted lg:hidden">
+          Geser tabel ke samping untuk melihat semua kolom.
+        </p>
+      )}
       <div className="overflow-x-auto">
         <table className="min-w-full divide-y divide-line text-left text-sm">
           <thead className="bg-surface-subtle text-xs font-semibold uppercase tracking-wide text-ink-muted">
@@ -104,7 +109,7 @@ export default function ServicesTable({
                       <div className="flex flex-wrap items-center gap-1.5">
                         <Link
                           to={`/services/${item.id}`}
-                          className="font-semibold text-ink transition-colors duration-150 hover:text-brand-ink hover:underline"
+                          className="break-words font-semibold text-ink transition-colors duration-150 hover:text-brand-ink hover:underline"
                         >
                           {item.name}
                         </Link>
@@ -140,7 +145,7 @@ export default function ServicesTable({
                       )}
                     </div>
                   </td>
-                  <td className="px-4 py-3.5 text-ink">{item.opd_name}</td>
+                  <td className="max-w-xs break-words px-4 py-3.5 text-ink">{item.opd_name}</td>
                   <td className="whitespace-nowrap px-4 py-3.5">
                     <div className="flex flex-col gap-1">
                       <HealthStatusBadge
@@ -243,7 +248,7 @@ export default function ServicesTable({
             type="button"
             disabled={page <= 1 || loading}
             onClick={() => onPageChange(Math.max(1, page - 1))}
-            className="inline-flex min-h-10 items-center gap-1 rounded-lg border border-line-strong bg-surface px-3 py-1.5 font-medium text-ink transition-colors duration-150 hover:bg-surface-subtle disabled:opacity-40 sm:min-h-9"
+            className="inline-flex min-h-11 items-center gap-1 rounded-lg border border-line-strong bg-surface px-3 py-1.5 font-medium text-ink transition-colors duration-150 hover:bg-surface-subtle disabled:opacity-40 sm:min-h-9"
           >
             <ChevronLeft className="h-3.5 w-3.5" aria-hidden="true" />
             Sebelumnya
@@ -252,7 +257,7 @@ export default function ServicesTable({
             type="button"
             disabled={meta.total_pages === 0 || page >= meta.total_pages || loading}
             onClick={() => onPageChange(page + 1)}
-            className="inline-flex min-h-10 items-center gap-1 rounded-lg border border-line-strong bg-surface px-3 py-1.5 font-medium text-ink transition-colors duration-150 hover:bg-surface-subtle disabled:opacity-40 sm:min-h-9"
+            className="inline-flex min-h-11 items-center gap-1 rounded-lg border border-line-strong bg-surface px-3 py-1.5 font-medium text-ink transition-colors duration-150 hover:bg-surface-subtle disabled:opacity-40 sm:min-h-9"
           >
             Berikutnya
             <ChevronRight className="h-3.5 w-3.5" aria-hidden="true" />

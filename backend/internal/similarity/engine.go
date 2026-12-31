@@ -2,8 +2,10 @@ package similarity
 
 import (
 	"math"
+	"runtime"
 	"sort"
 	"strings"
+	"sync"
 	"unicode"
 
 	"github.com/RaflinMadani/PRIMA_KabBekasi/backend/internal/hygiene"
@@ -143,10 +145,49 @@ func ComputePairs(docs []Document, threshold float64) []PairResult {
 	fullVectors := buildTFIDFVectors(fullTokens)
 	descVectors := buildTFIDFVectors(descTokens)
 
-	results := make([]PairResult, 0)
+	// Inverted-index pruning: hanya bandingkan pasangan (i, j) dengan j > i yang berbagi minimal
+	// 1 token substansial atau memiliki URL ternormalisasi yang sama (pasangan lain pasti skor 0).
+	termPostings := make(map[string][]int)
+	urlPostings := make(map[string][]int)
 	for i := 0; i < n; i++ {
-		for j := i + 1; j < n; j++ {
-			a := sortedDocs[i]
+		for term := range fullVectors[i].weights {
+			termPostings[term] = append(termPostings[term], i)
+		}
+		if normURLs[i] != "" {
+			urlPostings[normURLs[i]] = append(urlPostings[normURLs[i]], i)
+		}
+	}
+
+	evalDoc := func(i int) []PairResult {
+		a := sortedDocs[i]
+		seen := make(map[int]struct{})
+		candidates := make([]int, 0)
+
+		for term := range fullVectors[i].weights {
+			for _, j := range termPostings[term] {
+				if j <= i {
+					continue
+				}
+				if _, ok := seen[j]; !ok {
+					seen[j] = struct{}{}
+					candidates = append(candidates, j)
+				}
+			}
+		}
+		if normURLs[i] != "" {
+			for _, j := range urlPostings[normURLs[i]] {
+				if j <= i {
+					continue
+				}
+				if _, ok := seen[j]; !ok {
+					seen[j] = struct{}{}
+					candidates = append(candidates, j)
+				}
+			}
+		}
+
+		var local []PairResult
+		for _, j := range candidates {
 			b := sortedDocs[j]
 			if a.ID >= b.ID {
 				continue
@@ -169,7 +210,7 @@ func ComputePairs(docs []Document, threshold float64) []PairResult {
 			category := classifyPair(sameURL, sameName, combined, descCosine)
 			shared := extractSharedKeywords(fullVectors[i], fullVectors[j], maxSharedKeywords)
 
-			results = append(results, PairResult{
+			local = append(local, PairResult{
 				ServiceAID:        a.ID,
 				ServiceBID:        b.ID,
 				CosineScore:       round4(cosine),
@@ -181,6 +222,49 @@ func ComputePairs(docs []Document, threshold float64) []PairResult {
 				SameURL:           sameURL,
 				AlgorithmVersion:  AlgorithmVersion,
 			})
+		}
+		return local
+	}
+
+	workers := runtime.GOMAXPROCS(0)
+	if workers < 1 {
+		workers = 1
+	}
+	if workers > 8 {
+		workers = 8
+	}
+	if n < 32 {
+		workers = 1
+	}
+
+	results := make([]PairResult, 0)
+	if workers == 1 {
+		for i := 0; i < n; i++ {
+			results = append(results, evalDoc(i)...)
+		}
+	} else {
+		jobs := make(chan int, n)
+		for i := 0; i < n; i++ {
+			jobs <- i
+		}
+		close(jobs)
+
+		perWorker := make([][]PairResult, workers)
+		var wg sync.WaitGroup
+		for w := 0; w < workers; w++ {
+			wg.Add(1)
+			go func(workerIdx int) {
+				defer wg.Done()
+				var bucket []PairResult
+				for i := range jobs {
+					bucket = append(bucket, evalDoc(i)...)
+				}
+				perWorker[workerIdx] = bucket
+			}(w)
+		}
+		wg.Wait()
+		for _, bucket := range perWorker {
+			results = append(results, bucket...)
 		}
 	}
 

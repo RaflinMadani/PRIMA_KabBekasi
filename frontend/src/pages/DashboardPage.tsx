@@ -21,7 +21,6 @@ import {
   downloadTicketsReportCsv,
   fetchTicketsReportJson,
 } from '../features/reports/api';
-import { exportExecutivePdf } from '../features/reports/exportExecutivePdf';
 import { ApiError } from '../lib/api-client';
 import { formatDateTimeWIB, formatObservationTime } from '../lib/format-date';
 import { queryKeys } from '../lib/query-keys';
@@ -128,7 +127,10 @@ export default function DashboardPage() {
     setExporting('pdf');
     setActionError(null);
     try {
-      const ticketsRes = await fetchTicketsReportJson();
+      const [ticketsRes, { exportExecutivePdf }] = await Promise.all([
+        fetchTicketsReportJson(),
+        import('../features/reports/exportExecutivePdf'),
+      ]);
       const scopedOpd =
         ticketsRes.meta?.scoped_opd ?? (user?.role === 'operator_opd' ? user.opd_name : null);
       const filename = await exportExecutivePdf({
@@ -167,13 +169,16 @@ export default function DashboardPage() {
       <section className="hidden border-b-2 border-ink pb-4 print:block">
         <div className="flex items-center justify-between gap-4">
           <div className="flex items-center gap-3.5">
-            <img
-              src="/logo-prima-mark.png"
-              alt="Logo PRIMA"
-              width={512}
-              height={512}
-              className="h-12 w-12 shrink-0 object-contain mix-blend-multiply"
-            />
+            <picture className="h-12 w-12 shrink-0">
+              <source srcSet="/logo-prima-mark.webp" type="image/webp" />
+              <img
+                src="/logo-prima-mark.png"
+                alt="Logo PRIMA"
+                width={256}
+                height={256}
+                className="h-12 w-12 shrink-0 object-contain mix-blend-multiply"
+              />
+            </picture>
             <div>
               <p className="text-xs font-bold uppercase tracking-widest text-ink-muted">
                 Pemerintah Kabupaten Bekasi · Dinas Komunikasi, Informatika, Persandian dan Statistik
@@ -298,7 +303,7 @@ export default function DashboardPage() {
         />
       </section>
 
-      <DashboardPriorityIssuesTable summary={summary} loading={loading} />
+      <DashboardPriorityIssuesTable summary={summary} loading={loading} canRunAll={canRunAll} />
     </div>
   );
 }

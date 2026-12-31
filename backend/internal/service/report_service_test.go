@@ -309,3 +309,63 @@ func TestReportService_ExportTicketsJSON(t *testing.T) {
 		t.Fatalf("meta.summary tidak lengkap: %+v", res.Meta.Summary)
 	}
 }
+
+func TestReportService_StreamCSVBeforeWriteAndErrorSafety(t *testing.T) {
+	now := time.Date(2026, 4, 15, 3, 30, 0, 0, time.UTC)
+	pic := "+cmd|' /C calc'!A0"
+	svcStore := &fakeServiceExportStore{
+		records: []repository.ServiceRecord{
+			{
+				ID:              1,
+				Name:            "Layanan Uji",
+				OPDName:         "Diskominfosantik",
+				Category:        "layanan_publik",
+				Ownership:       "lokal_pemkab",
+				AccessScope:     "publik",
+				LifecycleStatus: "aktif",
+				PICName:         &pic,
+			},
+		},
+	}
+	reportSvc := NewReportService(svcStore, &fakeSimilarityExportStore{}, &fakeTicketExportStore{})
+	reportSvc.nowFn = func() time.Time { return now }
+
+	admin := auth.Identity{UserID: 1, Username: "admin", Role: auth.RoleAdminKominfo}
+	disdik := "Dinas Pendidikan"
+	opDisdik := auth.Identity{UserID: 3, Username: "op_disdik", Role: auth.RoleOperatorOPD, OPDName: &disdik}
+
+	// 1. Streaming sukses memanggil beforeWrite sebelum menulis UTF-8 BOM & baris tersanitasi.
+	var out bytes.Buffer
+	var gotFilename string
+	beforeCalled := false
+	err := reportSvc.StreamServicesCSV(context.Background(), admin, repository.ServiceFilter{}, &out, func(fn string) {
+		if out.Len() != 0 {
+			t.Fatal("beforeWrite harus dipanggil sebelum byte apa pun ditulis ke io.Writer")
+		}
+		beforeCalled = true
+		gotFilename = fn
+	})
+	if err != nil {
+		t.Fatalf("StreamServicesCSV gagal: %v", err)
+	}
+	if !beforeCalled || gotFilename != "prima-services-20260415.csv" {
+		t.Fatalf("beforeWrite/filename tidak sesuai: called=%v fn=%q", beforeCalled, gotFilename)
+	}
+	if !bytes.HasPrefix(out.Bytes(), utf8BOM) {
+		t.Fatal("stream CSV wajib diawali UTF-8 BOM")
+	}
+	rows, err := csv.NewReader(bytes.NewReader(bytes.TrimPrefix(out.Bytes(), utf8BOM))).ReadAll()
+	if err != nil || len(rows) != 2 || rows[1][9] != "'"+pic {
+		t.Fatalf("isi stream CSV tidak sesuai atau sanitasi gagal: err=%v rows=%+v", err, rows)
+	}
+
+	// 2. Error RBAC pada StreamSimilarityCSV tidak boleh memanggil beforeWrite atau menulis byte apa pun.
+	out.Reset()
+	beforeCalled = false
+	err = reportSvc.StreamSimilarityCSV(context.Background(), opDisdik, repository.SimilarityPairFilter{}, &out, func(string) {
+		beforeCalled = true
+	})
+	if !errors.Is(err, ErrForbidden) || beforeCalled || out.Len() != 0 {
+		t.Fatalf("error RBAC harus berhenti sebelum beforeWrite: err=%v beforeCalled=%v bytes=%d", err, beforeCalled, out.Len())
+	}
+}

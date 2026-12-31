@@ -126,7 +126,11 @@ test.describe('Katalog Layanan CRUD', () => {
       await expect(page.locator('tbody tr', { hasText: serviceName })).toHaveCount(0);
     } finally {
       if (createdServiceId && !archivedByUI) {
-        await request.delete(`${API_BASE_URL}/services/${createdServiceId}`).catch(() => {});
+        await request
+          .delete(`${API_BASE_URL}/services/${createdServiceId}`, {
+            headers: { 'X-PRIMA-CSRF': '1' },
+          })
+          .catch(() => {});
       }
     }
   });

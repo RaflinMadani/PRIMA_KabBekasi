@@ -83,6 +83,12 @@ func NewServiceRepository(pool *pgxpool.Pool) *ServiceRepository {
 	return &ServiceRepository{pool: pool}
 }
 
+// ServiceBasicRecord adalah proyeksi ringan layanan untuk validasi eksistensi & cakupan OPD.
+type ServiceBasicRecord struct {
+	ID      int64
+	OPDName string
+}
+
 const serviceColumns = `
 	id, name, acronym, url, description, opd_name, category, ownership,
 	access_scope, lifecycle_status, pic_name, pic_contact, release_year,
@@ -94,20 +100,7 @@ const serviceColumnsAliased = `
 	s.access_scope, s.lifecycle_status, s.pic_name, s.pic_contact, s.release_year,
 	s.catalog_source, s.monitoring_enabled, s.last_health_status, s.last_checked_at,
 	s.created_by, s.created_at, s.updated_at,
-	lhc.latency_ms, lhc.http_status_code, lhc.ssl_days_remaining, COALESCE(lhc.anomaly_count, 0)`
-
-const latestHealthJoin = `
-	LEFT JOIN LATERAL (
-		SELECT
-			hc.latency_ms,
-			hc.http_status_code,
-			hc.ssl_days_remaining,
-			COALESCE(cardinality(hc.anomaly_flags), 0)::INT AS anomaly_count
-		FROM health_checks hc
-		WHERE hc.service_id = s.id
-		ORDER BY hc.checked_at DESC, hc.id DESC
-		LIMIT 1
-	) lhc ON TRUE`
+	s.last_latency_ms, s.last_http_status_code, s.last_ssl_days_remaining, COALESCE(s.last_anomaly_count, 0)`
 
 func scanService(row pgx.Row) (ServiceRecord, error) {
 	var s ServiceRecord
@@ -143,9 +136,9 @@ func appendHealthStatusFilter(where []string, args []any, healthStatus string) (
 	case "down_or_error":
 		return append(where, "s.last_health_status IN ('down', 'error')"), args
 	case "ssl_critical":
-		return append(where, "(lhc.ssl_days_remaining IS NOT NULL AND lhc.ssl_days_remaining < 30)"), args
+		return append(where, "(s.last_ssl_days_remaining IS NOT NULL AND s.last_ssl_days_remaining < 30)"), args
 	case "anomaly":
-		return append(where, "(s.last_health_status = 'anomaly' OR COALESCE(lhc.anomaly_count, 0) > 0)"), args
+		return append(where, "(s.last_health_status = 'anomaly' OR COALESCE(s.last_anomaly_count, 0) > 0)"), args
 	default:
 		args = append(args, healthStatus)
 		return append(where, fmt.Sprintf("s.last_health_status = $%d", len(args))), args
@@ -158,10 +151,10 @@ func (r *ServiceRepository) List(ctx context.Context, filter ServiceFilter) ([]S
 	args := make([]any, 0, 8)
 
 	if q := strings.TrimSpace(filter.Search); q != "" {
-		args = append(args, "%"+q+"%")
+		args = append(args, ilikeContainsPattern(q))
 		idx := len(args)
 		where = append(where, fmt.Sprintf(
-			"(s.name ILIKE $%d OR COALESCE(s.acronym, '') ILIKE $%d OR COALESCE(s.url, '') ILIKE $%d OR s.opd_name ILIKE $%d)",
+			`(s.name ILIKE $%d ESCAPE '\' OR COALESCE(s.acronym, '') ILIKE $%d ESCAPE '\' OR COALESCE(s.url, '') ILIKE $%d ESCAPE '\' OR s.opd_name ILIKE $%d ESCAPE '\')`,
 			idx, idx, idx, idx,
 		))
 	}
@@ -186,7 +179,7 @@ func (r *ServiceRepository) List(ctx context.Context, filter ServiceFilter) ([]S
 		clause = "WHERE " + strings.Join(where, " AND ")
 	}
 
-	countQuery := "SELECT COUNT(*) FROM services s " + latestHealthJoin + " " + clause
+	countQuery := "SELECT COUNT(*) FROM services s " + clause
 	var total int
 	if err := r.pool.QueryRow(ctx, countQuery, args...).Scan(&total); err != nil {
 		return nil, 0, err
@@ -195,8 +188,8 @@ func (r *ServiceRepository) List(ctx context.Context, filter ServiceFilter) ([]S
 	offset := (filter.Page - 1) * filter.PerPage
 	args = append(args, filter.PerPage, offset)
 	listQuery := fmt.Sprintf(
-		"SELECT %s FROM services s %s %s ORDER BY s.id DESC LIMIT $%d OFFSET $%d",
-		serviceColumnsAliased, latestHealthJoin, clause, len(args)-1, len(args),
+		"SELECT %s FROM services s %s ORDER BY s.id DESC LIMIT $%d OFFSET $%d",
+		serviceColumnsAliased, clause, len(args)-1, len(args),
 	)
 
 	rows, err := r.pool.Query(ctx, listQuery, args...)
@@ -225,10 +218,10 @@ func (r *ServiceRepository) ListAllForExport(ctx context.Context, filter Service
 	args := make([]any, 0, 6)
 
 	if q := strings.TrimSpace(filter.Search); q != "" {
-		args = append(args, "%"+q+"%")
+		args = append(args, ilikeContainsPattern(q))
 		idx := len(args)
 		where = append(where, fmt.Sprintf(
-			"(s.name ILIKE $%d OR COALESCE(s.acronym, '') ILIKE $%d OR COALESCE(s.url, '') ILIKE $%d OR s.opd_name ILIKE $%d)",
+			`(s.name ILIKE $%d ESCAPE '\' OR COALESCE(s.acronym, '') ILIKE $%d ESCAPE '\' OR COALESCE(s.url, '') ILIKE $%d ESCAPE '\' OR s.opd_name ILIKE $%d ESCAPE '\')`,
 			idx, idx, idx, idx,
 		))
 	}
@@ -254,8 +247,8 @@ func (r *ServiceRepository) ListAllForExport(ctx context.Context, filter Service
 	}
 
 	q := fmt.Sprintf(
-		"SELECT %s FROM services s %s %s ORDER BY s.opd_name ASC, s.name ASC, s.id ASC",
-		serviceColumnsAliased, latestHealthJoin, clause,
+		"SELECT %s FROM services s %s ORDER BY s.opd_name ASC, s.name ASC, s.id ASC",
+		serviceColumnsAliased, clause,
 	)
 
 	rows, err := r.pool.Query(ctx, q, args...)
@@ -295,9 +288,22 @@ func (r *ServiceRepository) ListOPDs(ctx context.Context) ([]string, error) {
 	return opds, rows.Err()
 }
 
+// GetBasicByID mengambil hanya id dan opd_name untuk pengecekan eksistensi / cakupan RBAC yang ringan.
+func (r *ServiceRepository) GetBasicByID(ctx context.Context, id int64) (ServiceBasicRecord, error) {
+	const q = `SELECT id, opd_name FROM services WHERE id = $1`
+	var rec ServiceBasicRecord
+	if err := r.pool.QueryRow(ctx, q, id).Scan(&rec.ID, &rec.OPDName); err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			return ServiceBasicRecord{}, ErrServiceNotFound
+		}
+		return ServiceBasicRecord{}, err
+	}
+	return rec, nil
+}
+
 // GetByID mengambil satu layanan berdasarkan id beserta ringkasan hasil health check terakhir.
 func (r *ServiceRepository) GetByID(ctx context.Context, id int64) (ServiceRecord, error) {
-	q := "SELECT " + serviceColumnsAliased + " FROM services s " + latestHealthJoin + " WHERE s.id = $1"
+	q := "SELECT " + serviceColumnsAliased + " FROM services s WHERE s.id = $1"
 	item, err := scanServiceWithHealth(r.pool.QueryRow(ctx, q, id))
 	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
@@ -327,6 +333,69 @@ func (r *ServiceRepository) Create(ctx context.Context, in ServiceInput) (Servic
 		in.AccessScope, in.LifecycleStatus, in.PICName, in.PICContact, in.ReleaseYear,
 		in.CatalogSource, in.MonitoringEnabled, in.CreatedBy,
 	))
+}
+
+// serviceCreateBatchChunkSize membatasi ukuran pipeline pgx.Batch per pengiriman dalam satu transaksi.
+const serviceCreateBatchChunkSize = 250
+
+// CreateBatch menyimpan banyak layanan dalam satu transaksi database menggunakan pgx.Batch per chunk.
+func (r *ServiceRepository) CreateBatch(ctx context.Context, inputs []ServiceInput) (int, error) {
+	if len(inputs) == 0 {
+		return 0, nil
+	}
+
+	tx, err := r.pool.Begin(ctx)
+	if err != nil {
+		return 0, fmt.Errorf("memulai transaksi batch layanan: %w", err)
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+
+	const q = `
+		INSERT INTO services (
+			name, acronym, url, description, opd_name, category, ownership,
+			access_scope, lifecycle_status, pic_name, pic_contact, release_year,
+			catalog_source, monitoring_enabled, created_by
+		) VALUES (
+			$1, $2, $3, $4, $5, $6, $7,
+			$8, $9, $10, $11, $12,
+			$13, $14, $15
+		)`
+
+	for start := 0; start < len(inputs); start += serviceCreateBatchChunkSize {
+		if err := ctx.Err(); err != nil {
+			return 0, fmt.Errorf("transaksi batch layanan dibatalkan: %w", err)
+		}
+		end := start + serviceCreateBatchChunkSize
+		if end > len(inputs) {
+			end = len(inputs)
+		}
+		chunk := inputs[start:end]
+
+		batch := &pgx.Batch{}
+		for _, in := range chunk {
+			batch.Queue(q,
+				in.Name, in.Acronym, in.URL, in.Description, in.OPDName, in.Category, in.Ownership,
+				in.AccessScope, in.LifecycleStatus, in.PICName, in.PICContact, in.ReleaseYear,
+				in.CatalogSource, in.MonitoringEnabled, in.CreatedBy,
+			)
+		}
+
+		br := tx.SendBatch(ctx, batch)
+		for i := range chunk {
+			if _, execErr := br.Exec(); execErr != nil {
+				_ = br.Close()
+				return 0, fmt.Errorf("gagal menyisipkan batch layanan baris #%d: %w", start+i+1, execErr)
+			}
+		}
+		if err := br.Close(); err != nil {
+			return 0, fmt.Errorf("menutup batch layanan: %w", err)
+		}
+	}
+
+	if err := tx.Commit(ctx); err != nil {
+		return 0, fmt.Errorf("commit transaksi batch layanan: %w", err)
+	}
+	return len(inputs), nil
 }
 
 // Update memperbarui data layanan berdasarkan id.

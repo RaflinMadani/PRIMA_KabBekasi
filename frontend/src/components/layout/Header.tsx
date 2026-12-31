@@ -8,7 +8,7 @@ import {
   UserCircle2,
   XCircle,
 } from 'lucide-react';
-import type { RefObject } from 'react';
+import { useState, type RefObject } from 'react';
 import { useNavigate } from 'react-router';
 import { useAuth } from '../../features/auth/AuthContext';
 import { ROLE_LABELS } from '../../features/auth/types';
@@ -31,14 +31,22 @@ function ServerStatusPill() {
   );
 
   if (state.status === 'success' && state.report.status === 'ok') {
-    const latency = state.report.database.latency_ms.toFixed(0);
+    const latency =
+      typeof state.report.database?.latency_ms === 'number'
+        ? state.report.database.latency_ms.toFixed(0)
+        : null;
     indicator = (
       <span className="inline-flex min-w-0 items-center gap-1.5 text-xs font-medium text-status-up">
         <CheckCircle2 className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
         <span className="truncate">
-          <span className="hidden sm:inline">Server terhubung normal </span>
-          <span className="sm:hidden">Server normal </span>
-          (<span className="font-mono tabular-nums">{latency} ms</span>)
+          <span className="hidden sm:inline">Server terhubung normal</span>
+          <span className="sm:hidden">Server normal</span>
+          {latency !== null && (
+            <>
+              {' '}
+              (<span className="font-mono tabular-nums">{latency} ms</span>)
+            </>
+          )}
         </span>
       </span>
     );
@@ -73,7 +81,7 @@ function ServerStatusPill() {
         disabled={state.status === 'loading'}
         title="Periksa ulang status server"
         aria-label="Periksa ulang status server"
-        className="inline-flex min-h-10 min-w-10 shrink-0 items-center justify-center rounded-full text-ink-muted transition-colors duration-150 hover:bg-surface hover:text-ink active:bg-line disabled:opacity-50 sm:min-h-7 sm:min-w-7"
+        className="inline-flex min-h-11 min-w-11 shrink-0 items-center justify-center rounded-full text-ink-muted transition-colors duration-150 hover:bg-surface hover:text-ink active:bg-line disabled:opacity-50 sm:min-h-7 sm:min-w-7"
       >
         <RefreshCw
           className={`h-3.5 w-3.5 ${state.status === 'loading' ? 'animate-spin motion-reduce:animate-none' : ''}`}
@@ -91,10 +99,17 @@ export default function Header({
 }: HeaderProps) {
   const { user, logout } = useAuth();
   const navigate = useNavigate();
+  const [loggingOut, setLoggingOut] = useState(false);
 
   async function handleLogout() {
-    await logout();
-    navigate('/login', { replace: true });
+    if (loggingOut) return;
+    setLoggingOut(true);
+    try {
+      await logout();
+      navigate('/login', { replace: true });
+    } finally {
+      setLoggingOut(false);
+    }
   }
 
   const displayName = user?.full_name.trim() || (user ? ROLE_LABELS[user.role] : '');
@@ -128,11 +143,19 @@ export default function Header({
           <button
             type="button"
             onClick={() => void handleLogout()}
+            disabled={loggingOut}
             aria-label="Keluar dari akun"
-            className="inline-flex min-h-11 min-w-11 items-center justify-center gap-1.5 rounded-lg border border-line-strong bg-surface px-3 text-sm font-medium text-ink transition-colors duration-150 hover:bg-surface-subtle active:bg-line"
+            className="inline-flex min-h-11 min-w-11 items-center justify-center gap-1.5 rounded-lg border border-line-strong bg-surface px-3 text-sm font-medium text-ink transition-colors duration-150 hover:bg-surface-subtle active:bg-line disabled:opacity-60"
           >
-            <LogOut className="h-4 w-4 shrink-0 text-ink-muted" aria-hidden="true" />
-            <span className="hidden sm:inline">Keluar</span>
+            {loggingOut ? (
+              <Loader2
+                className="h-4 w-4 shrink-0 animate-spin text-ink-muted motion-reduce:animate-none"
+                aria-hidden="true"
+              />
+            ) : (
+              <LogOut className="h-4 w-4 shrink-0 text-ink-muted" aria-hidden="true" />
+            )}
+            <span className="hidden sm:inline">{loggingOut ? 'Keluar...' : 'Keluar'}</span>
           </button>
         </div>
       )}

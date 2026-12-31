@@ -23,14 +23,28 @@ export class ApiError extends Error {
   readonly code: string;
   readonly status: number;
   readonly details?: Record<string, unknown>;
+  readonly requestId?: string;
 
-  constructor(code: string, message: string, status: number, details?: Record<string, unknown>) {
+  constructor(
+    code: string,
+    message: string,
+    status: number,
+    details?: Record<string, unknown>,
+    requestId?: string,
+  ) {
     super(message);
     this.name = 'ApiError';
     this.code = code;
     this.status = status;
     this.details = details;
+    this.requestId = requestId;
   }
+}
+
+function appendRequestRef(message: string, requestId?: string): string {
+  if (!requestId) return message;
+  if (message.includes(requestId)) return message;
+  return `${message} (Ref: ${requestId})`;
 }
 
 interface RequestOptions {
@@ -57,6 +71,9 @@ async function request<T, M = unknown>(
 
   const isFormData = typeof FormData !== 'undefined' && body instanceof FormData;
   const headers: Record<string, string> = { Accept: 'application/json' };
+  if (method !== 'GET' && method !== 'HEAD') {
+    headers['X-PRIMA-CSRF'] = '1';
+  }
   if (body !== undefined && !isFormData) headers['Content-Type'] = 'application/json';
 
   let response: Response;
@@ -77,14 +94,17 @@ async function request<T, M = unknown>(
     throw new ApiError(ClientErrorCode.Network, 'Tidak dapat terhubung ke server API', 0);
   }
 
+  const headerRequestId = response.headers.get('X-Request-Id')?.trim() || undefined;
   const payload: unknown = await response.json().catch(() => null);
   const isAuthEndpoint = path === '/auth/login' || path === '/auth/me';
   if (!isApiResponse(payload)) {
     if (response.status === 401 && !isAuthEndpoint && onUnauthorizedHandler) onUnauthorizedHandler();
     throw new ApiError(
       ClientErrorCode.InvalidResponse,
-      `Format respons server tidak dikenali (HTTP ${response.status})`,
+      appendRequestRef(`Format respons server tidak dikenali (HTTP ${response.status})`, headerRequestId),
       response.status,
+      undefined,
+      headerRequestId,
     );
   }
   if (!payload.success) {
@@ -96,7 +116,15 @@ async function request<T, M = unknown>(
       typeof rawDetails === 'object' && rawDetails !== null && !Array.isArray(rawDetails)
         ? (rawDetails as Record<string, unknown>)
         : undefined;
-    throw new ApiError(payload.error.code, payload.error.message, response.status, details);
+    const requestId =
+      typeof payload.error.request_id === 'string' && payload.error.request_id.trim() !== ''
+        ? payload.error.request_id.trim()
+        : headerRequestId;
+    const message =
+      response.status >= 500
+        ? appendRequestRef(payload.error.message, requestId)
+        : payload.error.message;
+    throw new ApiError(payload.error.code, message, response.status, details, requestId);
   }
   return payload as ApiSuccess<T, M>;
 }

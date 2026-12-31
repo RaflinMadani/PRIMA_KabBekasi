@@ -56,7 +56,7 @@ GEMINI.md
 docs/Backup Data/
 docs/Laporan dan PPT/
 docs/Source Code/
-scripts/
+scripts/*
 *.pptx
 ppt_cache/
 ppt_qa/

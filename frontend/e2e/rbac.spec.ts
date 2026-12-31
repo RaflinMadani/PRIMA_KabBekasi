@@ -7,6 +7,8 @@ import {
   OPERATOR_STORAGE_STATE,
 } from './helpers';
 
+const CSRF_HEADERS = { 'X-PRIMA-CSRF': '1' } as const;
+
 test.describe('RBAC Multi-Role — operator_opd', () => {
   test.use({ storageState: OPERATOR_STORAGE_STATE });
 
@@ -23,7 +25,9 @@ test.describe('RBAC Multi-Role — operator_opd', () => {
     await expect(page.getByRole('heading', { name: 'Ringkasan Kesehatan Layanan' })).toBeVisible();
     await expect(page.getByRole('button', { name: 'Jalankan Cek Semua' })).toHaveCount(0);
 
-    const runAllRes = await request.post(`${API_BASE_URL}/health-checks/run-all`);
+    const runAllRes = await request.post(`${API_BASE_URL}/health-checks/run-all`, {
+      headers: CSRF_HEADERS,
+    });
     expect(runAllRes.status()).toBe(403);
 
     // 2. Katalog Layanan: Import CSV disembunyikan; OPD sendiri bisa dicek; OPD lain dibatasi UI & 403 di API
@@ -47,10 +51,13 @@ test.describe('RBAC Multi-Role — operator_opd', () => {
     await expect(page.getByRole('heading', { name: otherOpdSvc.name })).toBeVisible();
     await expect(page.getByRole('button', { name: 'Cek Sekarang' })).toHaveCount(0);
 
-    const otherCheckRes = await request.post(`${API_BASE_URL}/services/${otherOpdSvc.id}/check`);
+    const otherCheckRes = await request.post(`${API_BASE_URL}/services/${otherOpdSvc.id}/check`, {
+      headers: CSRF_HEADERS,
+    });
     expect(otherCheckRes.status()).toBe(403);
 
     const otherUpdateRes = await request.put(`${API_BASE_URL}/services/${otherOpdSvc.id}`, {
+      headers: CSRF_HEADERS,
       data: {
         name: otherOpdSvc.name,
         opd_name: otherOpdSvc.opd_name,
@@ -64,16 +71,12 @@ test.describe('RBAC Multi-Role — operator_opd', () => {
     });
     expect(otherUpdateRes.status()).toBe(403);
 
-    // 3. Kemiripan: tombol jalankan analisis, review pasangan, dan ekspor CSV tidak ditampilkan
+    // 3. Kemiripan: disembunyikan dari sidebar, redirect ke dashboard, & GET /similarity/pairs ditolak 403
+    await expect(page.getByRole('link', { name: 'Kemiripan & Rasionalisasi' })).toHaveCount(0);
     await page.goto('/similarity');
-    await expect(
-      page.getByRole('heading', { name: /Kemiripan & Rasionalisasi Layanan/ }),
-    ).toBeVisible();
-    await expect(page.getByRole('button', { name: 'Jalankan Analisis Kemiripan' })).toHaveCount(0);
-    await expect(page.getByRole('button', { name: 'Ekspor CSV' })).toHaveCount(0);
-    await expect(
-      page.getByRole('button', { name: /Tinjau Keputusan|Ubah Keputusan/ }),
-    ).toHaveCount(0);
+    await expect(page).toHaveURL(/\/$/);
+    const simPairsRes = await request.get(`${API_BASE_URL}/similarity/pairs`);
+    expect(simPairsRes.status()).toBe(403);
 
     // 4. Tiket: hanya melihat OPD sendiri, tanpa opsi eskalasi CSIRT, dan tidak bisa mengubah status ke closed
     await page.goto('/tickets');
@@ -97,6 +100,7 @@ test.describe('RBAC Multi-Role — operator_opd', () => {
 
     // Buat tiket OPD sendiri -> transisi open -> in_progress -> resolved -> tidak bisa closed (UI & API 403)
     const opTicketRes = await request.post(`${API_BASE_URL}/tickets`, {
+      headers: CSRF_HEADERS,
       data: {
         service_id: ownDynamicSvc.id,
         title: `[E2E Operator] Uji Batasan Tutup Tiket ${Date.now()}`,
@@ -125,6 +129,7 @@ test.describe('RBAC Multi-Role — operator_opd', () => {
     const closeAttemptRes = await request.patch(
       `${API_BASE_URL}/tickets/${opTicket.data.id}/status`,
       {
+        headers: CSRF_HEADERS,
         data: { status: 'closed', note: 'Operator mencoba menutup tiket' },
       },
     );
@@ -134,7 +139,9 @@ test.describe('RBAC Multi-Role — operator_opd', () => {
     const tgStatusRes = await request.get(`${API_BASE_URL}/notifications/telegram/status`);
     expect(tgStatusRes.status()).toBe(403);
 
-    const tgTestRes = await request.post(`${API_BASE_URL}/notifications/telegram/test`);
+    const tgTestRes = await request.post(`${API_BASE_URL}/notifications/telegram/test`, {
+      headers: CSRF_HEADERS,
+    });
     expect(tgTestRes.status()).toBe(403);
 
     await expect(page.getByRole('link', { name: 'Manajemen User' })).toHaveCount(0);
@@ -195,6 +202,7 @@ test.describe('RBAC Multi-Role — tim_csirt', () => {
 
     // 4. Tiket: ditolak 403 saat membuat tiket non-keamanan (data_hygiene) tanpa eskalasi CSIRT
     const nonSecurityRes = await request.post(`${API_BASE_URL}/tickets`, {
+      headers: CSRF_HEADERS,
       data: {
         service_id: kesehatanSvc.id,
         title: '[E2E CSIRT] Coba buat tiket data hygiene',
@@ -248,7 +256,9 @@ test.describe('RBAC Multi-Role — tim_csirt', () => {
     await expect(page.getByText(/Tiket ini telah berstatus/)).toBeVisible();
 
     // 5. API Notifikasi Telegram & Manajemen User wajib mengembalikan 403 Forbidden
-    const tgTestRes = await request.post(`${API_BASE_URL}/notifications/telegram/test`);
+    const tgTestRes = await request.post(`${API_BASE_URL}/notifications/telegram/test`, {
+      headers: CSRF_HEADERS,
+    });
     expect(tgTestRes.status()).toBe(403);
 
     await expect(page.getByRole('link', { name: 'Manajemen User' })).toHaveCount(0);

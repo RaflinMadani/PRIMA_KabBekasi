@@ -10,6 +10,7 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
+	"golang.org/x/sync/errgroup"
 )
 
 // ErrTicketNotFound dikembalikan bila tiket dengan ID tertentu tidak ditemukan.
@@ -290,10 +291,10 @@ func buildTicketWhere(filter TicketFilter) (string, []any) {
 		where = append(where, fmt.Sprintf("t.service_id = $%d", len(args)))
 	}
 	if q := strings.TrimSpace(filter.Search); q != "" {
-		args = append(args, "%"+q+"%")
+		args = append(args, ilikeContainsPattern(q))
 		idx := len(args)
 		where = append(where, fmt.Sprintf(
-			"(t.ticket_code ILIKE $%d OR t.title ILIKE $%d OR t.description ILIKE $%d OR s.name ILIKE $%d OR s.opd_name ILIKE $%d)",
+			`(t.ticket_code ILIKE $%d ESCAPE '\' OR t.title ILIKE $%d ESCAPE '\' OR t.description ILIKE $%d ESCAPE '\' OR s.name ILIKE $%d ESCAPE '\' OR s.opd_name ILIKE $%d ESCAPE '\')`,
 			idx, idx, idx, idx, idx,
 		))
 	}
@@ -334,22 +335,14 @@ func (r *TicketRepository) GetSummary(ctx context.Context, scopedOPD string) (Ti
 	return s, err
 }
 
-// List mengembalikan daftar tiket terpaginasi disertai ringkasan agregat status.
+// List mengembalikan daftar tiket terpaginasi disertai ringkasan agregat status secara paralel.
 func (r *TicketRepository) List(ctx context.Context, filter TicketFilter) ([]TicketRecord, int, TicketSummary, error) {
-	summary, err := r.GetSummary(ctx, filter.ScopedOPD)
-	if err != nil {
-		return nil, 0, TicketSummary{}, err
-	}
-
-	clause, args := buildTicketWhere(filter)
+	clause, baseArgs := buildTicketWhere(filter)
 	countQ := `SELECT COUNT(*) FROM tickets t JOIN services s ON s.id = t.service_id ` + clause
-	var total int
-	if err := r.pool.QueryRow(ctx, countQ, args...).Scan(&total); err != nil {
-		return nil, 0, TicketSummary{}, err
-	}
 
 	offset := (filter.Page - 1) * filter.PerPage
-	args = append(args, filter.PerPage, offset)
+	countArgs := append([]any(nil), baseArgs...)
+	listArgs := append(append([]any(nil), baseArgs...), filter.PerPage, offset)
 	listQ := fmt.Sprintf(
 		`%s %s
 		ORDER BY
@@ -369,24 +362,47 @@ func (r *TicketRepository) List(ctx context.Context, filter TicketFilter) ([]Tic
 			t.created_at DESC,
 			t.id DESC
 		LIMIT $%d OFFSET $%d`,
-		ticketSelectBase, clause, len(args)-1, len(args),
+		ticketSelectBase, clause, len(listArgs)-1, len(listArgs),
 	)
 
-	rows, err := r.pool.Query(ctx, listQ, args...)
-	if err != nil {
-		return nil, 0, TicketSummary{}, err
-	}
-	defer rows.Close()
+	var (
+		summary TicketSummary
+		total   int
+		items   []TicketRecord
+	)
 
-	items := make([]TicketRecord, 0)
-	for rows.Next() {
-		item, err := scanTicket(rows)
+	g, gctx := errgroup.WithContext(ctx)
+	g.Go(func() error {
+		var err error
+		summary, err = r.GetSummary(gctx, filter.ScopedOPD)
+		return err
+	})
+	g.Go(func() error {
+		return r.pool.QueryRow(gctx, countQ, countArgs...).Scan(&total)
+	})
+	g.Go(func() error {
+		rows, err := r.pool.Query(gctx, listQ, listArgs...)
 		if err != nil {
-			return nil, 0, TicketSummary{}, err
+			return err
 		}
-		items = append(items, item)
-	}
-	if err := rows.Err(); err != nil {
+		defer rows.Close()
+
+		scanned := make([]TicketRecord, 0)
+		for rows.Next() {
+			item, scanErr := scanTicket(rows)
+			if scanErr != nil {
+				return scanErr
+			}
+			scanned = append(scanned, item)
+		}
+		if err := rows.Err(); err != nil {
+			return err
+		}
+		items = scanned
+		return nil
+	})
+
+	if err := g.Wait(); err != nil {
 		return nil, 0, TicketSummary{}, err
 	}
 	return items, total, summary, nil
@@ -486,6 +502,18 @@ func (r *TicketRepository) listLogs(ctx context.Context, runner queryRunner, tic
 	return logs, rows.Err()
 }
 
+var wibLocation = func() *time.Location {
+	loc, err := time.LoadLocation("Asia/Jakarta")
+	if err != nil {
+		return time.FixedZone("WIB", 7*3600)
+	}
+	return loc
+}()
+
+func formatTicketCode(now time.Time, seqNum int64) string {
+	return fmt.Sprintf("INC-%04d-%04d", now.In(wibLocation).Year(), seqNum)
+}
+
 // Create membuat tiket baru dan mencatat audit trail awal ke ticket_logs dalam satu transaksi atomik.
 // Jika layanan & kategori yang sama sudah memiliki tiket aktif (open / in_progress), mengembalikan *DuplicateActiveTicketError.
 func (r *TicketRepository) Create(ctx context.Context, in CreateTicketInput) (TicketDetail, error) {
@@ -508,7 +536,7 @@ func (r *TicketRepository) Create(ctx context.Context, in CreateTicketInput) (Ti
 	if err := tx.QueryRow(ctx, `SELECT nextval('seq_ticket_code')`).Scan(&seqNum); err != nil {
 		return TicketDetail{}, err
 	}
-	ticketCode := fmt.Sprintf("INC-%04d-%04d", time.Now().UTC().Year(), seqNum)
+	ticketCode := formatTicketCode(time.Now(), seqNum)
 
 	const insertTicketQ = `
 		INSERT INTO tickets (
@@ -700,17 +728,18 @@ type queryRowRunner interface {
 }
 
 func findActiveDuplicate(ctx context.Context, runner queryRowRunner, serviceID int64, category string) (*DuplicateActiveTicketError, error) {
+	normCategory := strings.ToLower(strings.TrimSpace(category))
 	const q = `
 		SELECT id, ticket_code, status
 		FROM tickets
 		WHERE service_id = $1
-		  AND lower(btrim(category)) = lower(btrim($2))
+		  AND category = $2
 		  AND status IN ('open', 'in_progress')
 		ORDER BY created_at DESC
 		LIMIT 1`
 
 	var dup DuplicateActiveTicketError
-	err := runner.QueryRow(ctx, q, serviceID, category).Scan(&dup.ExistingTicketID, &dup.ExistingTicketCode, &dup.ExistingTicketStatus)
+	err := runner.QueryRow(ctx, q, serviceID, normCategory).Scan(&dup.ExistingTicketID, &dup.ExistingTicketCode, &dup.ExistingTicketStatus)
 	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
 			return nil, nil

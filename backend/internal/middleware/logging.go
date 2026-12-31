@@ -35,6 +35,10 @@ func Logging(logger *slog.Logger) func(http.Handler) http.Handler {
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			start := time.Now()
+			reqID := chimw.GetReqID(r.Context())
+			if reqID != "" {
+				w.Header().Set("X-Request-Id", reqID)
+			}
 			rec := &statusRecorder{ResponseWriter: w}
 
 			next.ServeHTTP(rec, r)
@@ -50,7 +54,7 @@ func Logging(logger *slog.Logger) func(http.Handler) http.Handler {
 			}
 
 			logger.LogAttrs(r.Context(), level, "http_request",
-				slog.String("request_id", chimw.GetReqID(r.Context())),
+				slog.String("request_id", reqID),
 				slog.String("method", r.Method),
 				slog.String("path", r.URL.Path),
 				slog.Int("status", rec.status),

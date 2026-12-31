@@ -1,6 +1,7 @@
 package service
 
 import (
+	"bufio"
 	"context"
 	"encoding/csv"
 	"errors"
@@ -9,6 +10,7 @@ import (
 	"net/url"
 	"strconv"
 	"strings"
+	"time"
 	"unicode/utf8"
 
 	"github.com/RaflinMadani/PRIMA_KabBekasi/backend/internal/auth"
@@ -20,7 +22,17 @@ var (
 	ErrNotFound = errors.New("layanan tidak ditemukan")
 	// ErrForbidden dikembalikan bila pengguna tidak berhak memodifikasi layanan terkait.
 	ErrForbidden = errors.New("tidak memiliki akses untuk tindakan ini")
+	// ErrCSVRowLimitExceeded dikembalikan bila jumlah baris data CSV melebihi batas maksimum.
+	ErrCSVRowLimitExceeded = errors.New("jumlah baris CSV melebihi batas maksimum")
 )
+
+// DefaultCSVImportMaxRows adalah batas default jumlah baris data per unggahan CSV.
+const DefaultCSVImportMaxRows = 1000
+
+// ServiceBatchStore adalah interface opsional untuk penyimpanan massal CSV secara transaksional/batch.
+type ServiceBatchStore interface {
+	CreateBatch(ctx context.Context, inputs []repository.ServiceInput) (int, error)
+}
 
 // ServiceStore adalah kontrak repository yang dibutuhkan ServiceCatalogService.
 type ServiceStore interface {
@@ -80,12 +92,35 @@ type CSVImportResult struct {
 
 // ServiceCatalogService menangani logika bisnis katalog layanan Pemdigi.
 type ServiceCatalogService struct {
-	store ServiceStore
+	store            ServiceStore
+	maxCSVRows       int
+	cacheInvalidator CacheInvalidator
 }
 
 // NewServiceCatalogService membuat ServiceCatalogService.
 func NewServiceCatalogService(store ServiceStore) *ServiceCatalogService {
-	return &ServiceCatalogService{store: store}
+	return &ServiceCatalogService{
+		store:      store,
+		maxCSVRows: DefaultCSVImportMaxRows,
+	}
+}
+
+// SetCSVImportMaxRows mengatur batas maksimum jumlah baris data pada ImportCSV.
+func (s *ServiceCatalogService) SetCSVImportMaxRows(maxRows int) {
+	if maxRows > 0 {
+		s.maxCSVRows = maxRows
+	}
+}
+
+// SetCacheInvalidator menyuntikkan invalidator cache turunan (mis. HygieneService) saat katalog berubah.
+func (s *ServiceCatalogService) SetCacheInvalidator(inv CacheInvalidator) {
+	s.cacheInvalidator = inv
+}
+
+func (s *ServiceCatalogService) invalidateCache() {
+	if s.cacheInvalidator != nil {
+		s.cacheInvalidator.InvalidateCache()
+	}
 }
 
 // List mengembalikan katalog layanan dengan pagination, pencarian, dan filter.
@@ -130,6 +165,38 @@ func (s *ServiceCatalogService) List(ctx context.Context, filter repository.Serv
 	}, nil
 }
 
+// ListForActor mengembalikan katalog layanan dengan pembatasan privasi kontak PIC lintas OPD
+// (operator_opd tidak melihat pic_contact milik OPD lain).
+func (s *ServiceCatalogService) ListForActor(ctx context.Context, actor auth.Identity, filter repository.ServiceFilter) (ServiceListResult, error) {
+	res, err := s.List(ctx, filter)
+	if err != nil {
+		return ServiceListResult{}, err
+	}
+	for i := range res.Items {
+		res.Items[i] = sanitizeServiceForActor(actor, res.Items[i])
+	}
+	return res, nil
+}
+
+// GetByIDForActor mengambil detail satu layanan dengan masking pic_contact lintas OPD untuk operator_opd.
+func (s *ServiceCatalogService) GetByIDForActor(ctx context.Context, actor auth.Identity, id int64) (repository.ServiceRecord, error) {
+	item, err := s.GetByID(ctx, id)
+	if err != nil {
+		return repository.ServiceRecord{}, err
+	}
+	return sanitizeServiceForActor(actor, item), nil
+}
+
+func sanitizeServiceForActor(actor auth.Identity, rec repository.ServiceRecord) repository.ServiceRecord {
+	if actor.Role != auth.RoleOperatorOPD {
+		return rec
+	}
+	if actor.OPDName == nil || !strings.EqualFold(strings.TrimSpace(*actor.OPDName), strings.TrimSpace(rec.OPDName)) {
+		rec.PICContact = nil
+	}
+	return rec
+}
+
 // ListOPDs mengembalikan daftar OPD unik dari katalog layanan.
 func (s *ServiceCatalogService) ListOPDs(ctx context.Context) ([]string, error) {
 	return s.store.ListOPDs(ctx)
@@ -164,7 +231,33 @@ func (s *ServiceCatalogService) Create(ctx context.Context, actor auth.Identity,
 	}
 
 	in.CreatedBy = &actor.UserID
-	return s.store.Create(ctx, in)
+	created, err := s.store.Create(ctx, in)
+	if err != nil {
+		return repository.ServiceRecord{}, err
+	}
+	s.invalidateCache()
+	return created, nil
+}
+
+func (s *ServiceCatalogService) lookupServiceOPD(ctx context.Context, id int64) (string, error) {
+	if basicStore, ok := s.store.(ServiceBasicLookup); ok {
+		basic, err := basicStore.GetBasicByID(ctx, id)
+		if err != nil {
+			if errors.Is(err, repository.ErrServiceNotFound) {
+				return "", ErrNotFound
+			}
+			return "", err
+		}
+		return basic.OPDName, nil
+	}
+	existing, err := s.store.GetByID(ctx, id)
+	if err != nil {
+		if errors.Is(err, repository.ErrServiceNotFound) {
+			return "", ErrNotFound
+		}
+		return "", err
+	}
+	return existing.OPDName, nil
 }
 
 // Update memperbarui layanan yang sudah ada.
@@ -172,11 +265,8 @@ func (s *ServiceCatalogService) Update(ctx context.Context, actor auth.Identity,
 	if id <= 0 {
 		return repository.ServiceRecord{}, fmt.Errorf("%w: id layanan tidak valid", ErrValidation)
 	}
-	existing, err := s.store.GetByID(ctx, id)
+	existingOPD, err := s.lookupServiceOPD(ctx, id)
 	if err != nil {
-		if errors.Is(err, repository.ErrServiceNotFound) {
-			return repository.ServiceRecord{}, ErrNotFound
-		}
 		return repository.ServiceRecord{}, err
 	}
 
@@ -187,7 +277,7 @@ func (s *ServiceCatalogService) Update(ctx context.Context, actor auth.Identity,
 
 	if actor.Role == auth.RoleOperatorOPD {
 		if actor.OPDName == nil ||
-			!strings.EqualFold(strings.TrimSpace(*actor.OPDName), strings.TrimSpace(existing.OPDName)) ||
+			!strings.EqualFold(strings.TrimSpace(*actor.OPDName), strings.TrimSpace(existingOPD)) ||
 			!strings.EqualFold(strings.TrimSpace(*actor.OPDName), in.OPDName) {
 			return repository.ServiceRecord{}, fmt.Errorf("%w: operator OPD hanya dapat mengubah layanan milik OPD-nya", ErrForbidden)
 		}
@@ -200,6 +290,7 @@ func (s *ServiceCatalogService) Update(ctx context.Context, actor auth.Identity,
 		}
 		return repository.ServiceRecord{}, err
 	}
+	s.invalidateCache()
 	return updated, nil
 }
 
@@ -208,16 +299,13 @@ func (s *ServiceCatalogService) Archive(ctx context.Context, actor auth.Identity
 	if id <= 0 {
 		return repository.ServiceRecord{}, fmt.Errorf("%w: id layanan tidak valid", ErrValidation)
 	}
-	existing, err := s.store.GetByID(ctx, id)
+	existingOPD, err := s.lookupServiceOPD(ctx, id)
 	if err != nil {
-		if errors.Is(err, repository.ErrServiceNotFound) {
-			return repository.ServiceRecord{}, ErrNotFound
-		}
 		return repository.ServiceRecord{}, err
 	}
 
 	if actor.Role == auth.RoleOperatorOPD {
-		if actor.OPDName == nil || !strings.EqualFold(strings.TrimSpace(*actor.OPDName), strings.TrimSpace(existing.OPDName)) {
+		if actor.OPDName == nil || !strings.EqualFold(strings.TrimSpace(*actor.OPDName), strings.TrimSpace(existingOPD)) {
 			return repository.ServiceRecord{}, fmt.Errorf("%w: operator OPD hanya dapat mengarsipkan layanan milik OPD-nya", ErrForbidden)
 		}
 	}
@@ -229,13 +317,28 @@ func (s *ServiceCatalogService) Archive(ctx context.Context, actor auth.Identity
 		}
 		return repository.ServiceRecord{}, err
 	}
+	s.invalidateCache()
 	return archived, nil
 }
 
 // ImportCSV memproses unggahan CSV layanan Pemdigi.
 // Sengaja mengizinkan nama & URL duplikat masuk ke database agar dapat diaudit oleh Pilar 2.
 func (s *ServiceCatalogService) ImportCSV(ctx context.Context, actor auth.Identity, reader io.Reader) (CSVImportResult, error) {
-	csvReader := csv.NewReader(reader)
+	if err := ctx.Err(); err != nil {
+		return CSVImportResult{}, err
+	}
+
+	bufReader := bufio.NewReader(reader)
+	delimiter, err := detectCSVDelimiter(bufReader)
+	if err != nil {
+		if errors.Is(err, io.EOF) {
+			return CSVImportResult{}, fmt.Errorf("%w: file CSV kosong", ErrValidation)
+		}
+		return CSVImportResult{}, fmt.Errorf("%w: gagal membaca header CSV: %v", ErrValidation, err)
+	}
+
+	csvReader := csv.NewReader(bufReader)
+	csvReader.Comma = delimiter
 	csvReader.TrimLeadingSpace = true
 	csvReader.FieldsPerRecord = -1
 
@@ -255,12 +358,21 @@ func (s *ServiceCatalogService) ImportCSV(ctx context.Context, actor auth.Identi
 		return CSVImportResult{}, fmt.Errorf("%w: kolom wajib 'opd_name' (atau 'opd' / 'nama_opd') tidak ditemukan di header CSV", ErrValidation)
 	}
 
+	maxRows := s.maxCSVRows
+	if maxRows <= 0 {
+		maxRows = DefaultCSVImportMaxRows
+	}
+
 	result := CSVImportResult{
 		Errors: make([]CSVRowError, 0),
 	}
+	validInputs := make([]repository.ServiceInput, 0)
 
 	rowNumber := 1 // baris 1 adalah header
 	for {
+		if err := ctx.Err(); err != nil {
+			return CSVImportResult{}, err
+		}
 		record, err := csvReader.Read()
 		if errors.Is(err, io.EOF) {
 			break
@@ -268,6 +380,9 @@ func (s *ServiceCatalogService) ImportCSV(ctx context.Context, actor auth.Identi
 		rowNumber++
 		if err != nil {
 			result.TotalRows++
+			if result.TotalRows > maxRows {
+				return CSVImportResult{}, fmt.Errorf("%w: maksimal %d baris data per unggahan CSV", ErrCSVRowLimitExceeded, maxRows)
+			}
 			result.FailedCount++
 			result.Errors = append(result.Errors, CSVRowError{Row: rowNumber, Message: "Format baris CSV tidak valid"})
 			continue
@@ -277,6 +392,10 @@ func (s *ServiceCatalogService) ImportCSV(ctx context.Context, actor auth.Identi
 		}
 
 		result.TotalRows++
+		if result.TotalRows > maxRows {
+			return CSVImportResult{}, fmt.Errorf("%w: maksimal %d baris data per unggahan CSV", ErrCSVRowLimitExceeded, maxRows)
+		}
+
 		payload, parseErr := rowToPayload(record, colIndex)
 		if parseErr != nil {
 			result.FailedCount++
@@ -292,22 +411,86 @@ func (s *ServiceCatalogService) ImportCSV(ctx context.Context, actor auth.Identi
 		}
 
 		in.CreatedBy = &actor.UserID
-		if _, err := s.store.Create(ctx, in); err != nil {
-			result.FailedCount++
-			result.Errors = append(result.Errors, CSVRowError{Row: rowNumber, Message: "Gagal menyimpan baris ke database"})
-			continue
-		}
-		result.ImportedCount++
+		validInputs = append(validInputs, in)
 	}
 
 	if result.TotalRows == 0 {
 		return CSVImportResult{}, fmt.Errorf("%w: file CSV tidak memiliki baris data", ErrValidation)
 	}
+
+	if len(validInputs) > 0 {
+		if err := ctx.Err(); err != nil {
+			return CSVImportResult{}, err
+		}
+		if batchStore, ok := s.store.(ServiceBatchStore); ok {
+			inserted, batchErr := batchStore.CreateBatch(ctx, validInputs)
+			if batchErr != nil {
+				return CSVImportResult{}, fmt.Errorf("gagal menyimpan batch CSV ke database: %w", batchErr)
+			}
+			result.ImportedCount = inserted
+		} else {
+			for _, in := range validInputs {
+				if err := ctx.Err(); err != nil {
+					return CSVImportResult{}, err
+				}
+				if _, err := s.store.Create(ctx, in); err != nil {
+					result.FailedCount++
+					result.Errors = append(result.Errors, CSVRowError{Row: 0, Message: "Gagal menyimpan baris ke database"})
+					continue
+				}
+				result.ImportedCount++
+			}
+		}
+	}
+	if result.ImportedCount > 0 {
+		s.invalidateCache()
+	}
 	return result, nil
 }
 
+// detectCSVDelimiter memeriksa baris pertama untuk mendeteksi pemisah ';' (Excel locale Indonesia) vs ','.
+func detectCSVDelimiter(r *bufio.Reader) (rune, error) {
+	peeked, err := r.Peek(4096)
+	if err != nil && !errors.Is(err, io.EOF) && !errors.Is(err, bufio.ErrBufferFull) {
+		return ',', err
+	}
+	if len(peeked) == 0 {
+		return ',', io.EOF
+	}
+	line := string(peeked)
+	if idx := strings.IndexAny(line, "\r\n"); idx >= 0 {
+		line = line[:idx]
+	}
+	line = strings.TrimPrefix(line, "\ufeff")
+
+	var commas, semicolons int
+	inQuotes := false
+	for _, ch := range line {
+		switch ch {
+		case '"':
+			inQuotes = !inQuotes
+		case ',':
+			if !inQuotes {
+				commas++
+			}
+		case ';':
+			if !inQuotes {
+				semicolons++
+			}
+		}
+	}
+	if semicolons > commas {
+		return ';', nil
+	}
+	return ',', nil
+}
+
+func normalizeWhitespace(s string) string {
+	return strings.Join(strings.Fields(strings.TrimSpace(s)), " ")
+}
+
 func normalizeAndValidatePayload(p ServicePayload) (repository.ServiceInput, error) {
-	name := strings.TrimSpace(p.Name)
+	name := normalizeWhitespace(p.Name)
 	if name == "" {
 		return repository.ServiceInput{}, fmt.Errorf("%w: nama layanan wajib diisi", ErrValidation)
 	}
@@ -315,7 +498,7 @@ func normalizeAndValidatePayload(p ServicePayload) (repository.ServiceInput, err
 		return repository.ServiceInput{}, fmt.Errorf("%w: nama layanan maksimal 160 karakter", ErrValidation)
 	}
 
-	opdName := strings.TrimSpace(p.OPDName)
+	opdName := normalizeWhitespace(p.OPDName)
 	if opdName == "" {
 		return repository.ServiceInput{}, fmt.Errorf("%w: nama OPD wajib diisi", ErrValidation)
 	}
@@ -333,8 +516,8 @@ func normalizeAndValidatePayload(p ServicePayload) (repository.ServiceInput, err
 		if utf8.RuneCountInString(*rawURL) > 255 {
 			return repository.ServiceInput{}, fmt.Errorf("%w: URL maksimal 255 karakter", ErrValidation)
 		}
-		if !isValidHTTPURL(*rawURL) {
-			return repository.ServiceInput{}, fmt.Errorf("%w: URL harus diawali http:// atau https:// dan memiliki host valid", ErrValidation)
+		if err := validateHTTPURL(*rawURL); err != nil {
+			return repository.ServiceInput{}, err
 		}
 	}
 
@@ -400,13 +583,26 @@ func normalizeAndValidatePayload(p ServicePayload) (repository.ServiceInput, err
 	}, nil
 }
 
-func isValidHTTPURL(raw string) bool {
+func validateHTTPURL(raw string) error {
+	if strings.ContainsAny(raw, " \t\r\n") {
+		return fmt.Errorf("%w: URL tidak boleh mengandung spasi atau karakter kontrol", ErrValidation)
+	}
 	u, err := url.Parse(raw)
 	if err != nil {
-		return false
+		return fmt.Errorf("%w: URL harus diawali http:// atau https:// dan memiliki host valid", ErrValidation)
 	}
 	scheme := strings.ToLower(u.Scheme)
-	return (scheme == "http" || scheme == "https") && u.Host != ""
+	if (scheme != "http" && scheme != "https") || strings.TrimSpace(u.Hostname()) == "" {
+		return fmt.Errorf("%w: URL harus diawali http:// atau https:// dan memiliki host valid", ErrValidation)
+	}
+	if u.User != nil {
+		return fmt.Errorf("%w: URL tidak boleh mengandung kredensial tertanam (user:pass@)", ErrValidation)
+	}
+	return nil
+}
+
+func isValidHTTPURL(raw string) bool {
+	return validateHTTPURL(raw) == nil
 }
 
 func trimOptional(s *string) *string {
@@ -467,12 +663,33 @@ func isEmptyRow(record []string) bool {
 	return true
 }
 
+func parseReleaseYear(raw string) (int, error) {
+	trimmed := strings.TrimSpace(raw)
+	if y, err := strconv.Atoi(trimmed); err == nil {
+		return y, nil
+	}
+	dateLayouts := []string{
+		"2006-01-02",
+		"02/01/2006",
+		"02-01-2006",
+		"2006/01/02",
+		"2/1/2006",
+		"2-1-2006",
+	}
+	for _, layout := range dateLayouts {
+		if parsed, err := time.Parse(layout, trimmed); err == nil {
+			return parsed.Year(), nil
+		}
+	}
+	return 0, fmt.Errorf("tahun rilis %q bukan angka atau format tanggal valid", raw)
+}
+
 func rowToPayload(record []string, colIndex map[string]int) (ServicePayload, error) {
 	var releaseYear *int
 	if rawYear := getCell(record, colIndex, "release_year", "tahun_rilis", "tahun"); rawYear != "" {
-		y, err := strconv.Atoi(rawYear)
+		y, err := parseReleaseYear(rawYear)
 		if err != nil {
-			return ServicePayload{}, fmt.Errorf("tahun rilis %q bukan angka valid", rawYear)
+			return ServicePayload{}, err
 		}
 		releaseYear = &y
 	}

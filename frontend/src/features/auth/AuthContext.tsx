@@ -1,13 +1,14 @@
 import { createContext, useCallback, useContext, useEffect, useState, type ReactNode } from 'react';
 import { ApiError, setOnUnauthorized } from '../../lib/api-client';
 import { queryClient } from '../../lib/query-client';
-import { fetchMe, loginRequest, logoutRequest } from './api';
-import type { AuthUser, LoginPayload } from './types';
+import { changePasswordRequest, fetchMe, loginRequest, logoutRequest } from './api';
+import type { AuthUser, ChangePasswordPayload, LoginPayload } from './types';
 
 interface AuthContextValue {
   user: AuthUser | null;
   isLoading: boolean;
   login: (payload: LoginPayload) => Promise<AuthUser>;
+  changePassword: (payload: ChangePasswordPayload) => Promise<AuthUser>;
   logout: () => Promise<void>;
   refreshUser: () => Promise<void>;
 }
@@ -52,6 +53,12 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     return res.data;
   }, []);
 
+  const changePassword = useCallback(async (payload: ChangePasswordPayload) => {
+    const res = await changePasswordRequest(payload);
+    setUser(res.data);
+    return res.data;
+  }, []);
+
   const logout = useCallback(async () => {
     try {
       await logoutRequest();
@@ -62,7 +69,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, []);
 
   return (
-    <AuthContext.Provider value={{ user, isLoading, login, logout, refreshUser }}>
+    <AuthContext.Provider value={{ user, isLoading, login, changePassword, logout, refreshUser }}>
       {children}
     </AuthContext.Provider>
   );

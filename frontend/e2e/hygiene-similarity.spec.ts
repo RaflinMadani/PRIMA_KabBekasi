@@ -8,7 +8,9 @@ test.describe('Pilar 2 Data Hygiene & Pilar 3 Kemiripan Layanan', () => {
   }) => {
     // Pastikan layanan sandbox salah-judul sudah dicek agar isu metadata_mismatch terdeteksi secara deterministik.
     const wrongTitleSvc = await findServiceByName(request, 'Layanan Perpustakaan Digital Sandbox');
-    const checkRes = await request.post(`${API_BASE_URL}/services/${wrongTitleSvc.id}/check`);
+    const checkRes = await request.post(`${API_BASE_URL}/services/${wrongTitleSvc.id}/check`, {
+      headers: { 'X-PRIMA-CSRF': '1' },
+    });
     expect(checkRes.ok()).toBeTruthy();
 
     await page.goto('/hygiene');
@@ -43,9 +45,13 @@ test.describe('Pilar 2 Data Hygiene & Pilar 3 Kemiripan Layanan', () => {
     const runPromise = page.waitForResponse(
       (res) => res.url().endsWith('/api/v1/similarity/run') && res.request().method() === 'POST',
     );
-    await page.getByRole('button', { name: 'Jalankan Analisis Kemiripan' }).click();
+    const runBtn = page.getByRole('button', { name: 'Jalankan Analisis Kemiripan' });
+    await runBtn.click();
     const runRes = await runPromise;
-    expect(runRes.ok()).toBeTruthy();
+    expect(runRes.status()).toBe(202);
+
+    // Tunggu proses analisis asinkron selesai hingga tombol kembali aktif
+    await expect(runBtn).toBeEnabled({ timeout: 30_000 });
 
     // Cari pasangan sandbox duplikat/mirip ("Bantuan Sosial Sandbox" atau "Elektronik Tata Naskah Sandbox")
     const searchPairsPromise = page.waitForResponse(

@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strconv"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -190,55 +191,107 @@ func TestRateLimiter_TrustProxyHeaderBehavior(t *testing.T) {
 		}
 	})
 
-	t.Run("trustProxy true uses X-Forwarded-For first valid IP and X-Real-IP", func(t *testing.T) {
+	t.Run("trustProxy true parses X-Forwarded-For from right to prevent spoofing", func(t *testing.T) {
 		ctx, cancel := context.WithCancel(context.Background())
 		defer cancel()
 
+		// 1 reverse proxy di depan backend -> IP asli klien ada di posisi kanan (len - 1).
 		mw := NewRateLimiter(ctx, RateLimiterConfig{
-			MaxRequests: 1,
-			Window:      time.Minute,
-			TrustProxy:  true,
-			Logger:      discardLogger(),
+			MaxRequests:       1,
+			Window:            time.Minute,
+			TrustProxy:        true,
+			TrustedProxyCount: 1,
+			Logger:            discardLogger(),
 		})
 		h := mw(okHandler)
 
+		// Request pertama dari klien asli 198.51.100.10 yang menyisipkan spoofed IP di kiri.
 		req1 := httptest.NewRequest(http.MethodPost, "/api/v1/auth/login", nil)
 		req1.RemoteAddr = "10.0.0.1:4000"
-		req1.Header.Set("X-Forwarded-For", "198.51.100.10, 10.0.0.1")
+		req1.Header.Set("X-Forwarded-For", "203.0.113.1, 198.51.100.10")
 		rec1 := httptest.NewRecorder()
 		h.ServeHTTP(rec1, req1)
 		if rec1.Code != http.StatusOK {
 			t.Fatalf("req1 expected 200, got %d", rec1.Code)
 		}
 
-		// XFF klien berbeda lewat proxy yang sama -> harus lolos
-		req2 := httptest.NewRequest(http.MethodPost, "/api/v1/auth/login", nil)
-		req2.RemoteAddr = "10.0.0.1:4001"
-		req2.Header.Set("X-Forwarded-For", "198.51.100.11, 10.0.0.1")
-		rec2 := httptest.NewRecorder()
-		h.ServeHTTP(rec2, req2)
-		if rec2.Code != http.StatusOK {
-			t.Fatalf("req2 from different XFF client expected 200, got %d", rec2.Code)
+		// Klien yang sama (198.51.100.10) memutar IP palsu di sisi kiri -> tetap 429!
+		reqSpoof := httptest.NewRequest(http.MethodPost, "/api/v1/auth/login", nil)
+		reqSpoof.RemoteAddr = "10.0.0.1:4001"
+		reqSpoof.Header.Set("X-Forwarded-For", "203.0.113.99, 198.51.100.10")
+		recSpoof := httptest.NewRecorder()
+		h.ServeHTTP(recSpoof, reqSpoof)
+		if recSpoof.Code != http.StatusTooManyRequests {
+			t.Fatalf("spoofed leftmost XFF expected 429, got %d", recSpoof.Code)
 		}
 
-		// XFF klien pertama lagi -> harus 429
-		req3 := httptest.NewRequest(http.MethodPost, "/api/v1/auth/login", nil)
-		req3.RemoteAddr = "10.0.0.1:4002"
-		req3.Header.Set("X-Forwarded-For", "198.51.100.10, 10.0.0.1")
-		rec3 := httptest.NewRecorder()
-		h.ServeHTTP(rec3, req3)
-		if rec3.Code != http.StatusTooManyRequests {
-			t.Fatalf("req3 from same XFF client expected 429, got %d", rec3.Code)
+		// Klien berbeda (198.51.100.11) lewat proxy yang sama -> lolos
+		reqOther := httptest.NewRequest(http.MethodPost, "/api/v1/auth/login", nil)
+		reqOther.RemoteAddr = "10.0.0.1:4002"
+		reqOther.Header.Set("X-Forwarded-For", "203.0.113.1, 198.51.100.11")
+		recOther := httptest.NewRecorder()
+		h.ServeHTTP(recOther, reqOther)
+		if recOther.Code != http.StatusOK {
+			t.Fatalf("reqOther from different client expected 200, got %d", recOther.Code)
 		}
 
 		// Fallback X-Real-IP saat XFF kosong
-		req4 := httptest.NewRequest(http.MethodPost, "/api/v1/auth/login", nil)
-		req4.RemoteAddr = "10.0.0.1:4003"
-		req4.Header.Set("X-Real-IP", "198.51.100.12")
-		rec4 := httptest.NewRecorder()
-		h.ServeHTTP(rec4, req4)
-		if rec4.Code != http.StatusOK {
-			t.Fatalf("req4 via X-Real-IP expected 200, got %d", rec4.Code)
+		reqXRI := httptest.NewRequest(http.MethodPost, "/api/v1/auth/login", nil)
+		reqXRI.RemoteAddr = "10.0.0.1:4003"
+		reqXRI.Header.Set("X-Real-IP", "198.51.100.12")
+		recXRI := httptest.NewRecorder()
+		h.ServeHTTP(recXRI, reqXRI)
+		if recXRI.Code != http.StatusOK {
+			t.Fatalf("reqXRI via X-Real-IP expected 200, got %d", recXRI.Code)
+		}
+	})
+
+	t.Run("trustProxy true with 2 proxy hops picks len-2 from right", func(t *testing.T) {
+		req := httptest.NewRequest(http.MethodPost, "/api/v1/auth/login", nil)
+		req.RemoteAddr = "10.0.0.2:443"
+		req.Header.Set("X-Forwarded-For", "1.2.3.4, 198.51.100.55, 10.0.0.1")
+		if got := ExtractClientIP(req, true, 2, nil); got != "198.51.100.55" {
+			t.Fatalf("expected 198.51.100.55 for 2 hops, got %q", got)
+		}
+	})
+
+	t.Run("login rate limiter enforces per-username across different IPs without consuming body", func(t *testing.T) {
+		ctx, cancel := context.WithCancel(context.Background())
+		defer cancel()
+
+		mw := NewLoginRateLimiter(ctx, LoginRateLimiterConfig{
+			IPMaxRequests:       10,
+			IPWindow:            time.Minute,
+			UsernameMaxRequests: 2,
+			UsernameWindow:      time.Minute,
+			TrustProxy:          false,
+			Logger:              discardLogger(),
+		})
+		h := mw(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			raw, _ := io.ReadAll(r.Body)
+			if len(raw) == 0 {
+				t.Error("expected request body to remain readable by handler")
+			}
+			w.WriteHeader(http.StatusOK)
+		}))
+
+		for i := 1; i <= 2; i++ {
+			req := httptest.NewRequest(http.MethodPost, "/api/v1/auth/login", strings.NewReader(`{"username":"Admin","password":"x"}`))
+			req.RemoteAddr = "198.51.100." + strconv.Itoa(i) + ":5000"
+			rec := httptest.NewRecorder()
+			h.ServeHTTP(rec, req)
+			if rec.Code != http.StatusOK {
+				t.Fatalf("attempt %d expected 200, got %d", i, rec.Code)
+			}
+		}
+
+		// Percobaan ke-3 dari IP berbeda untuk username yang sama (case-insensitive) -> 429
+		req3 := httptest.NewRequest(http.MethodPost, "/api/v1/auth/login", strings.NewReader(`{"username":" admin ","password":"x"}`))
+		req3.RemoteAddr = "198.51.100.99:5000"
+		rec3 := httptest.NewRecorder()
+		h.ServeHTTP(rec3, req3)
+		if rec3.Code != http.StatusTooManyRequests {
+			t.Fatalf("3rd distributed attempt on same username expected 429, got %d", rec3.Code)
 		}
 	})
 }

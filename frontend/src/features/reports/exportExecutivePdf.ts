@@ -25,14 +25,6 @@ export interface ExportExecutivePdfParams {
   printedBy?: string | null;
 }
 
-export interface ExportTicketsReportPdfParams {
-  tickets: TicketItem[];
-  ticketSummary?: TicketSummary | null;
-  scopedOpd?: string | null;
-  filterSummary?: string | null;
-  printedBy?: string | null;
-}
-
 function getWibDateTag(date: Date): string {
   const parts = new Intl.DateTimeFormat('en-US', {
     timeZone: 'Asia/Jakarta',
@@ -112,7 +104,6 @@ function drawReportHeader(
   doc: jsPDF,
   opts: {
     title: string;
-    subtitle?: string | null;
     logoDataUrl: string | null;
     printedAt: string;
     printedBy?: string | null;
@@ -121,7 +112,7 @@ function drawReportHeader(
   },
 ): number {
   const pageWidth = doc.internal.pageSize.getWidth();
-  const { marginX, logoDataUrl, title, subtitle, printedAt, printedBy, scopedOpd } = opts;
+  const { marginX, logoDataUrl, title, printedAt, printedBy, scopedOpd } = opts;
 
   let headerTextX = marginX;
   if (logoDataUrl) {
@@ -147,20 +138,12 @@ function drawReportHeader(
   doc.setTextColor(31, 36, 33);
   doc.text(title, headerTextX, 20.5);
 
-  const subParts: string[] = [];
-  if (scopedOpd && scopedOpd.trim() !== '') {
-    subParts.push(`Cakupan OPD: ${scopedOpd.trim()}`);
-  }
-  if (subtitle && subtitle.trim() !== '') {
-    subParts.push(subtitle.trim());
-  }
-
   let dividerY = 26.5;
-  if (subParts.length > 0) {
+  if (scopedOpd && scopedOpd.trim() !== '') {
     doc.setFont('helvetica', 'normal');
     doc.setFontSize(8.5);
     doc.setTextColor(11, 123, 94);
-    doc.text(subParts.join('  |  '), headerTextX, 25);
+    doc.text(`Cakupan OPD: ${scopedOpd.trim()}`, headerTextX, 25);
     dividerY = 28.5;
   }
 
@@ -595,106 +578,6 @@ export async function exportExecutivePdf({
   drawFooterAllPages(doc, 'Laporan Eksekutif PRIMA Kabupaten Bekasi', marginX);
 
   const filename = `prima-laporan-eksekutif-${getWibDateTag(now)}.pdf`;
-  doc.save(filename);
-  return filename;
-}
-
-export async function exportTicketsReportPdf({
-  tickets,
-  ticketSummary,
-  scopedOpd,
-  filterSummary,
-  printedBy,
-}: ExportTicketsReportPdfParams): Promise<string> {
-  const doc = new jsPDF({
-    orientation: 'landscape',
-    unit: 'mm',
-    format: 'a4',
-  });
-
-  const pageWidth = doc.internal.pageSize.getWidth();
-  const marginX = 14;
-  const contentWidth = pageWidth - marginX * 2;
-  const now = new Date();
-  const printedAt = formatDateTimeWIB(now);
-  const logoDataUrl = await loadImageAsDataUrl('/logo-prima-mark.png');
-
-  const dividerY = drawReportHeader(doc, {
-    title: 'Laporan Rekapitulasi Tiket Insiden & Eskalasi PRIMA',
-    subtitle: filterSummary ? `Filter: ${filterSummary}` : null,
-    logoDataUrl,
-    printedAt,
-    printedBy,
-    scopedOpd,
-    marginX,
-  });
-
-  const fullSummary = deriveTicketSummary(tickets, ticketSummary);
-  doc.setFont('helvetica', 'bold');
-  doc.setFontSize(9.5);
-  doc.setTextColor(31, 36, 33);
-  doc.text('Ringkasan Status Tiket', marginX, dividerY + 6);
-
-  autoTable(doc, {
-    startY: dividerY + 8,
-    margin: { left: marginX, right: marginX },
-    tableWidth: contentWidth,
-    theme: 'grid',
-    head: [
-      [
-        'Total Tiket',
-        'Terbuka (Open)',
-        'Diproses (In Progress)',
-        'Selesai (Resolved)',
-        'Ditutup (Closed)',
-        'Eskalasi CSIRT (Total / Aktif)',
-      ],
-    ],
-    body: [
-      [
-        String(fullSummary.total),
-        String(fullSummary.open),
-        String(fullSummary.in_progress),
-        String(fullSummary.resolved),
-        String(fullSummary.closed),
-        `${fullSummary.escalated_csirt_total} / ${fullSummary.escalated_csirt_active}`,
-      ],
-    ],
-    styles: {
-      font: 'helvetica',
-      fontSize: 9,
-      cellPadding: { top: 2.2, right: 2.5, bottom: 2.2, left: 2.5 },
-      halign: 'center',
-      valign: 'middle',
-      lineColor: [215, 211, 202],
-      lineWidth: 0.2,
-    },
-    headStyles: {
-      fillColor: [241, 239, 233],
-      textColor: [60, 66, 62],
-      fontStyle: 'bold',
-      fontSize: 8,
-    },
-    bodyStyles: {
-      fillColor: [255, 255, 255],
-      textColor: [31, 36, 33],
-      fontStyle: 'bold',
-      fontSize: 10,
-    },
-  });
-
-  const afterSummaryY = getLastTableY(doc, 52);
-  drawTicketsRecapSection(doc, {
-    tickets,
-    sectionTitle: 'Daftar Tiket Insiden',
-    startY: afterSummaryY + 7,
-    marginX,
-    contentWidth,
-  });
-
-  drawFooterAllPages(doc, 'Laporan Tiket & Eskalasi PRIMA Kabupaten Bekasi', marginX);
-
-  const filename = `prima-laporan-tiket-${getWibDateTag(now)}.pdf`;
   doc.save(filename);
   return filename;
 }

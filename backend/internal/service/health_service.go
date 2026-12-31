@@ -11,8 +11,8 @@ import (
 // ErrDatabaseUnavailable dikembalikan bila PostgreSQL tidak dapat dihubungi.
 var ErrDatabaseUnavailable = errors.New("database tidak dapat dihubungi")
 
-// CoreTables adalah 6 tabel inti yang dibuat oleh migrations/001_init_schema.sql.
-var CoreTables = []string{"users", "services", "health_checks", "similarity_pairs", "tickets", "ticket_logs"}
+// CoreTables adalah 7 tabel inti yang wajib tersedia setelah seluruh migrasi skema dijalankan.
+var CoreTables = []string{"users", "services", "health_checks", "similarity_pairs", "tickets", "ticket_logs", "audit_logs"}
 
 const healthCheckTimeout = 3 * time.Second
 
@@ -32,23 +32,35 @@ type DatabaseHealth struct {
 	MissingTables []string `json:"missing_tables"`
 }
 
+// SchedulerHealthProvider menyediakan status kesehatan scheduler monitoring untuk HealthService.
+type SchedulerHealthProvider interface {
+	SchedulerHealth() SchedulerHealthStatus
+}
+
 // HealthReport adalah hasil cek kesehatan sistem secara keseluruhan.
 type HealthReport struct {
-	Status     string         `json:"status"` // "ok" | "degraded"
-	Version    string         `json:"version"`
-	ServerTime time.Time      `json:"server_time"`
-	Database   DatabaseHealth `json:"database"`
+	Status     string                 `json:"status"` // "ok" | "degraded"
+	Version    string                 `json:"version"`
+	ServerTime time.Time              `json:"server_time"`
+	Database   DatabaseHealth         `json:"database"`
+	Scheduler  *SchedulerHealthStatus `json:"scheduler,omitempty"`
 }
 
 // HealthService mengecek kesehatan backend beserta dependensinya.
 type HealthService struct {
-	store   HealthStore
-	version string
+	store     HealthStore
+	version   string
+	scheduler SchedulerHealthProvider
 }
 
 // NewHealthService membuat HealthService.
 func NewHealthService(store HealthStore, version string) *HealthService {
 	return &HealthService{store: store, version: version}
+}
+
+// SetSchedulerProvider menyuntikkan provider status scheduler monitoring.
+func (s *HealthService) SetSchedulerProvider(p SchedulerHealthProvider) {
+	s.scheduler = p
 }
 
 // Check menjalankan db.Ping() sungguhan, mengukur latensinya, lalu memeriksa kesiapan skema.
@@ -87,6 +99,13 @@ func (s *HealthService) Check(ctx context.Context) (HealthReport, error) {
 	}
 	if !report.Database.SchemaReady {
 		report.Status = "degraded"
+	}
+	if s.scheduler != nil {
+		sched := s.scheduler.SchedulerHealth()
+		report.Scheduler = &sched
+		if sched.Stale {
+			report.Status = "degraded"
+		}
 	}
 	return report, nil
 }

@@ -5,9 +5,10 @@ import type { UserRole } from './types';
 
 interface ProtectedRouteProps {
   allowedRoles?: UserRole[];
+  allowPasswordChange?: boolean;
 }
 
-export default function ProtectedRoute({ allowedRoles }: ProtectedRouteProps) {
+export default function ProtectedRoute({ allowedRoles, allowPasswordChange = false }: ProtectedRouteProps) {
   const { user, isLoading } = useAuth();
   const location = useLocation();
 
@@ -31,6 +32,10 @@ export default function ProtectedRoute({ allowedRoles }: ProtectedRouteProps) {
 
   if (!user) {
     return <Navigate to="/login" replace state={{ from: location.pathname + location.search }} />;
+  }
+
+  if (user.must_change_password && !allowPasswordChange && location.pathname !== '/change-password') {
+    return <Navigate to="/change-password" replace />;
   }
 
   if (allowedRoles && allowedRoles.length > 0 && !allowedRoles.includes(user.role)) {

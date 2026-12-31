@@ -41,6 +41,7 @@ export const navItems: NavItem[] = [
     label: 'Kemiripan & Rasionalisasi',
     description: 'Bandingkan layanan dengan fungsi serupa untuk tinjauan konsolidasi.',
     icon: GitCompareArrows,
+    allowedRoles: ['admin_kominfo', 'tim_csirt'],
   },
   {
     path: '/tickets',

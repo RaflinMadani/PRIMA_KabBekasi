@@ -10,6 +10,7 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
+	"golang.org/x/sync/errgroup"
 )
 
 var (
@@ -34,8 +35,10 @@ type UserRecord struct {
 	OPDName           *string    `json:"opd_name"`
 	AuthProvider      string     `json:"auth_provider"`
 	ExternalSubjectID *string    `json:"external_subject_id"`
-	IsActive          bool       `json:"is_active"`
-	LastLoginAt       *time.Time `json:"last_login_at"`
+	IsActive           bool       `json:"is_active"`
+	TokenVersion       int        `json:"-"`
+	MustChangePassword bool       `json:"must_change_password"`
+	LastLoginAt        *time.Time `json:"last_login_at"`
 	CreatedAt         time.Time  `json:"created_at"`
 	UpdatedAt         time.Time  `json:"updated_at"`
 }
@@ -96,14 +99,14 @@ func NewUserRepository(pool *pgxpool.Pool) *UserRepository {
 
 const userSelectColumns = `
 	id, username, password_hash, full_name, email, role, opd_name,
-	auth_provider, external_subject_id, is_active, last_login_at, created_at, updated_at`
+	auth_provider, external_subject_id, is_active, token_version, must_change_password, last_login_at, created_at, updated_at`
 
 func scanUserRecord(row pgx.Row) (UserRecord, error) {
 	var u UserRecord
 	err := row.Scan(
 		&u.ID, &u.Username, &u.PasswordHash, &u.FullName, &u.Email, &u.Role,
-		&u.OPDName, &u.AuthProvider, &u.ExternalSubjectID, &u.IsActive,
-		&u.LastLoginAt, &u.CreatedAt, &u.UpdatedAt,
+		&u.OPDName, &u.AuthProvider, &u.ExternalSubjectID, &u.IsActive, &u.TokenVersion,
+		&u.MustChangePassword, &u.LastLoginAt, &u.CreatedAt, &u.UpdatedAt,
 	)
 	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
@@ -147,6 +150,50 @@ func (r *UserRepository) FindByExternalSubject(ctx context.Context, provider, su
 	return scanUserRecord(r.pool.QueryRow(ctx, q, provider, subjectID))
 }
 
+// UserSessionState adalah subset ringan kolom user untuk validasi live JWT di middleware RequireAuth.
+type UserSessionState struct {
+	ID                 int64
+	Username           string
+	Role               string
+	OPDName            *string
+	IsActive           bool
+	TokenVersion       int
+	MustChangePassword bool
+}
+
+// FindSessionStateByID mengambil status sesi live user berdasarkan primary key id.
+func (r *UserRepository) FindSessionStateByID(ctx context.Context, id int64) (UserSessionState, error) {
+	const q = `
+		SELECT id, username, role, opd_name, is_active, token_version, must_change_password
+		FROM users
+		WHERE id = $1
+		LIMIT 1`
+	var st UserSessionState
+	err := r.pool.QueryRow(ctx, q, id).Scan(
+		&st.ID, &st.Username, &st.Role, &st.OPDName, &st.IsActive, &st.TokenVersion, &st.MustChangePassword,
+	)
+	if err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			return UserSessionState{}, ErrUserNotFound
+		}
+		return UserSessionState{}, err
+	}
+	return st, nil
+}
+
+// IncrementTokenVersion menaikkan token_version secara atomik untuk mencabut seluruh JWT lama milik user.
+func (r *UserRepository) IncrementTokenVersion(ctx context.Context, id int64) error {
+	const q = `UPDATE users SET token_version = token_version + 1 WHERE id = $1`
+	tag, err := r.pool.Exec(ctx, q, id)
+	if err != nil {
+		return err
+	}
+	if tag.RowsAffected() == 0 {
+		return ErrUserNotFound
+	}
+	return nil
+}
+
 // List mengembalikan daftar user terpaginasi beserta total filter dan ringkasan global.
 func (r *UserRepository) List(ctx context.Context, filter UserFilter) ([]UserRecord, int, UserSummary, error) {
 	whereParts := make([]string, 0, 5)
@@ -155,10 +202,10 @@ func (r *UserRepository) List(ctx context.Context, filter UserFilter) ([]UserRec
 
 	if search := strings.TrimSpace(filter.Search); search != "" {
 		whereParts = append(whereParts, fmt.Sprintf(
-			`(username ILIKE $%d OR full_name ILIKE $%d OR COALESCE(email, '') ILIKE $%d OR COALESCE(opd_name, '') ILIKE $%d)`,
+			`(username ILIKE $%d ESCAPE '\' OR full_name ILIKE $%d ESCAPE '\' OR COALESCE(email, '') ILIKE $%d ESCAPE '\' OR COALESCE(opd_name, '') ILIKE $%d ESCAPE '\')`,
 			argIdx, argIdx, argIdx, argIdx,
 		))
-		args = append(args, "%"+search+"%")
+		args = append(args, ilikeContainsPattern(search))
 		argIdx++
 	}
 	if role := strings.TrimSpace(filter.Role); role != "" {
@@ -167,7 +214,7 @@ func (r *UserRepository) List(ctx context.Context, filter UserFilter) ([]UserRec
 		argIdx++
 	}
 	if opd := strings.TrimSpace(filter.OPDName); opd != "" {
-		whereParts = append(whereParts, fmt.Sprintf("lower(COALESCE(opd_name, '')) = lower($%d)", argIdx))
+		whereParts = append(whereParts, fmt.Sprintf("lower(COALESCE(btrim(opd_name), '')) = lower(btrim($%d))", argIdx))
 		args = append(args, opd)
 		argIdx++
 	}
@@ -187,17 +234,6 @@ func (r *UserRepository) List(ctx context.Context, filter UserFilter) ([]UserRec
 		whereSQL = " WHERE " + strings.Join(whereParts, " AND ")
 	}
 
-	var total int
-	countQ := "SELECT COUNT(*) FROM users" + whereSQL
-	if err := r.pool.QueryRow(ctx, countQ, args...).Scan(&total); err != nil {
-		return nil, 0, UserSummary{}, err
-	}
-
-	summary, err := r.GetSummary(ctx)
-	if err != nil {
-		return nil, 0, UserSummary{}, err
-	}
-
 	page := filter.Page
 	if page < 1 {
 		page = 1
@@ -208,6 +244,7 @@ func (r *UserRepository) List(ctx context.Context, filter UserFilter) ([]UserRec
 	}
 	offset := (page - 1) * perPage
 
+	countQ := "SELECT COUNT(*) FROM users" + whereSQL
 	listQ := `SELECT ` + userSelectColumns + ` FROM users` + whereSQL + fmt.Sprintf(`
 		ORDER BY
 			is_active DESC,
@@ -220,22 +257,47 @@ func (r *UserRepository) List(ctx context.Context, filter UserFilter) ([]UserRec
 			id ASC
 		LIMIT $%d OFFSET $%d`, argIdx, argIdx+1)
 
-	listArgs := append(args, perPage, offset)
-	rows, err := r.pool.Query(ctx, listQ, listArgs...)
-	if err != nil {
-		return nil, 0, UserSummary{}, err
-	}
-	defer rows.Close()
+	countArgs := append([]any(nil), args...)
+	listArgs := append(append([]any(nil), args...), perPage, offset)
 
-	items := make([]UserRecord, 0)
-	for rows.Next() {
-		u, scanErr := scanUserRecord(rows)
-		if scanErr != nil {
-			return nil, 0, UserSummary{}, scanErr
+	var (
+		total   int
+		summary UserSummary
+		items   []UserRecord
+	)
+
+	g, gctx := errgroup.WithContext(ctx)
+	g.Go(func() error {
+		return r.pool.QueryRow(gctx, countQ, countArgs...).Scan(&total)
+	})
+	g.Go(func() error {
+		var err error
+		summary, err = r.GetSummary(gctx)
+		return err
+	})
+	g.Go(func() error {
+		rows, err := r.pool.Query(gctx, listQ, listArgs...)
+		if err != nil {
+			return err
 		}
-		items = append(items, u)
-	}
-	if err := rows.Err(); err != nil {
+		defer rows.Close()
+
+		scanned := make([]UserRecord, 0)
+		for rows.Next() {
+			u, scanErr := scanUserRecord(rows)
+			if scanErr != nil {
+				return scanErr
+			}
+			scanned = append(scanned, u)
+		}
+		if err := rows.Err(); err != nil {
+			return err
+		}
+		items = scanned
+		return nil
+	})
+
+	if err := g.Wait(); err != nil {
 		return nil, 0, UserSummary{}, err
 	}
 	return items, total, summary, nil
@@ -292,13 +354,19 @@ func (r *UserRepository) Create(ctx context.Context, in CreateUserInput) (UserRe
 }
 
 // Update memperbarui profil, email, role, dan OPD user tanpa mengubah is_active.
+// Bila role atau opd_name berubah, token_version dinaikkan secara atomik untuk mencabut sesi lama.
 func (r *UserRepository) Update(ctx context.Context, id int64, in UpdateUserInput) (UserRecord, error) {
 	const q = `
 		UPDATE users
 		SET full_name = $2,
 		    email = $3,
 		    role = $4,
-		    opd_name = $5
+		    opd_name = $5,
+		    token_version = CASE
+		        WHEN role IS DISTINCT FROM $4 OR opd_name IS DISTINCT FROM $5
+		        THEN token_version + 1
+		        ELSE token_version
+		    END
 		WHERE id = $1
 		RETURNING ` + userSelectColumns
 
@@ -309,21 +377,28 @@ func (r *UserRepository) Update(ctx context.Context, id int64, in UpdateUserInpu
 	return u, nil
 }
 
-// UpdateStatus memperbarui status aktif (soft-disable / aktivasi ulang) user.
+// UpdateStatus memperbarui status aktif (soft-disable / aktivasi ulang) user
+// sekaligus menaikkan token_version secara atomik untuk memutus sesi aktif.
 func (r *UserRepository) UpdateStatus(ctx context.Context, id int64, isActive bool) (UserRecord, error) {
 	const q = `
 		UPDATE users
-		SET is_active = $2
+		SET is_active = $2,
+		    token_version = token_version + 1
 		WHERE id = $1
 		RETURNING ` + userSelectColumns
 
 	return scanUserRecord(r.pool.QueryRow(ctx, q, id, isActive))
 }
 
-// UpdatePasswordHash memperbarui hash bcrypt untuk akun lokal.
-func (r *UserRepository) UpdatePasswordHash(ctx context.Context, id int64, passwordHash string) error {
-	const q = `UPDATE users SET password_hash = $2 WHERE id = $1`
-	tag, err := r.pool.Exec(ctx, q, id, passwordHash)
+// UpdatePasswordHash memperbarui hash bcrypt, flag must_change_password, dan mencabut seluruh sesi lama.
+func (r *UserRepository) UpdatePasswordHash(ctx context.Context, id int64, passwordHash string, mustChangePassword bool) error {
+	const q = `
+		UPDATE users
+		SET password_hash = $2,
+		    must_change_password = $3,
+		    token_version = token_version + 1
+		WHERE id = $1`
+	tag, err := r.pool.Exec(ctx, q, id, passwordHash, mustChangePassword)
 	if err != nil {
 		return err
 	}

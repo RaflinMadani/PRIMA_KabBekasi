@@ -30,6 +30,11 @@ export default function TicketsTable({
 }: TicketsTableProps) {
   return (
     <section className="overflow-hidden rounded-xl border border-line bg-surface shadow-xs">
+      {!loading && items.length > 0 && (
+        <p className="border-b border-line bg-surface-subtle/50 px-4 py-1.5 text-[11px] text-ink-muted lg:hidden">
+          Geser tabel ke samping untuk melihat semua kolom.
+        </p>
+      )}
       <div className="overflow-x-auto">
         <table className="min-w-full divide-y divide-line text-left text-sm">
           <thead className="bg-surface-subtle text-xs font-semibold uppercase tracking-wide text-ink-muted">
@@ -81,11 +86,11 @@ export default function TicketsTable({
                       {TICKET_SOURCE_LABELS[ticket.source]}
                     </p>
                   </td>
-                  <td className="max-w-sm px-4 py-3.5">
+                  <td className="max-w-sm break-words px-4 py-3.5">
                     <div className="flex flex-col gap-0.5">
                       <Link
                         to={`/tickets/${ticket.id}`}
-                        className="font-semibold text-ink transition-colors duration-150 hover:text-brand-ink hover:underline"
+                        className="break-words font-semibold text-ink transition-colors duration-150 hover:text-brand-ink hover:underline"
                       >
                         {ticket.title}
                       </Link>
@@ -129,7 +134,7 @@ export default function TicketsTable({
                   <td className="whitespace-nowrap px-4 py-3.5 text-right">
                     <Link
                       to={`/tickets/${ticket.id}`}
-                      className="inline-flex min-h-10 items-center gap-1 rounded-md border border-line-strong bg-surface px-3 py-1 text-xs font-semibold text-ink transition-colors duration-150 hover:border-brand hover:bg-brand-soft hover:text-brand-ink sm:min-h-8"
+                      className="inline-flex min-h-11 items-center gap-1 rounded-md border border-line-strong bg-surface px-3 py-1 text-xs font-semibold text-ink transition-colors duration-150 hover:border-brand hover:bg-brand-soft hover:text-brand-ink sm:min-h-8"
                     >
                       <Eye className="h-3.5 w-3.5" aria-hidden="true" />
                       Detail
@@ -155,7 +160,7 @@ export default function TicketsTable({
             type="button"
             disabled={page <= 1 || fetching}
             onClick={() => onPageChange(Math.max(1, page - 1))}
-            className="inline-flex min-h-10 items-center gap-1 rounded-lg border border-line-strong bg-surface px-3 py-1.5 font-medium text-ink transition-colors duration-150 hover:bg-surface-subtle disabled:opacity-40 sm:min-h-9"
+            className="inline-flex min-h-11 items-center gap-1 rounded-lg border border-line-strong bg-surface px-3 py-1.5 font-medium text-ink transition-colors duration-150 hover:bg-surface-subtle disabled:opacity-40 sm:min-h-9"
           >
             <ChevronLeft className="h-3.5 w-3.5" aria-hidden="true" />
             Sebelumnya
@@ -164,7 +169,7 @@ export default function TicketsTable({
             type="button"
             disabled={!meta || meta.total_pages === 0 || page >= meta.total_pages || fetching}
             onClick={() => onPageChange(page + 1)}
-            className="inline-flex min-h-10 items-center gap-1 rounded-lg border border-line-strong bg-surface px-3 py-1.5 font-medium text-ink transition-colors duration-150 hover:bg-surface-subtle disabled:opacity-40 sm:min-h-9"
+            className="inline-flex min-h-11 items-center gap-1 rounded-lg border border-line-strong bg-surface px-3 py-1.5 font-medium text-ink transition-colors duration-150 hover:bg-surface-subtle disabled:opacity-40 sm:min-h-9"
           >
             Berikutnya
             <ChevronRight className="h-3.5 w-3.5" aria-hidden="true" />

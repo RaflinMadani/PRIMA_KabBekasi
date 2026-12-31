@@ -12,18 +12,41 @@ func setBaseConfigEnv(t *testing.T, appEnv string) {
 	t.Chdir(t.TempDir())
 	t.Setenv("APP_ENV", appEnv)
 	t.Setenv("HTTP_ADDR", ":8080")
-	t.Setenv("DATABASE_URL", "postgres://prima:secret@localhost:5432/prima_db?sslmode=disable")
-	t.Setenv("CORS_ALLOWED_ORIGINS", "http://localhost:5173")
+	if appEnv == "production" {
+		t.Setenv("DATABASE_URL", "postgres://prima:secret@db.internal:5432/prima_db?sslmode=require")
+		t.Setenv("CORS_ALLOWED_ORIGINS", "https://prima.bekasikab.go.id")
+	} else {
+		t.Setenv("DATABASE_URL", "postgres://prima:secret@localhost:5432/prima_db?sslmode=disable")
+		t.Setenv("CORS_ALLOWED_ORIGINS", "http://localhost:5173")
+	}
+	t.Setenv("DB_ALLOW_INSECURE_SSL", "")
+	t.Setenv("DB_MAX_CONNS", "")
+	t.Setenv("DB_MIN_CONNS", "")
 	t.Setenv("JWT_SECRET", "0123456789abcdef0123456789abcdef")
 	t.Setenv("JWT_TTL_HOURS", "24")
 	t.Setenv("AUTH_RATE_LIMIT_MAX", "")
 	t.Setenv("AUTH_RATE_LIMIT_WINDOW_SECONDS", "")
+	t.Setenv("AUTH_RATE_LIMIT_USERNAME_MAX", "")
+	t.Setenv("AUTH_RATE_LIMIT_USERNAME_WINDOW_SECONDS", "")
 	t.Setenv("AUTH_RATE_LIMIT_TRUST_PROXY", "")
+	t.Setenv("TRUSTED_PROXY_COUNT", "")
+	t.Setenv("AUTH_RATE_LIMIT_TRUSTED_PROXY_COUNT", "")
+	t.Setenv("TRUSTED_PROXY_CIDRS", "")
+	t.Setenv("AUTH_RATE_LIMIT_TRUSTED_PROXY_CIDRS", "")
+	t.Setenv("RATE_LIMIT_CHECK_MAX", "")
+	t.Setenv("RATE_LIMIT_CHECK_WINDOW_SECONDS", "")
+	t.Setenv("RATE_LIMIT_HEAVY_MAX", "")
+	t.Setenv("RATE_LIMIT_HEAVY_WINDOW_SECONDS", "")
+	t.Setenv("RATE_LIMIT_REPORTS_MAX", "")
+	t.Setenv("RATE_LIMIT_REPORTS_WINDOW_SECONDS", "")
+	t.Setenv("CSV_IMPORT_MAX_ROWS", "")
+	t.Setenv("HYGIENE_CACHE_TTL_SECONDS", "")
 	t.Setenv("MONITOR_ENABLED", "false")
 	t.Setenv("MONITOR_INTERVAL_MINUTES", "30")
 	t.Setenv("MONITOR_WORKERS", "8")
 	t.Setenv("MONITOR_TIMEOUT_SECONDS", "15")
 	t.Setenv("MONITOR_SLOW_MS", "3000")
+	t.Setenv("HEALTH_CHECK_RETENTION_DAYS", "")
 	t.Setenv("MONITOR_DEV_ALLOWLIST_HOSTS", "")
 	t.Setenv("TELEGRAM_ENABLED", "false")
 	t.Setenv("TELEGRAM_BOT_TOKEN", "")
@@ -34,6 +57,8 @@ func setBaseConfigEnv(t *testing.T, appEnv string) {
 	t.Setenv("TELEGRAM_COOLDOWN_MINUTES", "")
 	t.Setenv("TELEGRAM_SSL_WARN_DAYS", "")
 	t.Setenv("TELEGRAM_APP_BASE_URL", "")
+	t.Setenv("SSO_ENABLED", "false")
+	t.Setenv("SSO_AUTHORIZE_URL", "")
 }
 
 func TestLoadMonitorDevAllowlist_ValidLoopbackInDevelopment(t *testing.T) {
@@ -364,4 +389,106 @@ func TestLoadTelegram_FailClosedValidation(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestLoadProductionTransportHardening(t *testing.T) {
+	t.Run("production rejects http CORS_ALLOWED_ORIGINS", func(t *testing.T) {
+		setBaseConfigEnv(t, "production")
+		t.Setenv("CORS_ALLOWED_ORIGINS", "http://prima.bekasikab.go.id")
+		if _, err := Load(); err == nil {
+			t.Fatal("expected error for http CORS origin in production")
+		}
+	})
+
+	t.Run("production rejects http SSO_AUTHORIZE_URL", func(t *testing.T) {
+		setBaseConfigEnv(t, "production")
+		t.Setenv("SSO_AUTHORIZE_URL", "http://sso.bekasikab.go.id")
+		if _, err := Load(); err == nil {
+			t.Fatal("expected error for http SSO_AUTHORIZE_URL in production")
+		}
+	})
+
+	t.Run("production rejects DATABASE_URL sslmode=disable without explicit opt-out", func(t *testing.T) {
+		setBaseConfigEnv(t, "production")
+		t.Setenv("DATABASE_URL", "postgres://prima:secret@db.internal:5432/prima_db?sslmode=disable")
+		if _, err := Load(); err == nil {
+			t.Fatal("expected error for sslmode=disable in production without DB_ALLOW_INSECURE_SSL=true")
+		}
+
+		t.Setenv("DB_ALLOW_INSECURE_SSL", "true")
+		cfg, err := Load()
+		if err != nil {
+			t.Fatalf("expected explicit DB_ALLOW_INSECURE_SSL=true to pass, got %v", err)
+		}
+		if !cfg.DatabaseUsesInsecureSSL() || !cfg.DBAllowInsecureSSL {
+			t.Fatalf("expected DatabaseUsesInsecureSSL=true and DBAllowInsecureSSL=true")
+		}
+	})
+}
+
+func TestLoadDBPoolAndHygieneCacheConfig(t *testing.T) {
+	t.Run("defaults", func(t *testing.T) {
+		setBaseConfigEnv(t, "development")
+		cfg, err := Load()
+		if err != nil {
+			t.Fatalf("Load() unexpected error: %v", err)
+		}
+		if cfg.DBMaxConns != 25 || cfg.DBMinConns != 2 {
+			t.Fatalf("got DBMaxConns=%d DBMinConns=%d, want 25 and 2", cfg.DBMaxConns, cfg.DBMinConns)
+		}
+		if cfg.HygieneCacheTTL != 45*time.Second {
+			t.Fatalf("got HygieneCacheTTL=%v, want 45s", cfg.HygieneCacheTTL)
+		}
+		if cfg.HealthCheckRetentionDays != 90 {
+			t.Fatalf("got HealthCheckRetentionDays=%d, want 90", cfg.HealthCheckRetentionDays)
+		}
+	})
+
+	t.Run("custom overrides including zero cache ttl", func(t *testing.T) {
+		setBaseConfigEnv(t, "development")
+		t.Setenv("MONITOR_WORKERS", "16")
+		t.Setenv("DB_MAX_CONNS", "40")
+		t.Setenv("DB_MIN_CONNS", "5")
+		t.Setenv("HYGIENE_CACHE_TTL_SECONDS", "0")
+
+		cfg, err := Load()
+		if err != nil {
+			t.Fatalf("Load() unexpected error: %v", err)
+		}
+		if cfg.DBMaxConns != 40 || cfg.DBMinConns != 5 || cfg.HygieneCacheTTL != 0 {
+			t.Fatalf("unexpected values: max=%d min=%d ttl=%v", cfg.DBMaxConns, cfg.DBMinConns, cfg.HygieneCacheTTL)
+		}
+	})
+
+	t.Run("rejects DB_MIN_CONNS greater than DB_MAX_CONNS", func(t *testing.T) {
+		setBaseConfigEnv(t, "development")
+		t.Setenv("DB_MAX_CONNS", "12")
+		t.Setenv("DB_MIN_CONNS", "15")
+		if _, err := Load(); err == nil {
+			t.Fatal("expected error when DB_MIN_CONNS > DB_MAX_CONNS")
+		}
+	})
+
+	t.Run("rejects DB_MAX_CONNS not greater than MONITOR_WORKERS", func(t *testing.T) {
+		setBaseConfigEnv(t, "development")
+		t.Setenv("MONITOR_WORKERS", "16")
+		t.Setenv("DB_MAX_CONNS", "16")
+		if _, err := Load(); err == nil {
+			t.Fatal("expected error when DB_MAX_CONNS <= MONITOR_WORKERS")
+		}
+	})
+
+	t.Run("health check retention days override and bounds", func(t *testing.T) {
+		setBaseConfigEnv(t, "development")
+		t.Setenv("HEALTH_CHECK_RETENTION_DAYS", "0")
+		cfg, err := Load()
+		if err != nil || cfg.HealthCheckRetentionDays != 0 {
+			t.Fatalf("expected retention 0 to be valid, got %d err=%v", cfg.HealthCheckRetentionDays, err)
+		}
+
+		t.Setenv("HEALTH_CHECK_RETENTION_DAYS", "-1")
+		if _, err := Load(); err == nil {
+			t.Fatal("expected error for negative HEALTH_CHECK_RETENTION_DAYS")
+		}
+	})
 }

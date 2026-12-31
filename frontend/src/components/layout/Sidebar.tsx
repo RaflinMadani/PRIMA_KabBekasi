@@ -96,14 +96,17 @@ export default function Sidebar({ open, onClose }: SidebarProps) {
             className="flex cursor-pointer select-none items-center gap-2.5 rounded-lg py-1 pr-2 transition-opacity duration-150 hover:opacity-90"
           >
             <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-canvas p-1 ring-1 ring-white/15">
-              <img
-                src="/logo-prima-mark.png"
-                alt=""
-                width={512}
-                height={512}
-                draggable={false}
-                className="h-full w-full object-contain"
-              />
+              <picture className="h-full w-full">
+                <source srcSet="/logo-prima-mark.webp" type="image/webp" />
+                <img
+                  src="/logo-prima-mark.png"
+                  alt=""
+                  width={256}
+                  height={256}
+                  draggable={false}
+                  className="h-full w-full object-contain"
+                />
+              </picture>
             </span>
             <span className="font-display text-base font-bold tracking-tight text-sidebar-ink-active">
               PRIMA

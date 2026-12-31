@@ -2,6 +2,7 @@ package service
 
 import (
 	"context"
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -224,5 +225,159 @@ func TestImportSandboxMockServicesCSVAndPillarDetection(t *testing.T) {
 	}
 	if !hasCopyPaste {
 		t.Errorf("expected similarity.ComputePairs to detect indikasi_copy_paste, got pairs=%+v", pairs)
+	}
+}
+
+func TestImportCSVEnforcesMaxRowsLimit(t *testing.T) {
+	csvData := strings.Join([]string{
+		"name,opd_name,url",
+		"App 1,OPD A,https://app1.bekasikab.go.id",
+		"App 2,OPD A,https://app2.bekasikab.go.id",
+		"App 3,OPD A,https://app3.bekasikab.go.id",
+	}, "\n")
+
+	store := &fakeServiceStore{}
+	svc := NewServiceCatalogService(store)
+	svc.SetCSVImportMaxRows(2)
+	actor := auth.Identity{UserID: 1, Username: "admin", Role: auth.RoleAdminKominfo}
+
+	if _, err := svc.ImportCSV(context.Background(), actor, strings.NewReader(csvData)); !errors.Is(err, ErrCSVRowLimitExceeded) {
+		t.Fatalf("expected ErrCSVRowLimitExceeded when rows > limit, got %v", err)
+	}
+	if len(store.created) != 0 {
+		t.Fatalf("expected 0 rows inserted when CSV limit exceeded, got %d", len(store.created))
+	}
+}
+
+func TestCreateServiceRejectsEmbeddedURLUserinfo(t *testing.T) {
+	store := &fakeServiceStore{}
+	svc := NewServiceCatalogService(store)
+	actor := auth.Identity{UserID: 1, Username: "admin", Role: auth.RoleAdminKominfo}
+
+	credURL := "https://admin:rahasia@portal.bekasikab.go.id"
+	if _, err := svc.Create(context.Background(), actor, ServicePayload{
+		Name:    "Portal Kredensial",
+		OPDName: "Diskominfosantik",
+		URL:     &credURL,
+	}); !errors.Is(err, ErrValidation) {
+		t.Fatalf("expected ErrValidation for URL with embedded credentials, got %v", err)
+	}
+}
+
+func TestSanitizeServiceForActor_MasksPICContactAcrossOPD(t *testing.T) {
+	contactA := "0812-1111-2222"
+	contactB := "0813-3333-4444"
+	opdA := "Dinas Pendidikan"
+
+	svcOwn := repository.ServiceRecord{ID: 1, Name: "PPDB", OPDName: "Dinas Pendidikan", PICContact: &contactA}
+	svcOther := repository.ServiceRecord{ID: 2, Name: "SIMRS", OPDName: "Dinas Kesehatan", PICContact: &contactB}
+
+	operator := auth.Identity{UserID: 3, Username: "op_disdik", Role: auth.RoleOperatorOPD, OPDName: &opdA}
+	admin := auth.Identity{UserID: 1, Username: "admin", Role: auth.RoleAdminKominfo}
+	csirt := auth.Identity{UserID: 2, Username: "csirt", Role: auth.RoleTimCSIRT}
+
+	// Operator OPD: OPD sendiri tetap tampil, OPD lain di-masking (nil)
+	if got := sanitizeServiceForActor(operator, svcOwn); got.PICContact == nil || *got.PICContact != contactA {
+		t.Fatalf("expected operator_opd to see own OPD pic_contact, got %v", got.PICContact)
+	}
+	if got := sanitizeServiceForActor(operator, svcOther); got.PICContact != nil {
+		t.Fatalf("expected operator_opd to have other OPD pic_contact masked (nil), got %q", *got.PICContact)
+	}
+
+	// Admin Kominfo & Tim CSIRT tetap melihat penuh lintas OPD
+	if got := sanitizeServiceForActor(admin, svcOther); got.PICContact == nil || *got.PICContact != contactB {
+		t.Fatalf("expected admin_kominfo to see pic_contact, got %v", got.PICContact)
+	}
+	if got := sanitizeServiceForActor(csirt, svcOther); got.PICContact == nil || *got.PICContact != contactB {
+		t.Fatalf("expected tim_csirt to see pic_contact, got %v", got.PICContact)
+	}
+}
+
+type fakeBatchServiceStore struct {
+	fakeServiceStore
+	batchErr    error
+	batchCalled bool
+	committed   []repository.ServiceInput
+}
+
+func (f *fakeBatchServiceStore) CreateBatch(ctx context.Context, inputs []repository.ServiceInput) (int, error) {
+	f.batchCalled = true
+	if err := ctx.Err(); err != nil {
+		return 0, err
+	}
+	if f.batchErr != nil {
+		return 0, f.batchErr
+	}
+	f.committed = append(f.committed, inputs...)
+	return len(inputs), nil
+}
+
+func TestImportCSVDetectsSemicolonNormalizesSpacesAndParsesDateReleaseYear(t *testing.T) {
+	csvData := "\ufeff" + strings.Join([]string{
+		"name;opd_name;url;release_year",
+		"Portal   Perizinan   Terpadu;Dinas   Penanaman   Modal;https://oss.bekasikab.go.id;2023-08-17",
+		"SIPD  Daerah;Badan   Keuangan  Daerah;https://sipd.bekasikab.go.id;15/03/2024",
+		"Layanan  Kependudukan;Dinas  Kependudukan;https://dukcapil.bekasikab.go.id;01-11-2022",
+		"E-Office;Sekretariat  Daerah;https://eoffice.bekasikab.go.id;2025",
+	}, "\n")
+
+	store := &fakeBatchServiceStore{}
+	svc := NewServiceCatalogService(store)
+	actor := auth.Identity{UserID: 1, Username: "admin", Role: auth.RoleAdminKominfo}
+
+	res, err := svc.ImportCSV(context.Background(), actor, strings.NewReader(csvData))
+	if err != nil {
+		t.Fatalf("expected no error, got %v", err)
+	}
+	if !store.batchCalled {
+		t.Fatalf("expected CreateBatch to be called")
+	}
+	if res.TotalRows != 4 || res.ImportedCount != 4 || res.FailedCount != 0 {
+		t.Fatalf("expected 4/4 imported, got total=%d imported=%d failed=%d errors=%v",
+			res.TotalRows, res.ImportedCount, res.FailedCount, res.Errors)
+	}
+	if store.committed[0].Name != "Portal Perizinan Terpadu" {
+		t.Errorf("expected normalized name, got %q", store.committed[0].Name)
+	}
+	if store.committed[0].OPDName != "Dinas Penanaman Modal" {
+		t.Errorf("expected normalized opd_name, got %q", store.committed[0].OPDName)
+	}
+	wantYears := []int{2023, 2024, 2022, 2025}
+	for i, want := range wantYears {
+		if store.committed[i].ReleaseYear == nil || *store.committed[i].ReleaseYear != want {
+			t.Errorf("row %d: expected release_year=%d, got %v", i+1, want, store.committed[i].ReleaseYear)
+		}
+	}
+}
+
+func TestImportCSVTransactionalBatchRollbackAndContextCancel(t *testing.T) {
+	csvData := strings.Join([]string{
+		"name,opd_name,url",
+		"App 1,OPD A,https://app1.bekasikab.go.id",
+		"App 2,OPD A,https://app2.bekasikab.go.id",
+	}, "\n")
+
+	actor := auth.Identity{UserID: 1, Username: "admin", Role: auth.RoleAdminKominfo}
+
+	// 1. Rollback ketika CreateBatch gagal -> 0 baris tersimpan
+	failStore := &fakeBatchServiceStore{batchErr: errors.New("simulated tx failure")}
+	svcFail := NewServiceCatalogService(failStore)
+	if _, err := svcFail.ImportCSV(context.Background(), actor, strings.NewReader(csvData)); err == nil {
+		t.Fatalf("expected error when CreateBatch fails")
+	}
+	if len(failStore.committed) != 0 {
+		t.Fatalf("expected 0 committed rows on rollback, got %d", len(failStore.committed))
+	}
+
+	// 2. Context dibatalkan sebelum impor -> langsung berhenti tanpa menyentuh DB
+	cancelCtx, cancel := context.WithCancel(context.Background())
+	cancel()
+	cancelStore := &fakeBatchServiceStore{}
+	svcCancel := NewServiceCatalogService(cancelStore)
+	if _, err := svcCancel.ImportCSV(cancelCtx, actor, strings.NewReader(csvData)); !errors.Is(err, context.Canceled) {
+		t.Fatalf("expected context.Canceled, got %v", err)
+	}
+	if cancelStore.batchCalled {
+		t.Fatalf("expected CreateBatch not to be called when ctx is already canceled")
 	}
 }

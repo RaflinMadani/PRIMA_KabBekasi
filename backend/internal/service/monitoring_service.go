@@ -26,6 +26,22 @@ type HealthCheckStore interface {
 	GetDashboardSummary(ctx context.Context, scopedOPD string) (repository.DashboardSummary, error)
 }
 
+// HealthCheckRetentionStore adalah interface opsional untuk pembersihan retensi health_checks per batch.
+type HealthCheckRetentionStore interface {
+	DeleteOlderThanBatch(ctx context.Context, cutoff time.Time, batchSize int) (int64, error)
+}
+
+// ServiceBasicLookup adalah interface opsional ringan untuk validasi eksistensi layanan.
+type ServiceBasicLookup interface {
+	GetBasicByID(ctx context.Context, id int64) (repository.ServiceBasicRecord, error)
+}
+
+const (
+	// DefaultHealthCheckRetentionDays adalah durasi retensi default riwayat health_checks (90 hari).
+	DefaultHealthCheckRetentionDays = 90
+	defaultPruneBatchSize           = 5000
+)
+
 // ServiceLookup adalah kontrak minimal untuk mencari satu layanan berdasarkan ID.
 type ServiceLookup interface {
 	GetByID(ctx context.Context, id int64) (repository.ServiceRecord, error)
@@ -53,6 +69,16 @@ type BatchRunStatus struct {
 	Counts        repository.StatusCounts `json:"counts"`
 }
 
+// SchedulerHealthStatus menyimpan status kesehatan scheduler monitoring untuk observability & /health/details.
+type SchedulerHealthStatus struct {
+	Enabled             bool       `json:"enabled"`
+	IntervalMinutes     int        `json:"interval_minutes,omitempty"`
+	LastBatchStartedAt  *time.Time `json:"last_batch_started_at,omitempty"`
+	LastBatchFinishedAt *time.Time `json:"last_batch_finished_at,omitempty"`
+	LastBatchError      string     `json:"last_batch_error,omitempty"`
+	Stale               bool       `json:"stale"`
+}
+
 // DashboardSummaryResponse menggabungkan KPI nyata database dengan status run-all terkini.
 type DashboardSummaryResponse struct {
 	repository.DashboardSummary
@@ -61,17 +87,25 @@ type DashboardSummaryResponse struct {
 
 // MonitoringService mengoordinasikan health check tunggal, worker pool massal, dan scheduler.
 type MonitoringService struct {
-	checks      HealthCheckStore
-	services    ServiceLookup
-	checker     URLChecker
-	workerCount int
-	logger      *slog.Logger
-	notifier    notifier.Notifier
-	sslWarnDays int
+	checks           HealthCheckStore
+	services         ServiceLookup
+	checker          URLChecker
+	workerCount      int
+	logger           *slog.Logger
+	notifier         notifier.Notifier
+	sslWarnDays      int
+	cacheInvalidator CacheInvalidator
+	nowFn            func() time.Time
 
-	mu       sync.Mutex
-	runState BatchRunStatus
-	wg       sync.WaitGroup
+	mu                  sync.Mutex
+	runState            BatchRunStatus
+	schedulerEnabled    bool
+	schedulerInterval   time.Duration
+	schedulerStartedAt  *time.Time
+	lastSchedStartedAt  *time.Time
+	lastSchedFinishedAt *time.Time
+	lastSchedError      string
+	wg                  sync.WaitGroup
 }
 
 // NewMonitoringService membuat MonitoringService dengan batas worker yang sopan.
@@ -89,14 +123,51 @@ func NewMonitoringService(
 		logger = slog.Default()
 	}
 	return &MonitoringService{
-		checks:      checks,
-		services:    services,
-		checker:     checker,
-		workerCount: workerCount,
-		logger:      logger,
+		checks:          checks,
+		services:        services,
+		checker:         checker,
+		workerCount:     workerCount,
+		logger:          logger,
 		notifier:    notifier.NewNoopNotifier(false, "", 30, 14),
 		sslWarnDays: 14,
+		nowFn:       func() time.Time { return time.Now().UTC() },
 	}
+}
+
+// SchedulerHealth mengembalikan snapshot status kesehatan scheduler monitoring.
+// Scheduler dianggap macet (stale) bila aktif tetapi melewati 2x interval tanpa menyelesaikan batch.
+func (s *MonitoringService) SchedulerHealth() SchedulerHealthStatus {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	status := SchedulerHealthStatus{
+		Enabled:             s.schedulerEnabled,
+		LastBatchStartedAt:  s.lastSchedStartedAt,
+		LastBatchFinishedAt: s.lastSchedFinishedAt,
+		LastBatchError:      s.lastSchedError,
+	}
+	if s.schedulerInterval > 0 {
+		status.IntervalMinutes = int(s.schedulerInterval / time.Minute)
+	}
+	if !s.schedulerEnabled || s.schedulerInterval <= 0 {
+		return status
+	}
+
+	now := s.nowFn()
+	threshold := 2 * s.schedulerInterval
+
+	if s.runState.Running && s.runState.TriggerSource == "scheduler" && s.lastSchedStartedAt != nil {
+		status.Stale = now.Sub(*s.lastSchedStartedAt) > threshold
+		return status
+	}
+	if s.lastSchedFinishedAt != nil {
+		status.Stale = now.Sub(*s.lastSchedFinishedAt) > threshold
+		return status
+	}
+	if s.schedulerStartedAt != nil {
+		status.Stale = now.Sub(*s.schedulerStartedAt) > threshold
+	}
+	return status
 }
 
 // SetNotifier menyuntikkan Notifier opsional dan ambang peringatan SSL (fallback ke NoopNotifier jika nil).
@@ -109,6 +180,17 @@ func (s *MonitoringService) SetNotifier(n notifier.Notifier, sslWarnDays int) {
 	}
 	s.notifier = n
 	s.sslWarnDays = sslWarnDays
+}
+
+// SetCacheInvalidator menyuntikkan invalidator cache turunan (mis. HygieneService) saat hasil health check diperbarui.
+func (s *MonitoringService) SetCacheInvalidator(inv CacheInvalidator) {
+	s.cacheInvalidator = inv
+}
+
+func (s *MonitoringService) invalidateCache() {
+	if s.cacheInvalidator != nil {
+		s.cacheInvalidator.InvalidateCache()
+	}
 }
 
 // CheckOne menjalankan health check manual untuk satu layanan.
@@ -142,6 +224,7 @@ func (s *MonitoringService) CheckOne(ctx context.Context, actor auth.Identity, s
 	if err != nil {
 		return repository.HealthCheckRecord{}, err
 	}
+	s.invalidateCache()
 	s.notifyCheckResult(svc, rec)
 	return rec, nil
 }
@@ -158,31 +241,43 @@ func (s *MonitoringService) StartRunAll(appCtx context.Context, actor *auth.Iden
 		s.mu.Unlock()
 		return BatchRunStatus{}, ErrBatchAlreadyRunning
 	}
-	now := time.Now().UTC()
+	now := s.nowFn()
 	s.runState = BatchRunStatus{
 		Running:       true,
 		TriggerSource: triggerSource,
 		StartedAt:     &now,
+	}
+	if triggerSource == "scheduler" {
+		startedCopy := now
+		s.lastSchedStartedAt = &startedCopy
 	}
 	s.mu.Unlock()
 
 	targets, err := s.checks.ListMonitorableServices(appCtx)
 	if err != nil {
 		s.mu.Lock()
-		fin := time.Now().UTC()
+		fin := s.nowFn()
 		s.runState.Running = false
 		s.runState.FinishedAt = &fin
+		if triggerSource == "scheduler" {
+			s.lastSchedError = err.Error()
+		}
 		s.mu.Unlock()
 		return BatchRunStatus{}, err
 	}
 
 	if len(targets) == 0 {
 		s.mu.Lock()
-		fin := time.Now().UTC()
+		fin := s.nowFn()
 		s.runState.Running = false
 		s.runState.Total = 0
 		s.runState.Completed = 0
 		s.runState.FinishedAt = &fin
+		if triggerSource == "scheduler" {
+			finCopy := fin
+			s.lastSchedFinishedAt = &finCopy
+			s.lastSchedError = ""
+		}
 		snapshot := s.runState
 		s.mu.Unlock()
 		return snapshot, nil
@@ -225,7 +320,14 @@ func (s *MonitoringService) ListHistory(ctx context.Context, serviceID int64, pa
 	if serviceID <= 0 {
 		return HealthCheckListResult{}, fmt.Errorf("%w: id layanan tidak valid", ErrValidation)
 	}
-	if _, err := s.services.GetByID(ctx, serviceID); err != nil {
+	if basicLookup, ok := s.services.(ServiceBasicLookup); ok {
+		if _, err := basicLookup.GetBasicByID(ctx, serviceID); err != nil {
+			if errors.Is(err, repository.ErrServiceNotFound) {
+				return HealthCheckListResult{}, ErrNotFound
+			}
+			return HealthCheckListResult{}, err
+		}
+	} else if _, err := s.services.GetByID(ctx, serviceID); err != nil {
 		if errors.Is(err, repository.ErrServiceNotFound) {
 			return HealthCheckListResult{}, ErrNotFound
 		}
@@ -280,11 +382,110 @@ func (s *MonitoringService) GetDashboardSummary(ctx context.Context, actor auth.
 	}, nil
 }
 
+// PruneOldChecks menghapus baris health_checks yang lebih lama dari retentionDays secara bertahap per 5.000 baris.
+func (s *MonitoringService) PruneOldChecks(ctx context.Context, retentionDays int) (int64, error) {
+	if retentionDays <= 0 {
+		return 0, nil
+	}
+	pruner, ok := s.checks.(HealthCheckRetentionStore)
+	if !ok {
+		return 0, nil
+	}
+
+	cutoff := time.Now().UTC().AddDate(0, 0, -retentionDays)
+	var totalDeleted int64
+	for {
+		if err := ctx.Err(); err != nil {
+			return totalDeleted, err
+		}
+		batchCtx, cancel := context.WithTimeout(ctx, 30*time.Second)
+		deleted, err := pruner.DeleteOlderThanBatch(batchCtx, cutoff, defaultPruneBatchSize)
+		cancel()
+		if err != nil {
+			return totalDeleted, err
+		}
+		totalDeleted += deleted
+		if deleted < int64(defaultPruneBatchSize) {
+			break
+		}
+	}
+	return totalDeleted, nil
+}
+
+// StartRetentionPruner menjalankan pembersihan berkala riwayat health_checks lama sesuai retensi hari.
+func (s *MonitoringService) StartRetentionPruner(ctx context.Context, retentionDays int, interval time.Duration) {
+	if retentionDays <= 0 {
+		s.logger.Info("pruning retensi health_checks nonaktif (HEALTH_CHECK_RETENTION_DAYS=0)")
+		return
+	}
+	if _, ok := s.checks.(HealthCheckRetentionStore); !ok {
+		return
+	}
+	if interval <= 0 {
+		interval = 24 * time.Hour
+	}
+
+	s.logger.Info("scheduler pruning retensi health_checks aktif",
+		"retention_days", retentionDays,
+		"interval", interval.String(),
+		"batch_size", defaultPruneBatchSize,
+	)
+
+	s.wg.Add(1)
+	go func() {
+		defer s.wg.Done()
+
+		runPrune := func() {
+			deleted, err := s.PruneOldChecks(ctx, retentionDays)
+			if err != nil {
+				if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
+					return
+				}
+				s.logger.Error("gagal membersihkan riwayat health_checks lama", "error", err)
+				return
+			}
+			if deleted > 0 {
+				s.logger.Info("pruning riwayat health_checks selesai", "deleted_rows", deleted, "retention_days", retentionDays)
+			}
+		}
+
+		// Jalankan sekali 1 menit setelah startup (atau berhenti cepat bila ctx dibatalkan), lalu berkala sesuai interval.
+		initialTimer := time.NewTimer(time.Minute)
+		select {
+		case <-ctx.Done():
+			initialTimer.Stop()
+			return
+		case <-initialTimer.C:
+			runPrune()
+		}
+
+		ticker := time.NewTicker(interval)
+		defer ticker.Stop()
+
+		for {
+			select {
+			case <-ctx.Done():
+				s.logger.Info("scheduler pruning retensi health_checks dihentikan")
+				return
+			case <-ticker.C:
+				runPrune()
+			}
+		}
+	}()
+}
+
 // StartScheduler menjalankan pengecekan otomatis berkala sesuai interval sampai ctx dibatalkan.
 func (s *MonitoringService) StartScheduler(ctx context.Context, interval time.Duration) {
 	if interval <= 0 {
 		interval = 30 * time.Minute
 	}
+	startedAt := s.nowFn()
+	s.mu.Lock()
+	s.schedulerEnabled = true
+	s.schedulerInterval = interval
+	s.schedulerStartedAt = &startedAt
+	s.mu.Unlock()
+
 	s.logger.Info("scheduler monitoring otomatis aktif", "interval", interval.String(), "workers", s.workerCount)
 
 	go func() {
@@ -303,6 +504,9 @@ func (s *MonitoringService) StartScheduler(ctx context.Context, interval time.Du
 						s.logger.Info("lewati jadwal monitoring: proses pengecekan sebelumnya masih berjalan")
 						continue
 					}
+					s.mu.Lock()
+					s.lastSchedError = err.Error()
+					s.mu.Unlock()
 					s.logger.Error("gagal memulai pengecekan terjadwal", "error", err)
 					continue
 				}
@@ -319,12 +523,18 @@ func (s *MonitoringService) executePool(
 	triggeredBy *int64,
 ) {
 	defer func() {
+		s.invalidateCache()
 		s.mu.Lock()
-		fin := time.Now().UTC()
+		fin := s.nowFn()
 		s.runState.Running = false
 		s.runState.FinishedAt = &fin
 		completed := s.runState.Completed
 		total := s.runState.Total
+		if triggerSource == "scheduler" && ctx.Err() == nil {
+			finCopy := fin
+			s.lastSchedFinishedAt = &finCopy
+			s.lastSchedError = ""
+		}
 		s.mu.Unlock()
 		s.logger.Info("pengecekan massal selesai", "trigger", triggerSource, "completed", completed, "total", total)
 	}()
@@ -359,6 +569,7 @@ func (s *MonitoringService) executePool(
 				if err != nil {
 					s.logger.Error("gagal menyimpan hasil health check", "service_id", svc.ID, "error", err)
 				} else {
+					s.invalidateCache()
 					s.notifyCheckResult(svc, rec)
 				}
 

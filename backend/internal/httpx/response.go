@@ -19,8 +19,11 @@ const (
 	CodeNotFound            = "NOT_FOUND"
 	CodeConflict            = "CONFLICT"
 	CodeTooManyRequests     = "TOO_MANY_REQUESTS"
-	CodeMethodNotAllowed    = "METHOD_NOT_ALLOWED"
-	CodeNotImplemented      = "NOT_IMPLEMENTED"
+	CodeMethodNotAllowed       = "METHOD_NOT_ALLOWED"
+	CodeUnsupportedMediaType   = "UNSUPPORTED_MEDIA_TYPE"
+	CodePayloadTooLarge        = "PAYLOAD_TOO_LARGE"
+	CodePasswordChangeRequired = "PASSWORD_CHANGE_REQUIRED"
+	CodeNotImplemented         = "NOT_IMPLEMENTED"
 	CodeBadGateway          = "BAD_GATEWAY"
 	CodeDatabaseUnavailable = "DATABASE_UNAVAILABLE"
 	CodeInternal            = "INTERNAL_ERROR"
@@ -34,9 +37,10 @@ type successBody struct {
 }
 
 type errorDetail struct {
-	Code    string `json:"code"`
-	Message string `json:"message"`
-	Details any    `json:"details,omitempty"`
+	Code      string `json:"code"`
+	Message   string `json:"message"`
+	RequestID string `json:"request_id,omitempty"`
+	Details   any    `json:"details,omitempty"`
 }
 
 type errorBody struct {
@@ -52,13 +56,15 @@ func OK(w http.ResponseWriter, status int, message string, data, meta any) {
 // Error menulis response gagal. message harus aman ditampilkan ke pengguna
 // (jangan pernah memasukkan pesan error internal / driver database).
 func Error(w http.ResponseWriter, status int, code, message string) {
-	writeJSON(w, status, errorBody{Success: false, Error: errorDetail{Code: code, Message: message}})
+	reqID := w.Header().Get("X-Request-Id")
+	writeJSON(w, status, errorBody{Success: false, Error: errorDetail{Code: code, Message: message, RequestID: reqID}})
 }
 
 // ErrorWithDetails menulis response gagal disertai metadata terstruktur yang aman untuk klien
 // (misalnya ID tiket aktif yang sudah ada pada HTTP 409 Conflict).
 func ErrorWithDetails(w http.ResponseWriter, status int, code, message string, details any) {
-	writeJSON(w, status, errorBody{Success: false, Error: errorDetail{Code: code, Message: message, Details: details}})
+	reqID := w.Header().Get("X-Request-Id")
+	writeJSON(w, status, errorBody{Success: false, Error: errorDetail{Code: code, Message: message, RequestID: reqID, Details: details}})
 }
 
 func writeJSON(w http.ResponseWriter, status int, body any) {

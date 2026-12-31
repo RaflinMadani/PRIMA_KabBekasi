@@ -9,4 +9,36 @@ export default defineConfig({
     port: 5173,
     strictPort: true,
   },
+  build: {
+    rollupOptions: {
+      output: {
+        manualChunks(id) {
+          const normalized = id.replace(/\\/g, '/');
+          if (!normalized.includes('node_modules')) return undefined;
+          if (
+            normalized.includes('/jspdf') ||
+            normalized.includes('/html2canvas') ||
+            normalized.includes('/dompurify') ||
+            normalized.includes('/canvg')
+          ) {
+            return 'vendor-pdf';
+          }
+          if (normalized.includes('/@tanstack/react-query')) {
+            return 'vendor-query';
+          }
+          if (normalized.includes('/lucide-react')) {
+            return 'vendor-icons';
+          }
+          if (
+            normalized.includes('/react-router') ||
+            normalized.includes('/react-dom/') ||
+            normalized.includes('/react/')
+          ) {
+            return 'vendor-react';
+          }
+          return undefined;
+        },
+      },
+    },
+  },
 });

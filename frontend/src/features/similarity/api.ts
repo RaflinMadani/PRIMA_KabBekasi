@@ -4,7 +4,7 @@ import type {
   SimilarityPair,
   SimilarityPairFilter,
   SimilarityReviewPayload,
-  SimilarityRunResult,
+  SimilarityRunStatus,
 } from './types';
 
 function toQuery(filter: SimilarityPairFilter): string {
@@ -19,7 +19,11 @@ function toQuery(filter: SimilarityPairFilter): string {
 }
 
 export function runSimilarityAnalysis() {
-  return apiClient.post<SimilarityRunResult>('/similarity/run', undefined, { timeoutMs: 30_000 });
+  return apiClient.post<SimilarityRunStatus>('/similarity/run');
+}
+
+export function fetchSimilarityRunStatus(signal?: AbortSignal) {
+  return apiClient.get<SimilarityRunStatus>('/similarity/status', { signal });
 }
 
 export function fetchSimilarityPairs(filter: SimilarityPairFilter, signal?: AbortSignal) {

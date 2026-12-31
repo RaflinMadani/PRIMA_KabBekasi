@@ -18,7 +18,8 @@ import (
 
 // SimilarityManager adalah kontrak service yang dibutuhkan SimilarityHandler.
 type SimilarityManager interface {
-	RunAnalysis(ctx context.Context) (service.SimilarityRunResult, error)
+	StartRun(appCtx context.Context) (service.SimilarityRunStatus, error)
+	GetRunStatus() service.SimilarityRunStatus
 	ListPairs(ctx context.Context, filter repository.SimilarityPairFilter) (service.SimilarityListResult, error)
 	UpdateReview(ctx context.Context, actor auth.Identity, pairID int64, payload service.SimilarityReviewPayload) (repository.SimilarityPairRecord, error)
 }
@@ -26,22 +27,31 @@ type SimilarityManager interface {
 // SimilarityHandler melayani endpoint Pilar 3 (Penyaring Kemiripan Fungsi).
 type SimilarityHandler struct {
 	svc    SimilarityManager
+	appCtx context.Context
 	logger *slog.Logger
 }
 
 // NewSimilarityHandler membuat SimilarityHandler.
-func NewSimilarityHandler(svc SimilarityManager, logger *slog.Logger) *SimilarityHandler {
-	return &SimilarityHandler{svc: svc, logger: logger}
+func NewSimilarityHandler(svc SimilarityManager, appCtx context.Context, logger *slog.Logger) *SimilarityHandler {
+	if appCtx == nil {
+		appCtx = context.Background()
+	}
+	return &SimilarityHandler{svc: svc, appCtx: appCtx, logger: logger}
 }
 
-// Run menangani POST /api/v1/similarity/run (khusus admin_kominfo).
+// Run menangani POST /api/v1/similarity/run (khusus admin_kominfo) secara asinkron (202 Accepted).
 func (h *SimilarityHandler) Run(w http.ResponseWriter, r *http.Request) {
-	result, err := h.svc.RunAnalysis(r.Context())
+	status, err := h.svc.StartRun(h.appCtx)
 	if err != nil {
-		h.writeError(w, r, "gagal menjalankan analisis kemiripan layanan", err)
+		h.writeError(w, r, "gagal memulai analisis kemiripan layanan", err)
 		return
 	}
-	httpx.OK(w, http.StatusOK, "Analisis kemiripan fungsi layanan selesai dijalankan", result, nil)
+	httpx.OK(w, http.StatusAccepted, "Analisis kemiripan fungsi layanan dimulai di latar belakang", status, nil)
+}
+
+// RunStatus menangani GET /api/v1/similarity/status (admin_kominfo & tim_csirt).
+func (h *SimilarityHandler) RunStatus(w http.ResponseWriter, _ *http.Request) {
+	httpx.OK(w, http.StatusOK, "Status analisis kemiripan layanan berhasil dimuat", h.svc.GetRunStatus(), nil)
 }
 
 // ListPairs menangani GET /api/v1/similarity/pairs.
@@ -92,6 +102,8 @@ func (h *SimilarityHandler) ReviewPair(w http.ResponseWriter, r *http.Request) {
 
 func (h *SimilarityHandler) writeError(w http.ResponseWriter, r *http.Request, logMsg string, err error) {
 	switch {
+	case errors.Is(err, service.ErrSimilarityAlreadyRunning):
+		httpx.Error(w, http.StatusConflict, httpx.CodeConflict, err.Error())
 	case errors.Is(err, service.ErrValidation):
 		msg := strings.TrimPrefix(err.Error(), service.ErrValidation.Error()+": ")
 		httpx.Error(w, http.StatusUnprocessableEntity, httpx.CodeValidation, msg)

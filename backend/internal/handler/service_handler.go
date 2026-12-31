@@ -23,9 +23,9 @@ const maxCSVUploadBytes = 5 << 20 // 5 MB
 
 // ServiceManager adalah kontrak service yang dibutuhkan ServiceHandler.
 type ServiceManager interface {
-	List(ctx context.Context, filter repository.ServiceFilter) (service.ServiceListResult, error)
+	ListForActor(ctx context.Context, actor auth.Identity, filter repository.ServiceFilter) (service.ServiceListResult, error)
 	ListOPDs(ctx context.Context) ([]string, error)
-	GetByID(ctx context.Context, id int64) (repository.ServiceRecord, error)
+	GetByIDForActor(ctx context.Context, actor auth.Identity, id int64) (repository.ServiceRecord, error)
 	Create(ctx context.Context, actor auth.Identity, payload service.ServicePayload) (repository.ServiceRecord, error)
 	Update(ctx context.Context, actor auth.Identity, id int64, payload service.ServicePayload) (repository.ServiceRecord, error)
 	Archive(ctx context.Context, actor auth.Identity, id int64) (repository.ServiceRecord, error)
@@ -34,8 +34,10 @@ type ServiceManager interface {
 
 // ServiceHandler melayani endpoint CRUD katalog layanan & impor CSV.
 type ServiceHandler struct {
-	svc    ServiceManager
-	logger *slog.Logger
+	svc      ServiceManager
+	audit    AuditRecorder
+	clientIP ClientIPFunc
+	logger   *slog.Logger
 }
 
 // NewServiceHandler membuat ServiceHandler.
@@ -43,8 +45,27 @@ func NewServiceHandler(svc ServiceManager, logger *slog.Logger) *ServiceHandler 
 	return &ServiceHandler{svc: svc, logger: logger}
 }
 
+// SetAudit menyuntikkan AuditRecorder dan extractor IP klien.
+func (h *ServiceHandler) SetAudit(audit AuditRecorder, clientIP ClientIPFunc) {
+	h.audit = audit
+	h.clientIP = clientIP
+}
+
+func (h *ServiceHandler) extractIP(r *http.Request) string {
+	if h.clientIP != nil {
+		return h.clientIP(r)
+	}
+	return r.RemoteAddr
+}
+
 // List menangani GET /api/v1/services.
 func (h *ServiceHandler) List(w http.ResponseWriter, r *http.Request) {
+	actor, ok := auth.FromContext(r.Context())
+	if !ok {
+		httpx.Error(w, http.StatusUnauthorized, httpx.CodeUnauthorized, "Silakan login terlebih dahulu")
+		return
+	}
+
 	q := r.URL.Query()
 	page := parsePositiveInt(q.Get("page"), 1)
 	perPage := parsePositiveInt(q.Get("per_page"), 20)
@@ -61,7 +82,7 @@ func (h *ServiceHandler) List(w http.ResponseWriter, r *http.Request) {
 		PerPage:         perPage,
 	}
 
-	result, err := h.svc.List(r.Context(), filter)
+	result, err := h.svc.ListForActor(r.Context(), actor, filter)
 	if err != nil {
 		h.writeError(w, r, "gagal mengambil daftar layanan", err)
 		return
@@ -82,12 +103,18 @@ func (h *ServiceHandler) ListOPDs(w http.ResponseWriter, r *http.Request) {
 
 // Get menangani GET /api/v1/services/{id}.
 func (h *ServiceHandler) Get(w http.ResponseWriter, r *http.Request) {
+	actor, ok := auth.FromContext(r.Context())
+	if !ok {
+		httpx.Error(w, http.StatusUnauthorized, httpx.CodeUnauthorized, "Silakan login terlebih dahulu")
+		return
+	}
+
 	id, ok := parseIDParam(w, r)
 	if !ok {
 		return
 	}
 
-	item, err := h.svc.GetByID(r.Context(), id)
+	item, err := h.svc.GetByIDForActor(r.Context(), actor, id)
 	if err != nil {
 		h.writeError(w, r, "gagal mengambil detail layanan", err)
 		return
@@ -191,11 +218,42 @@ func (h *ServiceHandler) ImportCSV(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	actorID := actor.UserID
 	result, err := h.svc.ImportCSV(r.Context(), actor, file)
 	if err != nil {
+		recordAuditEvent(r.Context(), h.audit, h.logger, repository.AuditLogInput{
+			ActorUserID:   &actorID,
+			ActorUsername: actor.Username,
+			Action:        "service.import_csv",
+			TargetType:    "service_catalog",
+			IPAddress:     h.extractIP(r),
+			UserAgent:     r.UserAgent(),
+			Status:        repository.AuditStatusFailure,
+			Summary:       "Impor CSV layanan gagal",
+			Metadata: map[string]any{
+				"filename": header.Filename,
+			},
+		})
 		h.writeError(w, r, "gagal mengimpor CSV layanan", err)
 		return
 	}
+
+	recordAuditEvent(r.Context(), h.audit, h.logger, repository.AuditLogInput{
+		ActorUserID:   &actorID,
+		ActorUsername: actor.Username,
+		Action:        "service.import_csv",
+		TargetType:    "service_catalog",
+		IPAddress:     h.extractIP(r),
+		UserAgent:     r.UserAgent(),
+		Status:        repository.AuditStatusSuccess,
+		Summary:       "Impor CSV layanan selesai diproses",
+		Metadata: map[string]any{
+			"filename":       header.Filename,
+			"total_rows":     result.TotalRows,
+			"imported_count": result.ImportedCount,
+			"failed_count":   result.FailedCount,
+		},
+	})
 
 	message := "Impor CSV selesai"
 	if result.FailedCount > 0 {
@@ -206,6 +264,9 @@ func (h *ServiceHandler) ImportCSV(w http.ResponseWriter, r *http.Request) {
 
 func (h *ServiceHandler) writeError(w http.ResponseWriter, r *http.Request, logMsg string, err error) {
 	switch {
+	case errors.Is(err, service.ErrCSVRowLimitExceeded):
+		msg := strings.TrimPrefix(err.Error(), service.ErrCSVRowLimitExceeded.Error()+": ")
+		httpx.Error(w, http.StatusRequestEntityTooLarge, httpx.CodePayloadTooLarge, msg)
 	case errors.Is(err, service.ErrValidation):
 		msg := strings.TrimPrefix(err.Error(), service.ErrValidation.Error()+": ")
 		httpx.Error(w, http.StatusUnprocessableEntity, httpx.CodeValidation, msg)

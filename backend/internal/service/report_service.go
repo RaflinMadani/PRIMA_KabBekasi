@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/csv"
 	"fmt"
+	"io"
 	"strconv"
 	"strings"
 	"time"
@@ -76,34 +77,42 @@ func NewReportService(
 	}
 }
 
-// ExportServicesCSV menghasilkan CSV UTF-8 BOM rekap katalog layanan, OPD, kesehatan terakhir, latensi, dan SSL.
-// Untuk operator_opd, data otomatis dibatasi ke OPD miliknya.
-func (s *ReportService) ExportServicesCSV(
+// StreamServicesCSV menulis CSV UTF-8 BOM katalog layanan secara streaming langsung ke io.Writer.
+// beforeWrite dipanggil setelah validasi & query selesai agar header HTTP dapat diset sebelum body ditulis.
+func (s *ReportService) StreamServicesCSV(
 	ctx context.Context,
 	actor auth.Identity,
 	filter repository.ServiceFilter,
-) (CSVReportResult, error) {
+	w io.Writer,
+	beforeWrite func(filename string),
+) error {
 	scopedOPD, err := resolveScopedOPD(actor)
 	if err != nil {
-		return CSVReportResult{}, err
+		return err
 	}
 	if scopedOPD != "" {
 		filter.OPDName = scopedOPD
 	}
 
 	if filter.Category != "" && !isValidCategory(filter.Category) {
-		return CSVReportResult{}, fmt.Errorf("%w: kategori tidak valid", ErrValidation)
+		return fmt.Errorf("%w: kategori tidak valid", ErrValidation)
 	}
 	if filter.LifecycleStatus != "" && !isValidLifecycleStatus(filter.LifecycleStatus) {
-		return CSVReportResult{}, fmt.Errorf("%w: status siklus hidup tidak valid", ErrValidation)
+		return fmt.Errorf("%w: status siklus hidup tidak valid", ErrValidation)
 	}
 	if filter.HealthStatus != "" && !isValidHealthStatusFilter(filter.HealthStatus) {
-		return CSVReportResult{}, fmt.Errorf("%w: filter status kesehatan tidak valid", ErrValidation)
+		return fmt.Errorf("%w: filter status kesehatan tidak valid", ErrValidation)
 	}
 
 	records, err := s.services.ListAllForExport(ctx, filter)
 	if err != nil {
-		return CSVReportResult{}, err
+		return err
+	}
+
+	dateTag := s.nowFn().In(wibZone).Format("20060102")
+	filename := fmt.Sprintf("prima-services-%s.csv", dateTag)
+	if beforeWrite != nil {
+		beforeWrite(filename)
 	}
 
 	header := []string{
@@ -127,9 +136,9 @@ func (s *ReportService) ExportServicesCSV(
 		"Waktu Cek Terakhir",
 	}
 
-	rows := make([][]string, 0, len(records))
-	for _, r := range records {
-		rows = append(rows, []string{
+	return streamCSVWithBOM(w, header, len(records), func(i int) []string {
+		r := records[i]
+		return []string{
 			strconv.FormatInt(r.ID, 10),
 			sanitizeCSVText(r.Name),
 			sanitizeCSVText(derefStr(r.Acronym)),
@@ -148,43 +157,54 @@ func (s *ReportService) ExportServicesCSV(
 			formatIntPtr(r.LastSSLDaysRemaining),
 			strconv.Itoa(r.LastAnomalyCount),
 			formatTimePtrWIB(r.LastCheckedAt),
-		})
-	}
-
-	data, err := encodeCSVWithBOM(header, rows)
-	if err != nil {
-		return CSVReportResult{}, err
-	}
-
-	dateTag := s.nowFn().In(wibZone).Format("20060102")
-	return CSVReportResult{
-		Filename: fmt.Sprintf("prima-services-%s.csv", dateTag),
-		Data:     data,
-	}, nil
+		}
+	})
 }
 
-// ExportSimilarityCSV menghasilkan CSV UTF-8 BOM rekap pasangan kemiripan (khusus admin_kominfo & tim_csirt).
-func (s *ReportService) ExportSimilarityCSV(
+// ExportServicesCSV menghasilkan CSV UTF-8 BOM rekap katalog layanan dalam []byte (wrapper di atas StreamServicesCSV).
+func (s *ReportService) ExportServicesCSV(
+	ctx context.Context,
+	actor auth.Identity,
+	filter repository.ServiceFilter,
+) (CSVReportResult, error) {
+	var buf bytes.Buffer
+	var filename string
+	if err := s.StreamServicesCSV(ctx, actor, filter, &buf, func(fn string) { filename = fn }); err != nil {
+		return CSVReportResult{}, err
+	}
+	return CSVReportResult{Filename: filename, Data: buf.Bytes()}, nil
+}
+
+// StreamSimilarityCSV menulis CSV UTF-8 BOM pasangan kemiripan secara streaming langsung ke io.Writer.
+func (s *ReportService) StreamSimilarityCSV(
 	ctx context.Context,
 	actor auth.Identity,
 	filter repository.SimilarityPairFilter,
-) (CSVReportResult, error) {
+	w io.Writer,
+	beforeWrite func(filename string),
+) error {
 	if actor.Role != auth.RoleAdminKominfo && actor.Role != auth.RoleTimCSIRT {
-		return CSVReportResult{}, fmt.Errorf("%w: laporan kemiripan layanan hanya dapat diunduh oleh Admin Kominfo dan Tim CSIRT", ErrForbidden)
+		return fmt.Errorf("%w: laporan kemiripan layanan hanya dapat diunduh oleh Admin Kominfo dan Tim CSIRT", ErrForbidden)
 	}
 
 	filter.Category = strings.TrimSpace(filter.Category)
 	if filter.Category != "" && !similarity.ValidCategories[filter.Category] {
-		return CSVReportResult{}, fmt.Errorf("%w: kategori kemiripan tidak valid", ErrValidation)
+		return fmt.Errorf("%w: kategori kemiripan tidak valid", ErrValidation)
 	}
 	filter.ReviewStatus = strings.TrimSpace(filter.ReviewStatus)
 	if filter.ReviewStatus != "" && !similarity.ValidReviewStatuses[filter.ReviewStatus] {
-		return CSVReportResult{}, fmt.Errorf("%w: status tinjauan tidak valid", ErrValidation)
+		return fmt.Errorf("%w: status tinjauan tidak valid", ErrValidation)
 	}
 
 	records, err := s.similarity.ListAllPairsForExport(ctx, filter)
 	if err != nil {
-		return CSVReportResult{}, err
+		return err
+	}
+
+	dateTag := s.nowFn().In(wibZone).Format("20060102")
+	filename := fmt.Sprintf("prima-similarity-%s.csv", dateTag)
+	if beforeWrite != nil {
+		beforeWrite(filename)
 	}
 
 	header := []string{
@@ -209,9 +229,9 @@ func (s *ReportService) ExportSimilarityCSV(
 		"Waktu Analisis",
 	}
 
-	rows := make([][]string, 0, len(records))
-	for _, r := range records {
-		rows = append(rows, []string{
+	return streamCSVWithBOM(w, header, len(records), func(i int) []string {
+		r := records[i]
+		return []string{
 			strconv.FormatInt(r.ID, 10),
 			sanitizeCSVText(r.ServiceA.Name),
 			sanitizeCSVText(r.ServiceA.OPDName),
@@ -231,19 +251,22 @@ func (s *ReportService) ExportSimilarityCSV(
 			sanitizeCSVText(derefStr(r.ReviewedByName)),
 			formatTimePtrWIB(r.ReviewedAt),
 			formatTimeWIB(r.ComputedAt),
-		})
-	}
+		}
+	})
+}
 
-	data, err := encodeCSVWithBOM(header, rows)
-	if err != nil {
+// ExportSimilarityCSV menghasilkan CSV UTF-8 BOM rekap pasangan kemiripan dalam []byte (wrapper di atas StreamSimilarityCSV).
+func (s *ReportService) ExportSimilarityCSV(
+	ctx context.Context,
+	actor auth.Identity,
+	filter repository.SimilarityPairFilter,
+) (CSVReportResult, error) {
+	var buf bytes.Buffer
+	var filename string
+	if err := s.StreamSimilarityCSV(ctx, actor, filter, &buf, func(fn string) { filename = fn }); err != nil {
 		return CSVReportResult{}, err
 	}
-
-	dateTag := s.nowFn().In(wibZone).Format("20060102")
-	return CSVReportResult{
-		Filename: fmt.Sprintf("prima-similarity-%s.csv", dateTag),
-		Data:     data,
-	}, nil
+	return CSVReportResult{Filename: filename, Data: buf.Bytes()}, nil
 }
 
 func normalizeTicketExportFilter(actor auth.Identity, filter repository.TicketFilter) (repository.TicketFilter, error) {
@@ -273,7 +296,7 @@ func normalizeTicketExportFilter(actor auth.Identity, filter repository.TicketFi
 }
 
 // ExportTicketsJSON menghasilkan seluruh daftar tiket non-paginasi (semua status) beserta ringkasan lengkap
-// untuk ekspor PDF Laporan Eksekutif maupun halaman Tiket dengan isolasi ScopedOPD identik dengan ExportTicketsCSV.
+// untuk ekspor PDF Laporan Eksekutif di Dashboard dengan isolasi ScopedOPD identik dengan ExportTicketsCSV.
 func (s *ReportService) ExportTicketsJSON(
 	ctx context.Context,
 	actor auth.Identity,
@@ -309,21 +332,28 @@ func (s *ReportService) ExportTicketsJSON(
 	}, nil
 }
 
-// ExportTicketsCSV menghasilkan CSV UTF-8 BOM rekap daftar tiket, eskalasi CSIRT, dan waktu penyelesaian.
-// Untuk operator_opd, data otomatis dibatasi ke tiket milik OPD-nya.
-func (s *ReportService) ExportTicketsCSV(
+// StreamTicketsCSV menulis CSV UTF-8 BOM rekap daftar tiket secara streaming langsung ke io.Writer.
+func (s *ReportService) StreamTicketsCSV(
 	ctx context.Context,
 	actor auth.Identity,
 	filter repository.TicketFilter,
-) (CSVReportResult, error) {
+	w io.Writer,
+	beforeWrite func(filename string),
+) error {
 	normalized, err := normalizeTicketExportFilter(actor, filter)
 	if err != nil {
-		return CSVReportResult{}, err
+		return err
 	}
 
 	records, err := s.tickets.ListAllForExport(ctx, normalized)
 	if err != nil {
-		return CSVReportResult{}, err
+		return err
+	}
+
+	dateTag := s.nowFn().In(wibZone).Format("20060102")
+	filename := fmt.Sprintf("prima-tickets-%s.csv", dateTag)
+	if beforeWrite != nil {
+		beforeWrite(filename)
 	}
 
 	header := []string{
@@ -346,9 +376,9 @@ func (s *ReportService) ExportTicketsCSV(
 		"Waktu Ditutup",
 	}
 
-	rows := make([][]string, 0, len(records))
-	for _, r := range records {
-		rows = append(rows, []string{
+	return streamCSVWithBOM(w, header, len(records), func(i int) []string {
+		r := records[i]
+		return []string{
 			r.TicketCode,
 			sanitizeCSVText(r.Title),
 			sanitizeCSVText(r.ServiceName),
@@ -366,39 +396,39 @@ func (s *ReportService) ExportTicketsCSV(
 			formatTimePtrWIB(r.EscalatedAt),
 			formatTimePtrWIB(r.ResolvedAt),
 			formatTimePtrWIB(r.ClosedAt),
-		})
-	}
-
-	data, err := encodeCSVWithBOM(header, rows)
-	if err != nil {
-		return CSVReportResult{}, err
-	}
-
-	dateTag := s.nowFn().In(wibZone).Format("20060102")
-	return CSVReportResult{
-		Filename: fmt.Sprintf("prima-tickets-%s.csv", dateTag),
-		Data:     data,
-	}, nil
+		}
+	})
 }
 
-func encodeCSVWithBOM(header []string, rows [][]string) ([]byte, error) {
+// ExportTicketsCSV menghasilkan CSV UTF-8 BOM rekap daftar tiket dalam []byte (wrapper di atas StreamTicketsCSV).
+func (s *ReportService) ExportTicketsCSV(
+	ctx context.Context,
+	actor auth.Identity,
+	filter repository.TicketFilter,
+) (CSVReportResult, error) {
 	var buf bytes.Buffer
-	buf.Write(utf8BOM)
-
-	w := csv.NewWriter(&buf)
-	if err := w.Write(header); err != nil {
-		return nil, err
+	var filename string
+	if err := s.StreamTicketsCSV(ctx, actor, filter, &buf, func(fn string) { filename = fn }); err != nil {
+		return CSVReportResult{}, err
 	}
-	for _, row := range rows {
-		if err := w.Write(row); err != nil {
-			return nil, err
+	return CSVReportResult{Filename: filename, Data: buf.Bytes()}, nil
+}
+
+func streamCSVWithBOM(w io.Writer, header []string, count int, rowAt func(i int) []string) error {
+	if _, err := w.Write(utf8BOM); err != nil {
+		return err
+	}
+	cw := csv.NewWriter(w)
+	if err := cw.Write(header); err != nil {
+		return err
+	}
+	for i := 0; i < count; i++ {
+		if err := cw.Write(rowAt(i)); err != nil {
+			return err
 		}
 	}
-	w.Flush()
-	if err := w.Error(); err != nil {
-		return nil, err
-	}
-	return buf.Bytes(), nil
+	cw.Flush()
+	return cw.Error()
 }
 
 // sanitizeCSVText mencegah CSV formula injection pada Microsoft Excel untuk kolom teks bebas.

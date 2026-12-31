@@ -131,15 +131,18 @@ export default function LoginPage() {
         <div className="w-full max-w-md">
           <div className="rounded-xl border border-line bg-surface p-6 shadow-xs sm:p-8">
             <div className="mb-6 flex flex-col items-center text-center">
-              <img
-                src="/logo-prima.png"
-                alt="Logo PRIMA Kabupaten Bekasi"
-                width={840}
-                height={1024}
-                fetchPriority="high"
-                draggable={false}
-                className="mb-4 h-24 w-auto object-contain mix-blend-multiply sm:h-28"
-              />
+              <picture>
+                <source srcSet="/logo-prima.webp" type="image/webp" />
+                <img
+                  src="/logo-prima.png"
+                  alt="Logo PRIMA Kabupaten Bekasi"
+                  width={368}
+                  height={448}
+                  fetchPriority="high"
+                  draggable={false}
+                  className="mb-4 h-24 w-auto object-contain mix-blend-multiply sm:h-28"
+                />
+              </picture>
               <h1 className="font-display text-xl font-bold tracking-tight text-ink sm:text-2xl">
                 Masuk ke Konsol PRIMA
               </h1>

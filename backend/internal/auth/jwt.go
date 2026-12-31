@@ -16,10 +16,11 @@ var ErrInvalidToken = errors.New("token tidak valid atau sudah kedaluwarsa")
 
 // Claims berisi klaim standar JWT beserta identitas RBAC PRIMA.
 type Claims struct {
-	UserID   int64   `json:"uid"`
-	Username string  `json:"username"`
-	Role     string  `json:"role"`
-	OPDName  *string `json:"opd_name,omitempty"`
+	UserID       int64   `json:"uid"`
+	Username     string  `json:"username"`
+	Role         string  `json:"role"`
+	OPDName      *string `json:"opd_name,omitempty"`
+	TokenVersion int     `json:"token_version"`
 	jwt.RegisteredClaims
 }
 
@@ -47,11 +48,17 @@ func (m *TokenManager) Sign(id Identity) (string, time.Time, error) {
 	now := time.Now().UTC()
 	expiresAt := now.Add(m.ttl)
 
+	tokenVersion := id.TokenVersion
+	if tokenVersion <= 0 {
+		tokenVersion = 1
+	}
+
 	claims := Claims{
-		UserID:   id.UserID,
-		Username: id.Username,
-		Role:     id.Role,
-		OPDName:  id.OPDName,
+		UserID:       id.UserID,
+		Username:     id.Username,
+		Role:         id.Role,
+		OPDName:      id.OPDName,
+		TokenVersion: tokenVersion,
 		RegisteredClaims: jwt.RegisteredClaims{
 			Subject:   fmt.Sprintf("%d", id.UserID),
 			Issuer:    "prima-api",
@@ -87,13 +94,14 @@ func (m *TokenManager) Verify(tokenString string) (Identity, error) {
 	if err != nil || !token.Valid {
 		return Identity{}, ErrInvalidToken
 	}
-	if claims.UserID <= 0 || claims.Username == "" || !IsValidRole(claims.Role) {
+	if claims.UserID <= 0 || claims.Username == "" || !IsValidRole(claims.Role) || claims.TokenVersion <= 0 {
 		return Identity{}, ErrInvalidToken
 	}
 	return Identity{
-		UserID:   claims.UserID,
-		Username: claims.Username,
-		Role:     claims.Role,
-		OPDName:  claims.OPDName,
+		UserID:       claims.UserID,
+		Username:     claims.Username,
+		Role:         claims.Role,
+		OPDName:      claims.OPDName,
+		TokenVersion: claims.TokenVersion,
 	}, nil
 }

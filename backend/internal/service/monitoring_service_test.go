@@ -253,3 +253,63 @@ func TestMonitoringService_NotifierTriggersDownAnomalyRecoveryAndSSL(t *testing.
 		t.Fatalf("expected batch run-all to emit 5th down event, got %+v", recNotifier.healthEvents)
 	}
 }
+
+type fakeRetentionHealthStore struct {
+	fakeHealthCheckStore
+	batches []int64
+	calls   int
+}
+
+func (f *fakeRetentionHealthStore) DeleteOlderThanBatch(_ context.Context, _ time.Time, _ int) (int64, error) {
+	if f.calls >= len(f.batches) {
+		return 0, nil
+	}
+	n := f.batches[f.calls]
+	f.calls++
+	return n, nil
+}
+
+type basicOnlyServiceLookup struct {
+	basicCalls int
+	fullCalls  int
+}
+
+func (b *basicOnlyServiceLookup) GetByID(_ context.Context, id int64) (repository.ServiceRecord, error) {
+	b.fullCalls++
+	return repository.ServiceRecord{ID: id, OPDName: "Diskominfosantik"}, nil
+}
+
+func (b *basicOnlyServiceLookup) GetBasicByID(_ context.Context, id int64) (repository.ServiceBasicRecord, error) {
+	b.basicCalls++
+	return repository.ServiceBasicRecord{ID: id, OPDName: "Diskominfosantik"}, nil
+}
+
+func TestMonitoringService_PruneOldChecksAndLightweightLookup(t *testing.T) {
+	store := &fakeRetentionHealthStore{
+		batches: []int64{5000, 5000, 1234},
+	}
+	lookup := &basicOnlyServiceLookup{}
+	svc := NewMonitoringService(store, lookup, &mapStubChecker{}, 2, nil)
+
+	deleted, err := svc.PruneOldChecks(context.Background(), 90)
+	if err != nil {
+		t.Fatalf("PruneOldChecks error: %v", err)
+	}
+	if deleted != 11234 || store.calls != 3 {
+		t.Fatalf("PruneOldChecks deleted=%d calls=%d, want 11234 and 3", deleted, store.calls)
+	}
+
+	// retentionDays=0 menonaktifkan pruning.
+	zeroDeleted, err := svc.PruneOldChecks(context.Background(), 0)
+	if err != nil || zeroDeleted != 0 {
+		t.Fatalf("retentionDays=0 seharusnya tidak menghapus apa pun: deleted=%d err=%v", zeroDeleted, err)
+	}
+
+	// ListHistory harus memakai GetBasicByID, bukan GetByID penuh.
+	if _, err := svc.ListHistory(context.Background(), 10, 1, 10); err != nil {
+		t.Fatalf("ListHistory error: %v", err)
+	}
+	if lookup.basicCalls != 1 || lookup.fullCalls != 0 {
+		t.Fatalf("ListHistory seharusnya memakai GetBasicByID (basic=%d, full=%d)", lookup.basicCalls, lookup.fullCalls)
+	}
+}

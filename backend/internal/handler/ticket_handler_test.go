@@ -137,17 +137,21 @@ func TestTicketHandler_CreateReturns409OnPgUniqueViolation23505(t *testing.T) {
 
 type stubReportManager struct{}
 
-func (s *stubReportManager) ExportServicesCSV(_ context.Context, _ auth.Identity, _ repository.ServiceFilter) (service.CSVReportResult, error) {
-	return service.CSVReportResult{
-		Filename: "prima-services-20260415.csv",
-		Data:     append([]byte{0xEF, 0xBB, 0xBF}, []byte("ID,Nama\n1,PPDB\n")...),
-	}, nil
+func (s *stubReportManager) StreamServicesCSV(_ context.Context, _ auth.Identity, _ repository.ServiceFilter, w io.Writer, beforeWrite func(filename string)) error {
+	if beforeWrite != nil {
+		beforeWrite("prima-services-20260415.csv")
+	}
+	_, err := w.Write(append([]byte{0xEF, 0xBB, 0xBF}, []byte("ID,Nama\n1,PPDB\n")...))
+	return err
 }
-func (s *stubReportManager) ExportSimilarityCSV(_ context.Context, _ auth.Identity, _ repository.SimilarityPairFilter) (service.CSVReportResult, error) {
-	return service.CSVReportResult{}, service.ErrForbidden
+func (s *stubReportManager) StreamSimilarityCSV(_ context.Context, _ auth.Identity, _ repository.SimilarityPairFilter, _ io.Writer, _ func(filename string)) error {
+	return service.ErrForbidden
 }
-func (s *stubReportManager) ExportTicketsCSV(_ context.Context, _ auth.Identity, _ repository.TicketFilter) (service.CSVReportResult, error) {
-	return service.CSVReportResult{}, nil
+func (s *stubReportManager) StreamTicketsCSV(_ context.Context, _ auth.Identity, _ repository.TicketFilter, _ io.Writer, beforeWrite func(filename string)) error {
+	if beforeWrite != nil {
+		beforeWrite("prima-tickets-20260415.csv")
+	}
+	return nil
 }
 func (s *stubReportManager) ExportTicketsJSON(_ context.Context, _ auth.Identity, _ repository.TicketFilter) (service.TicketsJSONReportResult, error) {
 	return service.TicketsJSONReportResult{Items: []repository.TicketRecord{}}, nil
