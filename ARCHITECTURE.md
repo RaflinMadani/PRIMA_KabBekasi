@@ -84,7 +84,7 @@ flowchart LR
     end
 
     subgraph Storage["Database Lokal"]
-        PG[("PostgreSQL 14+\nprima_db\n6 Tabel Inti + Trigger Append-Only\n+ Sequence & Partial Indexes")]
+        PG[("PostgreSQL 19.0 (14+)\nprima_db\n7 Tabel Inti + Trigger Append-Only\n+ Sequence & Partial Indexes")]
     end
 
     subgraph External["Target Eksternal (101 Layanan Pemdigi)"]
@@ -120,9 +120,10 @@ flowchart LR
 | `github.com/jackc/pgx/v5` | `v5.14.1` | Driver & *connection pool* (`pgxpool`) native PostgreSQL berkinerja tinggi dengan dukungan tipe array `TEXT[]`, transaksi eksplisit, dan `pgconn.PgError` (deteksi SQLSTATE `23505`). |
 | `github.com/golang-jwt/jwt/v5` | `v5.4.0` | Penandatanganan dan verifikasi token sesi JWT HS256 dengan validasi metode signing dan *issuer* eksplisit. |
 | `golang.org/x/crypto` | `v0.62.0` | Hashing kata sandi standar industri menggunakan `bcrypt` (`bcrypt.DefaultCost`). |
+| `golang.org/x/sync` | `v0.25.0` | Primitif `singleflight` untuk mencegah *thundering herd* pada kalkulasi cache `HygieneService`. |
 | `github.com/joho/godotenv` | `v1.5.1` | Memuat file `.env` lokal secara opsional saat startup tanpa menimpa variabel environment OS. |
 | **Sandbox Lokal (`cmd/mocksite`)** | Go `net/http` + `html/template` | Biner uji deterministik terpisah (`127.0.0.1:9090`) dengan panel kontrol real-time dan 11 skenario `/sites/*` tanpa ketergantungan build tool tambahan. |
-| **PostgreSQL** | `14+` | RDBMS relasional dengan dukungan `LEFT JOIN LATERAL`, partial unique index, index fungsional `lower(...)`, `TEXT[]`, `SEQUENCE`, dan trigger PL/pgSQL. |
+| **PostgreSQL** | `19.0` (kompatibel `14+`) | RDBMS relasional dengan dukungan `LEFT JOIN LATERAL`, partial unique index, index fungsional `lower(...)`, `TEXT[]`, `SEQUENCE`, dan trigger PL/pgSQL. |
 
 #### Frontend (`frontend/package.json`)
 | Komponen / Paket | Versi Aktual | Peran & Alasan Pemilihan |
@@ -137,6 +138,7 @@ flowchart LR
 | **Lucide React** | `^1.96.0` | Set ikon SVG konsisten, ringan, dan *tree-shakeable* untuk seluruh navigasi, status badge, dan aksi tabel. |
 | **jsPDF** | `^4.2.1` | Generasi langsung file PDF Laporan Eksekutif (A4 Landscape, kop berlogo PRIMA, footer nomor halaman) di sisi klien tanpa watermark header/footer bawaan browser. |
 | **jsPDF-AutoTable** | `^5.0.9` | Penyusunan tabel ringkasan KPI dan tabel Layanan Prioritas Bermasalah otomatis di PDF dengan `overflow: 'linebreak'`, pengulangan header per halaman, dan proteksi baris tidak terbelah. |
+| `@playwright/test` | `^1.66.1` | *(devDependencies)* Pengujian End-to-End otomatis lintas peran (`admin_kominfo`, `tim_csirt`, `operator_opd`) serta utilitas tangkapan layar dokumentasi. |
 
 ### 3.2 Architecture Decision Records (ADR)
 

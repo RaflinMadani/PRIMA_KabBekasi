@@ -2,7 +2,7 @@
 
 [![Go](https://img.shields.io/badge/Go-1.27.5-00ADD8?style=for-the-badge&logo=go&logoColor=white)](https://go.dev/)
 [![Chi](https://img.shields.io/badge/Chi-v5.5.0-00ADD8?style=for-the-badge&logo=go&logoColor=white)](https://go-chi.io/)
-[![PostgreSQL](https://img.shields.io/badge/PostgreSQL-14+-4169E1?style=for-the-badge&logo=postgresql&logoColor=white)](https://www.postgresql.org/)
+[![PostgreSQL](https://img.shields.io/badge/PostgreSQL-19.0-4169E1?style=for-the-badge&logo=postgresql&logoColor=white)](https://www.postgresql.org/)
 [![React](https://img.shields.io/badge/React-19.3-61DAFB?style=for-the-badge&logo=react&logoColor=black)](https://react.dev/)
 [![TypeScript](https://img.shields.io/badge/TypeScript-7.1-3178C6?style=for-the-badge&logo=typescript&logoColor=white)](https://www.typescriptlang.org/)
 [![Vite](https://img.shields.io/badge/Vite-8.4-646CFF?style=for-the-badge&logo=vite&logoColor=white)](https://vite.dev/)
@@ -87,12 +87,12 @@ Contoh halaman simulasi portal layanan OPD (`/sites/anomali-judol`) yang memuat 
 
 ## Tech Stack
 
-- **Backend:** [Go 1.27.5](https://go.dev/) dengan router [Chi v5](https://go-chi.io/) (`v5.5.0`), driver native [pgx/v5](https://github.com/jackc/pgx) (`v5.14.1` / `pgxpool`), dan [godotenv](https://github.com/joho/godotenv) (`v1.5.1`).
+- **Backend:** [Go 1.27.5](https://go.dev/) dengan router [Chi v5](https://go-chi.io/) (`v5.5.0`), driver native [pgx/v5](https://github.com/jackc/pgx) (`v5.14.1` / `pgxpool`), [`golang-jwt/jwt/v5`](https://github.com/golang-jwt/jwt) (`v5.4.0`), [`golang.org/x/crypto`](https://pkg.go.dev/golang.org/x/crypto) (`v0.62.0`), [`golang.org/x/sync`](https://pkg.go.dev/golang.org/x/sync) (`v0.25.0`), dan [godotenv](https://github.com/joho/godotenv) (`v1.5.1`).
 - **Sandbox Uji Lokal:** `cmd/mocksite` (Go `net/http` + `html/template`), biner Virtual Mock Website Sandbox terpisah pada `127.0.0.1:9090` dengan panel kontrol real-time dan 11 skenario uji Pilar 1-4.
-- **Database:** [PostgreSQL 14+](https://www.postgresql.org/) lokal dengan migrasi SQL transaksional di folder `migrations/`.
-- **Frontend:** [React 19](https://react.dev/) (`19.3.1`), [TypeScript](https://www.typescriptlang.org/) (`7.1.2`), [Vite](https://vite.dev/) (`8.4.6`), [React Router](https://reactrouter.com/) (`8.5.5`), [TanStack Query v5](https://tanstack.com/query) (`@tanstack/react-query` `5.109.0`, dengan Devtools khusus mode `development`), [Tailwind CSS v4](https://tailwindcss.com/) (`4.3.5`, tema EMQX-Warm Emerald), ikon [Lucide React](https://lucide.dev/) (`1.96.0`), serta [jsPDF](https://github.com/parallax/jsPDF) (`4.2.1`) dan [jsPDF-AutoTable](https://github.com/simonbengtsson/jsPDF-AutoTable) (`5.0.9`) untuk ekspor langsung PDF Laporan Eksekutif A4 Landscape.
+- **Database:** [PostgreSQL 19.0](https://www.postgresql.org/) lokal (kompatibel `14+`) dengan migrasi SQL transaksional (`001`-`010`) via `cmd/migrate`.
+- **Frontend:** [React 19](https://react.dev/) (`19.3.1`), [TypeScript](https://www.typescriptlang.org/) (`7.1.2`), [Vite](https://vite.dev/) (`8.4.6`), [React Router](https://reactrouter.com/) (`8.5.5`), [TanStack Query v5](https://tanstack.com/query) (`@tanstack/react-query` `5.109.0`, dengan Devtools khusus mode `development`), [Tailwind CSS v4](https://tailwindcss.com/) (`4.3.5`, tema EMQX-Warm Emerald), ikon [Lucide React](https://lucide.dev/) (`1.96.0`), [Playwright](https://playwright.dev/) (`@playwright/test` `1.66.1`), serta [jsPDF](https://github.com/parallax/jsPDF) (`4.2.1`) dan [jsPDF-AutoTable](https://github.com/simonbengtsson/jsPDF-AutoTable) (`5.0.9`) untuk ekspor langsung PDF Laporan Eksekutif A4 Landscape.
 - **Keamanan:** Hash kata sandi [`bcrypt`](https://pkg.go.dev/golang.org/x/crypto/bcrypt), sesi JWT HS256 ([`golang-jwt/jwt/v5`](https://github.com/golang-jwt/jwt)) dalam cookie `HttpOnly` (`SameSite=Lax`), **In-Memory Sliding-Window Rate Limiter** khusus `POST /api/v1/auth/login` (`429 TOO_MANY_REQUESTS`, header `Retry-After` terekspos pada CORS, anti-spoofing IP `AUTH_RATE_LIMIT_TRUST_PROXY=false`), pembersihan cache frontend lintas-role (`queryClient.clear()`) saat logout, login, dan HTTP `401`, CORS *allowlist* ketat, proteksi Anti-SSRF (dengan gerbang dev-only *fail-closed* `MONITOR_DEV_ALLOWLIST_HOSTS`), kueri SQL terparameterisasi, serta sanitasi ekspor CSV.
-- **CI/CD & Lingkungan Runtime:** Pipeline otomatis **GitHub Actions** (`.github/workflows/ci.yml`) untuk `go vet`, `go test -race`, `go build` 3 biner Go, `npm run typecheck`, dan `npm run build`. Lingkungan runtime lokal native **Windows (PowerShell)**.
+- **CI/CD & Lingkungan Runtime:** Pipeline otomatis **GitHub Actions** (`.github/workflows/ci.yml`) untuk `go vet`, `go test -race`, `go build` 4 biner Go (`api`, `migrate`, `seed`, `mocksite`), `npm run typecheck`, `npm run build`, dan Playwright E2E multi-role. Lingkungan runtime lokal native **Windows (PowerShell)** (teruji di Node.js `v26.15.1` / `npm 12.2.3`).
 
 ---
 
@@ -175,8 +175,8 @@ Seluruh perintah di bawah ini dirancang untuk dijalankan langsung pada **Windows
 ### 1. Prasyarat
 Pastikan perangkat telah terpasang:
 - **Go** versi `1.27.5` (atau sesuai `backend/go.mod`)
-- **Node.js** versi `20+` beserta **npm**
-- **PostgreSQL** versi `14+` beserta utilitas CLI `psql` yang terdaftar di `PATH`
+- **Node.js** versi `20+` beserta **npm** (teruji di Node.js `v26.15.1` / `npm 12.2.3`)
+- **PostgreSQL** versi `14+` beserta utilitas CLI `psql` yang terdaftar di `PATH` (teruji di PostgreSQL `19.0`)
 - **Git**
 
 ### 2. Kloning Repositori
