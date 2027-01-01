@@ -1,7 +1,8 @@
 import { useQueryClient } from '@tanstack/react-query';
-import { Download, Loader2, Plus, Upload, XCircle } from 'lucide-react';
+import { Download, Loader2, Plus, Upload } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { useSearchParams } from 'react-router';
+import ErrorAlert from '../components/ui/ErrorAlert';
 import { useToast } from '../components/ui/Toast';
 import { useAuth } from '../features/auth/AuthContext';
 import { downloadServicesReportCsv } from '../features/reports/api';
@@ -18,7 +19,8 @@ import {
 import ServiceFormModal from '../features/services/ServiceFormModal';
 import type { ServiceItem, ServicePayload } from '../features/services/types';
 import { useDebouncedValue } from '../hooks/useDebouncedValue';
-import { ApiError } from '../lib/api-client';
+import { useErrorAlert } from '../hooks/useScrollToError';
+import { getFriendlyErrorMessage } from '../lib/error-messages';
 import { queryKeys } from '../lib/query-keys';
 
 const VALID_HEALTH_STATUS_FILTERS = new Set([
@@ -59,7 +61,11 @@ export default function ServicesPage() {
   const [includeArchived, setIncludeArchived] = useState(false);
   const [page, setPage] = useState(1);
 
-  const [actionError, setActionError] = useState<string | null>(null);
+  const {
+    error: actionError,
+    errorTrigger: actionErrorTrigger,
+    setError: setActionError,
+  } = useErrorAlert();
   const [formOpen, setFormOpen] = useState(false);
   const [formMode, setFormMode] = useState<'create' | 'edit'>('create');
   const [editing, setEditing] = useState<ServiceItem | null>(null);
@@ -100,13 +106,11 @@ export default function ServicesPage() {
   const meta = servicesQuery.data?.meta ?? { page: 1, per_page: 20, total: 0, total_pages: 0 };
   const opds = opdsQuery.data ?? [];
   const loading = servicesQuery.isPending;
-  const queryError =
-    servicesQuery.error instanceof ApiError
-      ? servicesQuery.error.message
-      : servicesQuery.isError
-        ? 'Gagal memuat katalog layanan.'
-        : null;
+  const queryError = servicesQuery.isError
+    ? getFriendlyErrorMessage(servicesQuery.error, 'Gagal memuat katalog layanan.')
+    : null;
   const error = actionError ?? queryError;
+  const errorTrigger = actionError ? actionErrorTrigger : servicesQuery.errorUpdatedAt;
 
   function canMutate(item: ServiceItem) {
     if (isAdmin) return true;
@@ -136,7 +140,7 @@ export default function ServicesPage() {
       await archiveMutation.mutateAsync(item.id);
       showToast(`Layanan "${item.name}" berhasil diarsipkan.`, 'success');
     } catch (err) {
-      setActionError(err instanceof ApiError ? err.message : 'Gagal mengarsipkan layanan.');
+      setActionError(getFriendlyErrorMessage(err, 'Gagal mengarsipkan layanan.'));
     } finally {
       setArchivingId(null);
     }
@@ -156,7 +160,7 @@ export default function ServicesPage() {
       });
       showToast('Ekspor CSV katalog layanan selesai.', 'success');
     } catch (err) {
-      setActionError(err instanceof ApiError ? err.message : 'Gagal mengekspor katalog layanan CSV.');
+      setActionError(getFriendlyErrorMessage(err, 'Gagal mengekspor katalog layanan CSV.'));
     } finally {
       setExportingCsv(false);
     }
@@ -217,15 +221,7 @@ export default function ServicesPage() {
         </div>
       </div>
 
-      {error && (
-        <div
-          role="alert"
-          className="flex items-start gap-2 rounded-lg bg-status-down-bg px-4 py-3 text-sm font-medium text-status-down ring-1 ring-inset ring-status-down-border"
-        >
-          <XCircle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
-          <span>{error}</span>
-        </div>
-      )}
+      <ErrorAlert message={error} trigger={errorTrigger} icon="x-circle" />
 
       <ServicesFilterBar
         searchInput={searchInput}

@@ -41,12 +41,6 @@ export class ApiError extends Error {
   }
 }
 
-function appendRequestRef(message: string, requestId?: string): string {
-  if (!requestId) return message;
-  if (message.includes(requestId)) return message;
-  return `${message} (Ref: ${requestId})`;
-}
-
 interface RequestOptions {
   signal?: AbortSignal;
   body?: unknown;
@@ -89,9 +83,17 @@ async function request<T, M = unknown>(
     // Pembatalan oleh pemanggil (mis. komponen unmount) diteruskan apa adanya.
     if (signal?.aborted) throw err;
     if (timeoutSignal.aborted) {
-      throw new ApiError(ClientErrorCode.Timeout, 'Server API tidak merespons tepat waktu', 0);
+      throw new ApiError(
+        ClientErrorCode.Timeout,
+        'Permintaan memakan waktu terlalu lama. Silakan coba lagi beberapa saat lagi.',
+        0,
+      );
     }
-    throw new ApiError(ClientErrorCode.Network, 'Tidak dapat terhubung ke server API', 0);
+    throw new ApiError(
+      ClientErrorCode.Network,
+      'Tidak dapat terhubung ke server. Periksa koneksi internet Anda, lalu coba lagi.',
+      0,
+    );
   }
 
   const headerRequestId = response.headers.get('X-Request-Id')?.trim() || undefined;
@@ -101,7 +103,7 @@ async function request<T, M = unknown>(
     if (response.status === 401 && !isAuthEndpoint && onUnauthorizedHandler) onUnauthorizedHandler();
     throw new ApiError(
       ClientErrorCode.InvalidResponse,
-      appendRequestRef(`Format respons server tidak dikenali (HTTP ${response.status})`, headerRequestId),
+      'Sistem menerima respons yang tidak valid dari server. Silakan muat ulang halaman atau coba lagi.',
       response.status,
       undefined,
       headerRequestId,
@@ -120,11 +122,7 @@ async function request<T, M = unknown>(
       typeof payload.error.request_id === 'string' && payload.error.request_id.trim() !== ''
         ? payload.error.request_id.trim()
         : headerRequestId;
-    const message =
-      response.status >= 500
-        ? appendRequestRef(payload.error.message, requestId)
-        : payload.error.message;
-    throw new ApiError(payload.error.code, message, response.status, details, requestId);
+    throw new ApiError(payload.error.code, payload.error.message, response.status, details, requestId);
   }
   return payload as ApiSuccess<T, M>;
 }

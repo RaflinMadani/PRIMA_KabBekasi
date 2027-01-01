@@ -1,6 +1,8 @@
 import { Loader2, X } from 'lucide-react';
 import { useEffect, useState, type FormEvent } from 'react';
-import { ApiError } from '../../lib/api-client';
+import ErrorAlert from '../../components/ui/ErrorAlert';
+import { useErrorAlert } from '../../hooks/useScrollToError';
+import { getFriendlyErrorMessage } from '../../lib/error-messages';
 import type {
   ServiceAccessScope,
   ServiceCatalogSource,
@@ -50,7 +52,7 @@ export default function ServiceFormModal({
   const [form, setForm] = useState<ServicePayload>(() => emptyForm(defaultOPD));
   const [yearInput, setYearInput] = useState('');
   const [submitting, setSubmitting] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const { error, errorTrigger, setError } = useErrorAlert();
 
   useEffect(() => {
     if (!open) return;
@@ -136,7 +138,7 @@ export default function ServiceFormModal({
       await onSubmit(payload);
       onClose();
     } catch (err) {
-      setError(err instanceof ApiError ? err.message : 'Gagal menyimpan data layanan.');
+      setError(getFriendlyErrorMessage(err, 'Gagal menyimpan data layanan.'));
     } finally {
       setSubmitting(false);
     }
@@ -172,14 +174,7 @@ export default function ServiceFormModal({
         </div>
 
         <form onSubmit={handleSubmit} className="flex-1 space-y-4 overflow-y-auto px-6 py-5">
-          {error && (
-            <div
-              role="alert"
-              className="rounded-lg bg-status-down-bg px-3.5 py-2.5 text-sm font-medium text-status-down ring-1 ring-inset ring-status-down-border"
-            >
-              {error}
-            </div>
-          )}
+          <ErrorAlert message={error} trigger={errorTrigger} />
 
           <div className="grid gap-4 sm:grid-cols-3">
             <div className="sm:col-span-2">

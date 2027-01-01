@@ -1,6 +1,8 @@
 import { Loader2, X } from 'lucide-react';
 import { useEffect, useState, type FormEvent } from 'react';
-import { ApiError } from '../../lib/api-client';
+import ErrorAlert from '../../components/ui/ErrorAlert';
+import { useErrorAlert } from '../../hooks/useScrollToError';
+import { getFriendlyErrorMessage } from '../../lib/error-messages';
 import {
   SIMILARITY_CATEGORY_LABELS,
   SIMILARITY_REVIEW_DESCRIPTIONS,
@@ -31,7 +33,7 @@ export default function SimilarityReviewModal({ pair, onClose, onSubmit }: Simil
   const [status, setStatus] = useState<SimilarityReviewStatus>('perlu_ditinjau');
   const [note, setNote] = useState('');
   const [submitting, setSubmitting] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const { error, errorTrigger, setError } = useErrorAlert();
 
   useEffect(() => {
     if (!pair) return;
@@ -66,7 +68,7 @@ export default function SimilarityReviewModal({ pair, onClose, onSubmit }: Simil
       });
       onClose();
     } catch (err) {
-      setError(err instanceof ApiError ? err.message : 'Gagal menyimpan keputusan tinjauan.');
+      setError(getFriendlyErrorMessage(err, 'Gagal menyimpan keputusan tinjauan.'));
     } finally {
       setSubmitting(false);
     }
@@ -138,14 +140,7 @@ export default function SimilarityReviewModal({ pair, onClose, onSubmit }: Simil
             </div>
           </div>
 
-          {error && (
-            <div
-              role="alert"
-              className="rounded-lg bg-status-down-bg px-3.5 py-2.5 text-sm font-medium text-status-down ring-1 ring-inset ring-status-down-border"
-            >
-              {error}
-            </div>
-          )}
+          <ErrorAlert message={error} trigger={errorTrigger} />
 
           {/* Pilihan status tinjauan */}
           <fieldset className="space-y-2.5">

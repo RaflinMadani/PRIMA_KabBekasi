@@ -1,5 +1,6 @@
 import { AlertCircle, ChevronLeft, ChevronRight, Loader2, Plus, RefreshCw, Users } from 'lucide-react';
 import { useState } from 'react';
+import ErrorAlert from '../components/ui/ErrorAlert';
 import { useToast } from '../components/ui/Toast';
 import { useAuth } from '../features/auth/AuthContext';
 import type { UserRole } from '../features/auth/types';
@@ -11,7 +12,8 @@ import UsersTable from '../features/users/components/UsersTable';
 import { useUpdateUserStatusMutation, useUsersQuery } from '../features/users/queries';
 import type { UserRecord } from '../features/users/types';
 import { useDebouncedValue } from '../hooks/useDebouncedValue';
-import { ApiError } from '../lib/api-client';
+import { useErrorAlert } from '../hooks/useScrollToError';
+import { getFriendlyErrorMessage } from '../lib/error-messages';
 
 export default function UsersPage() {
   const { user: currentUser } = useAuth();
@@ -27,6 +29,11 @@ export default function UsersPage() {
   const [formOpen, setFormOpen] = useState(false);
   const [editingUser, setEditingUser] = useState<UserRecord | null>(null);
   const [resetTarget, setResetTarget] = useState<UserRecord | null>(null);
+  const {
+    error: actionError,
+    errorTrigger: actionErrorTrigger,
+    setError: setActionError,
+  } = useErrorAlert();
 
   const usersQuery = useUsersQuery({
     search: debouncedSearch,
@@ -54,6 +61,7 @@ export default function UsersPage() {
 
   async function handleToggleStatus(target: UserRecord) {
     const nextState = !target.is_active;
+    setActionError(null);
     try {
       await statusMutation.mutateAsync({
         id: target.id,
@@ -66,7 +74,8 @@ export default function UsersPage() {
         'success',
       );
     } catch (err) {
-      const msg = err instanceof ApiError ? err.message : 'Gagal memperbarui status akun.';
+      const msg = getFriendlyErrorMessage(err, 'Gagal memperbarui status akun.');
+      setActionError(msg);
       showToast(msg, 'error');
     }
   }
@@ -74,14 +83,9 @@ export default function UsersPage() {
   return (
     <div className="space-y-6">
       <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
-        <div>
-          <h1 className="font-display text-2xl font-bold tracking-tight text-ink">
-            Manajemen User
-          </h1>
-          <p className="mt-1 text-sm text-ink-muted">
-            Provisioning akun Admin Kominfo, Tim CSIRT, dan Operator OPD.
-          </p>
-        </div>
+        <h1 className="font-display text-2xl font-bold tracking-tight text-ink">
+          Manajemen Pengguna
+        </h1>
 
         <button
           type="button"
@@ -95,6 +99,8 @@ export default function UsersPage() {
           <span>Tambah Akun</span>
         </button>
       </div>
+
+      <ErrorAlert message={actionError} trigger={actionErrorTrigger} icon="alert-circle" />
 
       {summary && (
         <section aria-label="Ringkasan akun pengguna" className="grid grid-cols-2 gap-3 lg:grid-cols-4">
@@ -158,15 +164,13 @@ export default function UsersPage() {
           <span>Memuat daftar pengguna...</span>
         </div>
       ) : usersQuery.isError ? (
-        <div
-          role="alert"
+        <ErrorAlert
+          trigger={usersQuery.errorUpdatedAt}
           className="flex flex-col items-center justify-center gap-3 rounded-xl border border-status-down-border bg-status-down-bg p-8 text-center"
         >
           <AlertCircle className="h-6 w-6 text-status-down" aria-hidden="true" />
           <p className="text-sm font-medium text-status-down">
-            {usersQuery.error instanceof ApiError
-              ? usersQuery.error.message
-              : 'Gagal memuat daftar pengguna.'}
+            {getFriendlyErrorMessage(usersQuery.error, 'Gagal memuat daftar pengguna.')}
           </p>
           <button
             type="button"
@@ -176,7 +180,7 @@ export default function UsersPage() {
             <RefreshCw className="h-3.5 w-3.5" aria-hidden="true" />
             <span>Muat Ulang</span>
           </button>
-        </div>
+        </ErrorAlert>
       ) : items.length === 0 ? (
         <div className="flex flex-col items-center justify-center gap-2 rounded-xl border border-line bg-surface py-14 text-center">
           <Users className="h-8 w-8 text-ink-muted/60" aria-hidden="true" />

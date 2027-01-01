@@ -1,8 +1,16 @@
-import { AlertCircle, Loader2, Lock, LogOut } from 'lucide-react';
+import { Loader2, Lock, LogOut } from 'lucide-react';
 import { useState, type FormEvent } from 'react';
 import { useNavigate } from 'react-router';
+import ErrorAlert from '../components/ui/ErrorAlert';
 import { useAuth } from '../features/auth/AuthContext';
-import { ApiError } from '../lib/api-client';
+import {
+  MAX_PASSWORD_BYTES,
+  MIN_PASSWORD_LENGTH,
+  PASSWORD_RULES_HINT,
+  validatePassword,
+} from '../features/users/validation';
+import { useErrorAlert } from '../hooks/useScrollToError';
+import { getFriendlyErrorMessage } from '../lib/error-messages';
 
 export default function ChangePasswordPage() {
   const { user, changePassword, logout } = useAuth();
@@ -11,7 +19,7 @@ export default function ChangePasswordPage() {
   const [currentPassword, setCurrentPassword] = useState('');
   const [newPassword, setNewPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
-  const [error, setError] = useState<string | null>(null);
+  const { error, errorTrigger, setError } = useErrorAlert();
   const [submitting, setSubmitting] = useState(false);
 
   async function handleSubmit(e: FormEvent<HTMLFormElement>) {
@@ -22,8 +30,13 @@ export default function ChangePasswordPage() {
       setError('Kata sandi lama dan kata sandi baru wajib diisi.');
       return;
     }
-    if (newPassword.length < 10) {
-      setError('Kata sandi baru minimal 10 karakter.');
+    if (newPassword === currentPassword) {
+      setError('Kata sandi baru harus berbeda dengan kata sandi lama.');
+      return;
+    }
+    const passwordError = validatePassword(newPassword, user?.username);
+    if (passwordError) {
+      setError(passwordError);
       return;
     }
     if (newPassword !== confirmPassword) {
@@ -39,7 +52,7 @@ export default function ChangePasswordPage() {
       });
       navigate('/', { replace: true });
     } catch (err) {
-      setError(err instanceof ApiError ? err.message : 'Gagal memperbarui kata sandi.');
+      setError(getFriendlyErrorMessage(err, 'Gagal memperbarui kata sandi.'));
     } finally {
       setSubmitting(false);
     }
@@ -62,8 +75,8 @@ export default function ChangePasswordPage() {
           </h1>
           <p className="text-sm text-ink-muted">
             {user?.must_change_password
-              ? 'Kata sandi Anda telah direset oleh admin. Buat kata sandi baru (minimal 10 karakter) sebelum melanjutkan.'
-              : 'Perbarui kata sandi akun lokal Anda (minimal 10 karakter dan tidak mengandung username).'}
+              ? 'Kata sandi Anda telah direset oleh admin. Buat kata sandi baru sesuai kebijakan keamanan sebelum melanjutkan.'
+              : 'Perbarui kata sandi akun lokal Anda sesuai kebijakan keamanan dan tidak mengandung username.'}
           </p>
         </div>
 
@@ -91,11 +104,16 @@ export default function ChangePasswordPage() {
               id="new-password"
               type="password"
               autoComplete="new-password"
+              minLength={MIN_PASSWORD_LENGTH}
+              maxLength={MAX_PASSWORD_BYTES}
               value={newPassword}
               onChange={(e) => setNewPassword(e.target.value)}
-              maxLength={72}
+              aria-describedby="change-password-hint"
               className="min-h-11 w-full rounded-lg border border-line-strong bg-surface-elevated px-3 py-2.5 text-sm text-ink focus:border-brand"
             />
+            <p id="change-password-hint" className="mt-1.5 text-xs text-ink-muted">
+              {PASSWORD_RULES_HINT}
+            </p>
           </div>
 
           <div>
@@ -106,22 +124,20 @@ export default function ChangePasswordPage() {
               id="confirm-password"
               type="password"
               autoComplete="new-password"
+              minLength={MIN_PASSWORD_LENGTH}
+              maxLength={MAX_PASSWORD_BYTES}
               value={confirmPassword}
               onChange={(e) => setConfirmPassword(e.target.value)}
-              maxLength={72}
               className="min-h-11 w-full rounded-lg border border-line-strong bg-surface-elevated px-3 py-2.5 text-sm text-ink focus:border-brand"
             />
           </div>
 
-          {error && (
-            <div
-              role="alert"
-              className="flex items-start gap-2.5 rounded-lg bg-status-down-bg p-3 text-xs font-medium text-status-down ring-1 ring-inset ring-status-down-border"
-            >
-              <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
-              <span>{error}</span>
-            </div>
-          )}
+          <ErrorAlert
+            message={error}
+            trigger={errorTrigger}
+            icon="alert-circle"
+            className="gap-2.5 p-3 text-xs"
+          />
 
           <div className="flex items-center gap-3 pt-1">
             <button

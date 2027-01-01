@@ -7,10 +7,10 @@ import {
   Play,
   ShieldAlert,
   Ticket,
-  XCircle,
 } from 'lucide-react';
 import { useState } from 'react';
 import { Link, useParams } from 'react-router';
+import ErrorAlert from '../components/ui/ErrorAlert';
 import { useToast } from '../components/ui/Toast';
 import { useAuth } from '../features/auth/AuthContext';
 import HealthStatusBadge from '../features/monitoring/HealthStatusBadge';
@@ -27,7 +27,8 @@ import CreateTicketModal from '../features/tickets/CreateTicketModal';
 import { canCreateTicket } from '../features/tickets/permissions';
 import { useTicketsQuery } from '../features/tickets/queries';
 import type { TicketDetail, TicketPrefill } from '../features/tickets/types';
-import { ApiError } from '../lib/api-client';
+import { useErrorAlert } from '../hooks/useScrollToError';
+import { getFriendlyErrorMessage } from '../lib/error-messages';
 import { formatDateWIB, formatObservationTime } from '../lib/format-date';
 import { toSafeExternalUrl } from '../lib/safe-url';
 
@@ -108,7 +109,11 @@ export default function ServiceDetailPage() {
   const { showToast } = useToast();
 
   const [page, setPage] = useState(1);
-  const [actionError, setActionError] = useState<string | null>(null);
+  const {
+    error: actionError,
+    errorTrigger: actionErrorTrigger,
+    setError: setActionError,
+  } = useErrorAlert();
   const [ticketPrefill, setTicketPrefill] = useState<TicketPrefill | null>(null);
 
   const serviceQuery = useServiceDetailQuery(serviceId);
@@ -142,7 +147,7 @@ export default function ServiceDetailPage() {
       );
       setPage(1);
     } catch (err) {
-      setActionError(err instanceof ApiError ? err.message : 'Gagal menjalankan pengecekan layanan.');
+      setActionError(getFriendlyErrorMessage(err, 'Gagal menjalankan pengecekan layanan.'));
     }
   }
 
@@ -155,12 +160,10 @@ export default function ServiceDetailPage() {
         >
           <ArrowLeft className="h-4 w-4" aria-hidden="true" /> Kembali ke Katalog Layanan
         </Link>
-        <div
-          role="alert"
-          className="rounded-xl border border-status-down-border bg-status-down-bg p-6 text-sm font-medium text-status-down"
-        >
-          ID layanan tidak valid.
-        </div>
+        <ErrorAlert
+          message="ID layanan tidak valid."
+          className="rounded-xl border border-status-down-border p-6 ring-0"
+        />
       </div>
     );
   }
@@ -180,12 +183,9 @@ export default function ServiceDetailPage() {
     );
   }
 
-  const serviceError =
-    serviceQuery.error instanceof ApiError
-      ? serviceQuery.error.message
-      : serviceQuery.isError
-        ? 'Gagal memuat detail layanan.'
-        : null;
+  const serviceError = serviceQuery.isError
+    ? getFriendlyErrorMessage(serviceQuery.error, 'Gagal memuat detail layanan.')
+    : null;
 
   if (!service) {
     return (
@@ -196,23 +196,20 @@ export default function ServiceDetailPage() {
         >
           <ArrowLeft className="h-4 w-4" aria-hidden="true" /> Kembali ke Katalog Layanan
         </Link>
-        <div
-          role="alert"
-          className="rounded-xl border border-status-down-border bg-status-down-bg p-6 text-sm font-medium text-status-down"
-        >
-          {serviceError ?? 'Layanan tidak ditemukan.'}
-        </div>
+        <ErrorAlert
+          message={serviceError ?? 'Layanan tidak ditemukan.'}
+          trigger={serviceQuery.errorUpdatedAt}
+          className="rounded-xl border border-status-down-border p-6 ring-0"
+        />
       </div>
     );
   }
 
-  const historyError =
-    historyQuery.error instanceof ApiError
-      ? historyQuery.error.message
-      : historyQuery.isError
-        ? 'Gagal memuat riwayat pengecekan.'
-        : null;
+  const historyError = historyQuery.isError
+    ? getFriendlyErrorMessage(historyQuery.error, 'Gagal memuat riwayat pengecekan.')
+    : null;
   const error = actionError ?? historyError;
+  const errorTrigger = actionError ? actionErrorTrigger : historyQuery.errorUpdatedAt;
 
   const latest = page === 1 && history.length > 0 ? (history[0] ?? null) : null;
   const sslDays = latest?.ssl_days_remaining ?? service.last_ssl_days_remaining;
@@ -340,15 +337,7 @@ export default function ServiceDetailPage() {
         </div>
       </div>
 
-      {error && (
-        <div
-          role="alert"
-          className="flex items-start gap-2 rounded-lg bg-status-down-bg px-4 py-3 text-sm font-medium text-status-down ring-1 ring-inset ring-status-down-border"
-        >
-          <XCircle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
-          <span>{error}</span>
-        </div>
-      )}
+      <ErrorAlert message={error} trigger={errorTrigger} icon="x-circle" />
 
       {latest && latest.anomaly_flags.length > 0 && (
         <section

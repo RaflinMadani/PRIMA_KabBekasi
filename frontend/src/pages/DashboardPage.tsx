@@ -1,6 +1,7 @@
 import { useQueryClient } from '@tanstack/react-query';
-import { Loader2, Play, RefreshCw, XCircle } from 'lucide-react';
+import { Loader2, Play, RefreshCw } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
+import ErrorAlert from '../components/ui/ErrorAlert';
 import { useToast } from '../components/ui/Toast';
 import { useAuth } from '../features/auth/AuthContext';
 import { useHygieneSummaryQuery } from '../features/hygiene/queries';
@@ -21,7 +22,8 @@ import {
   downloadTicketsReportCsv,
   fetchTicketsReportJson,
 } from '../features/reports/api';
-import { ApiError } from '../lib/api-client';
+import { useErrorAlert } from '../hooks/useScrollToError';
+import { getFriendlyErrorMessage } from '../lib/error-messages';
 import { formatDateTimeWIB, formatObservationTime } from '../lib/format-date';
 import { queryKeys } from '../lib/query-keys';
 
@@ -32,7 +34,11 @@ export default function DashboardPage() {
   const canRunAll = user?.role === 'admin_kominfo' || user?.role === 'tim_csirt';
 
   const [exporting, setExporting] = useState<DashboardExportKind | null>(null);
-  const [actionError, setActionError] = useState<string | null>(null);
+  const {
+    error: actionError,
+    errorTrigger: actionErrorTrigger,
+    setError: setActionError,
+  } = useErrorAlert();
   const [pollingActive, setPollingActive] = useState(false);
 
   const dashboardQuery = useDashboardSummaryQuery();
@@ -92,7 +98,7 @@ export default function DashboardPage() {
       }
     } catch (err) {
       setActionError(
-        err instanceof ApiError ? err.message : 'Gagal memulai pengecekan seluruh layanan.',
+        getFriendlyErrorMessage(err, 'Gagal memulai pengecekan seluruh layanan.'),
       );
       void dashboardQuery.refetch();
     }
@@ -113,7 +119,7 @@ export default function DashboardPage() {
         showToast('Ekspor CSV daftar tiket selesai.', 'success');
       }
     } catch (err) {
-      setActionError(err instanceof ApiError ? err.message : 'Gagal mengekspor laporan CSV.');
+      setActionError(getFriendlyErrorMessage(err, 'Gagal mengekspor laporan CSV.'));
     } finally {
       setExporting(null);
     }
@@ -143,8 +149,10 @@ export default function DashboardPage() {
       });
       showToast(`Ekspor PDF selesai (${filename}).`, 'success');
     } catch (err) {
-      const message =
-        err instanceof ApiError ? err.message : 'Gagal membuat file PDF laporan eksekutif.';
+      const message = getFriendlyErrorMessage(
+        err,
+        'Gagal membuat file PDF laporan eksekutif.',
+      );
       setActionError(message);
       showToast(message, 'error');
     } finally {
@@ -153,13 +161,14 @@ export default function DashboardPage() {
   }
 
   const loading = dashboardQuery.isPending || dashboardQuery.isFetching;
-  const queryError =
-    dashboardQuery.error instanceof ApiError
-      ? dashboardQuery.error.message
-      : dashboardQuery.isError
-        ? 'Gagal memuat ringkasan dashboard monitoring.'
-        : null;
+  const queryError = dashboardQuery.isError
+    ? getFriendlyErrorMessage(
+        dashboardQuery.error,
+        'Gagal memuat ringkasan dashboard monitoring.',
+      )
+    : null;
   const error = actionError ?? queryError;
+  const errorTrigger = actionError ? actionErrorTrigger : dashboardQuery.errorUpdatedAt;
 
   const progressPct =
     batch && batch.total > 0 ? Math.min(100, Math.round((batch.completed / batch.total) * 100)) : 0;
@@ -285,15 +294,7 @@ export default function DashboardPage() {
         </section>
       )}
 
-      {error && (
-        <div
-          role="alert"
-          className="flex items-start gap-2 rounded-lg bg-status-down-bg px-4 py-3 text-sm font-medium text-status-down ring-1 ring-inset ring-status-down-border print:hidden"
-        >
-          <XCircle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
-          <span>{error}</span>
-        </div>
-      )}
+      <ErrorAlert message={error} trigger={errorTrigger} icon="x-circle" className="print:hidden" />
 
       <section aria-label="Ringkasan KPI Monitoring" className="grid grid-cols-1 gap-5 lg:grid-cols-12">
         <DashboardTelemetryPanel summary={summary} />

@@ -1,6 +1,7 @@
 import { useQueryClient } from '@tanstack/react-query';
-import { RefreshCw, XCircle } from 'lucide-react';
+import { RefreshCw } from 'lucide-react';
 import { useCallback, useEffect, useRef, useState } from 'react';
+import ErrorAlert from '../components/ui/ErrorAlert';
 import { useToast } from '../components/ui/Toast';
 import { useAuth } from '../features/auth/AuthContext';
 import HygieneIssuesSection from '../features/hygiene/components/HygieneIssuesSection';
@@ -20,7 +21,8 @@ import CreateTicketModal from '../features/tickets/CreateTicketModal';
 import { canCreateTicket, canEditServiceByRole } from '../features/tickets/permissions';
 import type { TicketDetail, TicketPrefill } from '../features/tickets/types';
 import { useDebouncedValue } from '../hooks/useDebouncedValue';
-import { ApiError } from '../lib/api-client';
+import { useErrorAlert } from '../hooks/useScrollToError';
+import { getFriendlyErrorMessage } from '../lib/error-messages';
 import { formatObservationTime } from '../lib/format-date';
 import { queryKeys } from '../lib/query-keys';
 
@@ -36,7 +38,11 @@ export default function DataHygienePage() {
   const debouncedSearch = useDebouncedValue(searchInput.trim(), 300);
   const [page, setPage] = useState(1);
 
-  const [actionError, setActionError] = useState<string | null>(null);
+  const {
+    error: actionError,
+    errorTrigger: actionErrorTrigger,
+    setError: setActionError,
+  } = useErrorAlert();
   const [editingService, setEditingService] = useState<ServiceItem | null>(null);
   const [loadingEditId, setLoadingEditId] = useState<number | null>(null);
   const [ticketPrefill, setTicketPrefill] = useState<TicketPrefill | null>(null);
@@ -83,7 +89,7 @@ export default function DataHygienePage() {
       setEditingService(res.data);
     } catch (err) {
       setActionError(
-        err instanceof ApiError ? err.message : 'Gagal memuat detail layanan untuk diedit.',
+        getFriendlyErrorMessage(err, 'Gagal memuat detail layanan untuk diedit.'),
       );
     } finally {
       setLoadingEditId(null);
@@ -156,17 +162,16 @@ export default function DataHygienePage() {
 
   const summaryLoading = summaryQuery.isPending || summaryQuery.isFetching;
   const issuesLoading = issuesQuery.isPending;
-  const queryError =
-    summaryQuery.error instanceof ApiError
-      ? summaryQuery.error.message
-      : issuesQuery.error instanceof ApiError
-        ? issuesQuery.error.message
-        : summaryQuery.isError
-          ? 'Gagal memuat ringkasan Data Hygiene.'
-          : issuesQuery.isError
-            ? 'Gagal memuat daftar temuan Data Hygiene.'
-            : null;
+  const queryError = summaryQuery.isError
+    ? getFriendlyErrorMessage(summaryQuery.error, 'Gagal memuat ringkasan Data Hygiene.')
+    : issuesQuery.isError
+      ? getFriendlyErrorMessage(issuesQuery.error, 'Gagal memuat daftar temuan Data Hygiene.')
+      : null;
   const error = actionError ?? queryError;
+  const queryErrorTrigger = summaryQuery.isError
+    ? summaryQuery.errorUpdatedAt
+    : issuesQuery.errorUpdatedAt;
+  const errorTrigger = actionError ? actionErrorTrigger : queryErrorTrigger;
   const hasActiveFilter = Boolean(issueType || opdName || debouncedSearch);
   const opdOptions = summary?.opd_rankings.map((r) => r.opd_name) ?? [];
 
@@ -201,15 +206,7 @@ export default function DataHygienePage() {
         </button>
       </div>
 
-      {error && (
-        <div
-          role="alert"
-          className="flex items-start gap-2 rounded-lg bg-status-down-bg px-4 py-3 text-sm font-medium text-status-down ring-1 ring-inset ring-status-down-border"
-        >
-          <XCircle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
-          <span>{error}</span>
-        </div>
-      )}
+      <ErrorAlert message={error} trigger={errorTrigger} icon="x-circle" />
 
       <HygieneSummaryCards
         summary={summary}

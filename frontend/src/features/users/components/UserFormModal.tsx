@@ -1,9 +1,19 @@
-import { AlertCircle, Loader2, X } from 'lucide-react';
+import { Loader2, X } from 'lucide-react';
 import { useEffect, useState, type FormEvent } from 'react';
-import { ApiError } from '../../../lib/api-client';
+import ErrorAlert from '../../../components/ui/ErrorAlert';
+import { useErrorAlert } from '../../../hooks/useScrollToError';
+import { getFriendlyErrorMessage } from '../../../lib/error-messages';
 import type { UserRole } from '../../auth/types';
 import { useCreateUserMutation, useUpdateUserMutation } from '../queries';
 import type { UserRecord } from '../types';
+import {
+  EMAIL_DOMAIN_HINT,
+  MAX_PASSWORD_BYTES,
+  MIN_PASSWORD_LENGTH,
+  PASSWORD_RULES_HINT,
+  validateAllowedEmail,
+  validatePassword,
+} from '../validation';
 
 interface UserFormModalProps {
   open: boolean;
@@ -35,7 +45,7 @@ export default function UserFormModal({
   const [role, setRole] = useState<UserRole>('operator_opd');
   const [opdName, setOpdName] = useState('');
   const [password, setPassword] = useState('');
-  const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const { error: errorMsg, errorTrigger, setError: setErrorMsg } = useErrorAlert();
 
   useEffect(() => {
     if (!open) return;
@@ -78,8 +88,18 @@ export default function UserFormModal({
     activeAdminCount <= 1;
   const lockRoleToAdmin = isSelf || isLastActiveAdmin;
 
+  const isDirty = isEdit
+    ? fullName.trim() !== editingUser.full_name.trim() ||
+      email.trim().toLowerCase() !== (editingUser.email ?? '').trim().toLowerCase() ||
+      role !== editingUser.role ||
+      opdName.trim() !== (editingUser.opd_name ?? '').trim()
+    : true;
+
   async function handleSubmit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
+    if (isEdit && !isDirty) {
+      return;
+    }
     setErrorMsg(null);
 
     const cleanFullName = fullName.trim();
@@ -88,6 +108,11 @@ export default function UserFormModal({
 
     if (!cleanFullName) {
       setErrorMsg('Nama lengkap wajib diisi.');
+      return;
+    }
+    const emailError = validateAllowedEmail(email);
+    if (emailError) {
+      setErrorMsg(emailError);
       return;
     }
     if (role === 'operator_opd' && !cleanOpd) {
@@ -113,8 +138,9 @@ export default function UserFormModal({
           setErrorMsg('Username harus 3-50 karakter (huruf kecil, angka, titik, atau garis bawah).');
           return;
         }
-        if (password.length < 8) {
-          setErrorMsg('Kata sandi minimal 8 karakter.');
+        const passwordError = validatePassword(password, cleanUsername);
+        if (passwordError) {
+          setErrorMsg(passwordError);
           return;
         }
 
@@ -130,11 +156,9 @@ export default function UserFormModal({
       }
       onClose();
     } catch (err) {
-      if (err instanceof ApiError) {
-        setErrorMsg(err.message);
-      } else {
-        setErrorMsg('Gagal menyimpan data pengguna. Coba lagi beberapa saat.');
-      }
+      setErrorMsg(
+        getFriendlyErrorMessage(err, 'Gagal menyimpan data pengguna. Coba lagi beberapa saat.'),
+      );
     }
   }
 
@@ -161,16 +185,13 @@ export default function UserFormModal({
           </button>
         </div>
 
-        <form onSubmit={handleSubmit} className="flex-1 space-y-4 overflow-y-auto px-5 py-4">
-          {errorMsg && (
-            <div
-              role="alert"
-              className="flex items-start gap-2.5 rounded-lg border border-status-down-border bg-status-down-bg p-3 text-sm text-status-down"
-            >
-              <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
-              <span>{errorMsg}</span>
-            </div>
-          )}
+        <form onSubmit={handleSubmit} noValidate className="flex-1 space-y-4 overflow-y-auto px-5 py-4">
+          <ErrorAlert
+            message={errorMsg}
+            trigger={errorTrigger}
+            icon="alert-circle"
+            className="gap-2.5 p-3 font-normal"
+          />
 
           {!isEdit && (
             <div>
@@ -210,7 +231,7 @@ export default function UserFormModal({
 
           <div>
             <label htmlFor="user-email" className="mb-1 block text-xs font-semibold text-ink">
-              Email Dinas (Opsional)
+              Email (Opsional)
             </label>
             <input
               id="user-email"
@@ -218,9 +239,13 @@ export default function UserFormModal({
               maxLength={160}
               value={email}
               onChange={(e) => setEmail(e.target.value)}
-              placeholder="nama@bekasikab.go.id"
+              aria-describedby="user-email-hint"
+              placeholder="nama@bekasikab.go.id atau nama@gmail.com"
               className="min-h-10 w-full rounded-lg border border-line bg-surface-elevated px-3 py-2 text-sm text-ink focus:border-brand"
             />
+            <p id="user-email-hint" className="mt-1 text-xs text-ink-muted">
+              {EMAIL_DOMAIN_HINT}
+            </p>
           </div>
 
           <div>
@@ -283,13 +308,17 @@ export default function UserFormModal({
                 id="user-password"
                 type="password"
                 required
-                minLength={8}
-                maxLength={72}
+                minLength={MIN_PASSWORD_LENGTH}
+                maxLength={MAX_PASSWORD_BYTES}
                 value={password}
                 onChange={(e) => setPassword(e.target.value)}
-                placeholder="Minimal 8 karakter"
+                aria-describedby="user-password-hint"
+                placeholder={`Minimal ${MIN_PASSWORD_LENGTH} karakter`}
                 className="min-h-10 w-full rounded-lg border border-line bg-surface-elevated px-3 py-2 text-sm text-ink focus:border-brand"
               />
+              <p id="user-password-hint" className="mt-1 text-xs text-ink-muted">
+                {PASSWORD_RULES_HINT}
+              </p>
             </div>
           )}
 
@@ -304,8 +333,8 @@ export default function UserFormModal({
             </button>
             <button
               type="submit"
-              disabled={isSaving}
-              className="inline-flex min-h-10 items-center gap-2 rounded-lg bg-brand px-4 py-2 text-sm font-semibold text-white transition-colors hover:bg-brand-hover disabled:opacity-60"
+              disabled={isSaving || (isEdit && !isDirty)}
+              className="inline-flex min-h-10 items-center gap-2 rounded-lg bg-brand px-4 py-2 text-sm font-semibold text-white transition-colors hover:bg-brand-hover disabled:cursor-not-allowed disabled:opacity-60"
             >
               {isSaving && <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />}
               <span>{isEdit ? 'Simpan Perubahan' : 'Buat Akun'}</span>

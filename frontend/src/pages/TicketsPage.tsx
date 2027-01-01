@@ -1,6 +1,7 @@
-import { Download, Loader2, Plus, RefreshCw, XCircle } from 'lucide-react';
+import { Download, Loader2, Plus, RefreshCw } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { useSearchParams } from 'react-router';
+import ErrorAlert from '../components/ui/ErrorAlert';
 import { useToast } from '../components/ui/Toast';
 import { useAuth } from '../features/auth/AuthContext';
 import { downloadTicketsReportCsv } from '../features/reports/api';
@@ -18,7 +19,8 @@ import type {
   TicketStatus,
 } from '../features/tickets/types';
 import { useDebouncedValue } from '../hooks/useDebouncedValue';
-import { ApiError } from '../lib/api-client';
+import { useErrorAlert } from '../hooks/useScrollToError';
+import { getFriendlyErrorMessage } from '../lib/error-messages';
 
 export default function TicketsPage() {
   const { user } = useAuth();
@@ -41,7 +43,11 @@ export default function TicketsPage() {
   const [page, setPage] = useState(1);
 
   const [exporting, setExporting] = useState(false);
-  const [actionError, setActionError] = useState<string | null>(null);
+  const {
+    error: actionError,
+    errorTrigger: actionErrorTrigger,
+    setError: setActionError,
+  } = useErrorAlert();
   const [createOpen, setCreateOpen] = useState(false);
 
   useEffect(() => {
@@ -80,7 +86,7 @@ export default function TicketsPage() {
       });
       showToast('Ekspor CSV daftar tiket selesai.', 'success');
     } catch (err) {
-      setActionError(err instanceof ApiError ? err.message : 'Gagal mengekspor laporan CSV tiket.');
+      setActionError(getFriendlyErrorMessage(err, 'Gagal mengekspor laporan CSV tiket.'));
     } finally {
       setExporting(false);
     }
@@ -106,13 +112,11 @@ export default function TicketsPage() {
     setPage(1);
   }
 
-  const queryError =
-    ticketsQuery.error instanceof ApiError
-      ? ticketsQuery.error.message
-      : ticketsQuery.isError
-        ? 'Gagal memuat daftar tiket.'
-        : null;
+  const queryError = ticketsQuery.isError
+    ? getFriendlyErrorMessage(ticketsQuery.error, 'Gagal memuat daftar tiket.')
+    : null;
   const error = actionError ?? queryError;
+  const errorTrigger = actionError ? actionErrorTrigger : ticketsQuery.errorUpdatedAt;
   const hasActiveFilter = Boolean(
     status || priority || category || source || escalatedCSIRT || opdName || debouncedSearch,
   );
@@ -175,15 +179,7 @@ export default function TicketsPage() {
         </div>
       </div>
 
-      {error && (
-        <div
-          role="alert"
-          className="flex items-start gap-2 rounded-lg bg-status-down-bg px-4 py-3 text-sm font-medium text-status-down ring-1 ring-inset ring-status-down-border"
-        >
-          <XCircle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
-          <span>{error}</span>
-        </div>
-      )}
+      <ErrorAlert message={error} trigger={errorTrigger} icon="x-circle" />
 
       <TicketsSummaryAndFilterBar
         summary={meta?.summary}

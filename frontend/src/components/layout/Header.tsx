@@ -13,6 +13,7 @@ import { useNavigate } from 'react-router';
 import { useAuth } from '../../features/auth/AuthContext';
 import { ROLE_LABELS } from '../../features/auth/types';
 import { useHealth } from '../../features/health/useHealth';
+import { getFriendlyErrorMessage } from '../../lib/error-messages';
 
 interface HeaderProps {
   sidebarOpen: boolean;
@@ -58,13 +59,17 @@ function ServerStatusPill() {
       </span>
     );
   } else if (state.status === 'error') {
+    const errorMessage = getFriendlyErrorMessage(
+      state.error,
+      'Tidak dapat memeriksa status server.',
+    );
     indicator = (
       <span
         className="inline-flex min-w-0 items-center gap-1.5 text-xs font-medium text-status-down"
-        title={state.error.message}
+        title={errorMessage}
       >
         <XCircle className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-        <span className="truncate">{state.error.message}</span>
+        <span className="truncate">{errorMessage}</span>
       </span>
     );
   }

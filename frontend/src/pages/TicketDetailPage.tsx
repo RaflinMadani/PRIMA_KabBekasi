@@ -1,6 +1,7 @@
-import { ArrowLeft, Loader2, ShieldAlert, XCircle } from 'lucide-react';
+import { ArrowLeft, Loader2, ShieldAlert } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { Link, useParams } from 'react-router';
+import ErrorAlert from '../components/ui/ErrorAlert';
 import { useToast } from '../components/ui/Toast';
 import { useAuth } from '../features/auth/AuthContext';
 import TicketAuditTimeline from '../features/tickets/components/TicketAuditTimeline';
@@ -23,7 +24,8 @@ import {
   type TicketPriority,
   type TicketStatus,
 } from '../features/tickets/types';
-import { ApiError } from '../lib/api-client';
+import { useErrorAlert } from '../hooks/useScrollToError';
+import { getFriendlyErrorMessage } from '../lib/error-messages';
 
 export default function TicketDetailPage() {
   const { id } = useParams();
@@ -32,7 +34,11 @@ export default function TicketDetailPage() {
   const { user } = useAuth();
   const { showToast } = useToast();
 
-  const [actionError, setActionError] = useState<string | null>(null);
+  const {
+    error: actionError,
+    errorTrigger: actionErrorTrigger,
+    setError: setActionError,
+  } = useErrorAlert();
   const [statusNote, setStatusNote] = useState('');
   const [showEscalateBox, setShowEscalateBox] = useState(false);
   const [escalateNote, setEscalateNote] = useState('');
@@ -65,12 +71,10 @@ export default function TicketDetailPage() {
         >
           <ArrowLeft className="h-4 w-4" aria-hidden="true" /> Kembali ke Daftar Tiket
         </Link>
-        <div
-          role="alert"
-          className="rounded-xl border border-status-down-border bg-status-down-bg p-6 text-sm font-medium text-status-down"
-        >
-          ID tiket tidak valid.
-        </div>
+        <ErrorAlert
+          message="ID tiket tidak valid."
+          className="rounded-xl border border-status-down-border p-6 ring-0"
+        />
       </div>
     );
   }
@@ -90,12 +94,9 @@ export default function TicketDetailPage() {
     );
   }
 
-  const queryError =
-    ticketQuery.error instanceof ApiError
-      ? ticketQuery.error.message
-      : ticketQuery.isError
-        ? 'Gagal memuat detail tiket.'
-        : null;
+  const queryError = ticketQuery.isError
+    ? getFriendlyErrorMessage(ticketQuery.error, 'Gagal memuat detail tiket.')
+    : null;
 
   if (!ticket) {
     return (
@@ -106,12 +107,11 @@ export default function TicketDetailPage() {
         >
           <ArrowLeft className="h-4 w-4" aria-hidden="true" /> Kembali ke Daftar Tiket
         </Link>
-        <div
-          role="alert"
-          className="rounded-xl border border-status-down-border bg-status-down-bg p-6 text-sm font-medium text-status-down"
-        >
-          {queryError ?? 'Tiket tidak ditemukan.'}
-        </div>
+        <ErrorAlert
+          message={queryError ?? 'Tiket tidak ditemukan.'}
+          trigger={ticketQuery.errorUpdatedAt}
+          className="rounded-xl border border-status-down-border p-6 ring-0"
+        />
       </div>
     );
   }
@@ -124,6 +124,7 @@ export default function TicketDetailPage() {
   const canEditMeta = perms.canEditPriority || perms.canAssign;
   const isClosed = perms.isClosed;
   const error = actionError ?? queryError;
+  const errorTrigger = actionError ? actionErrorTrigger : ticketQuery.errorUpdatedAt;
 
   function showSuccess(msg: string) {
     setActionError(null);
@@ -146,7 +147,7 @@ export default function TicketDetailPage() {
       setStatusNote('');
       showSuccess(`Status tiket berhasil diubah ke ${TICKET_STATUS_LABELS[nextStatus]}.`);
     } catch (err) {
-      setActionError(err instanceof ApiError ? err.message : 'Gagal memperbarui status tiket.');
+      setActionError(getFriendlyErrorMessage(err, 'Gagal memperbarui status tiket.'));
     }
   }
 
@@ -169,7 +170,7 @@ export default function TicketDetailPage() {
       showSuccess('Tiket berhasil dieskalasi ke BEKASIKAB-CSIRT.');
     } catch (err) {
       setActionError(
-        err instanceof ApiError ? err.message : 'Gagal mengeskalasi tiket ke BEKASIKAB-CSIRT.',
+        getFriendlyErrorMessage(err, 'Gagal mengeskalasi tiket ke BEKASIKAB-CSIRT.'),
       );
     }
   }
@@ -194,7 +195,7 @@ export default function TicketDetailPage() {
       showSuccess('Prioritas / penanggung jawab tiket berhasil diperbarui.');
     } catch (err) {
       setActionError(
-        err instanceof ApiError ? err.message : 'Gagal memperbarui prioritas atau penanggung jawab.',
+        getFriendlyErrorMessage(err, 'Gagal memperbarui prioritas atau penanggung jawab.'),
       );
     }
   }
@@ -209,7 +210,7 @@ export default function TicketDetailPage() {
       setCommentNote('');
       showSuccess('Catatan tindak lanjut berhasil ditambahkan.');
     } catch (err) {
-      setActionError(err instanceof ApiError ? err.message : 'Gagal menambahkan catatan tindak lanjut.');
+      setActionError(getFriendlyErrorMessage(err, 'Gagal menambahkan catatan tindak lanjut.'));
     }
   }
 
@@ -257,15 +258,7 @@ export default function TicketDetailPage() {
         )}
       </div>
 
-      {error && (
-        <div
-          role="alert"
-          className="flex items-start gap-2 rounded-lg bg-status-down-bg px-4 py-3 text-sm font-medium text-status-down ring-1 ring-inset ring-status-down-border"
-        >
-          <XCircle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
-          <span>{error}</span>
-        </div>
-      )}
+      <ErrorAlert message={error} trigger={errorTrigger} icon="x-circle" />
 
       {showEscalateBox && canEscalateToCSIRT && (
         <section className="rounded-xl border border-status-anomaly-border bg-status-anomaly-bg p-5">

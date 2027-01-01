@@ -135,7 +135,7 @@ test.describe('RBAC Multi-Role — operator_opd', () => {
     );
     expect(closeAttemptRes.status()).toBe(403);
 
-    // 5. API Notifikasi Telegram & Manajemen User wajib mengembalikan 403 Forbidden
+    // 5. API Notifikasi Telegram & Manajemen Pengguna wajib mengembalikan 403 Forbidden
     const tgStatusRes = await request.get(`${API_BASE_URL}/notifications/telegram/status`);
     expect(tgStatusRes.status()).toBe(403);
 
@@ -144,7 +144,7 @@ test.describe('RBAC Multi-Role — operator_opd', () => {
     });
     expect(tgTestRes.status()).toBe(403);
 
-    await expect(page.getByRole('link', { name: 'Manajemen User' })).toHaveCount(0);
+    await expect(page.getByRole('link', { name: 'Manajemen Pengguna' })).toHaveCount(0);
     const usersRes = await request.get(`${API_BASE_URL}/users`);
     expect(usersRes.status()).toBe(403);
   });
@@ -255,13 +255,13 @@ test.describe('RBAC Multi-Role — tim_csirt', () => {
     await page.getByRole('button', { name: 'Tutup Tiket (Closed)' }).click();
     await expect(page.getByText(/Tiket ini telah berstatus/)).toBeVisible();
 
-    // 5. API Notifikasi Telegram & Manajemen User wajib mengembalikan 403 Forbidden
+    // 5. API Notifikasi Telegram & Manajemen Pengguna wajib mengembalikan 403 Forbidden
     const tgTestRes = await request.post(`${API_BASE_URL}/notifications/telegram/test`, {
       headers: CSRF_HEADERS,
     });
     expect(tgTestRes.status()).toBe(403);
 
-    await expect(page.getByRole('link', { name: 'Manajemen User' })).toHaveCount(0);
+    await expect(page.getByRole('link', { name: 'Manajemen Pengguna' })).toHaveCount(0);
     const usersRes = await request.get(`${API_BASE_URL}/users`);
     expect(usersRes.status()).toBe(403);
   });

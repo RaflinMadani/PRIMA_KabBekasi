@@ -1,8 +1,16 @@
-import { AlertCircle, Loader2, X } from 'lucide-react';
+import { Loader2, X } from 'lucide-react';
 import { useEffect, useState, type FormEvent } from 'react';
-import { ApiError } from '../../../lib/api-client';
+import ErrorAlert from '../../../components/ui/ErrorAlert';
+import { useErrorAlert } from '../../../hooks/useScrollToError';
+import { getFriendlyErrorMessage } from '../../../lib/error-messages';
 import { useResetUserPasswordMutation } from '../queries';
 import type { UserRecord } from '../types';
+import {
+  MAX_PASSWORD_BYTES,
+  MIN_PASSWORD_LENGTH,
+  PASSWORD_RULES_HINT,
+  validatePassword,
+} from '../validation';
 
 interface ResetPasswordModalProps {
   user: UserRecord | null;
@@ -14,7 +22,7 @@ export default function ResetPasswordModal({ user, onClose, onSuccess }: ResetPa
   const resetMutation = useResetUserPasswordMutation();
   const [newPassword, setNewPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
-  const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const { error: errorMsg, errorTrigger, setError: setErrorMsg } = useErrorAlert();
 
   useEffect(() => {
     if (!user) return;
@@ -41,8 +49,9 @@ export default function ResetPasswordModal({ user, onClose, onSuccess }: ResetPa
     if (!user) return;
     setErrorMsg(null);
 
-    if (newPassword.length < 8) {
-      setErrorMsg('Kata sandi baru minimal 8 karakter.');
+    const passwordError = validatePassword(newPassword, user.username);
+    if (passwordError) {
+      setErrorMsg(passwordError);
       return;
     }
     if (newPassword !== confirmPassword) {
@@ -58,11 +67,7 @@ export default function ResetPasswordModal({ user, onClose, onSuccess }: ResetPa
       onSuccess(`Kata sandi akun @${user.username} berhasil diatur ulang.`);
       onClose();
     } catch (err) {
-      if (err instanceof ApiError) {
-        setErrorMsg(err.message);
-      } else {
-        setErrorMsg('Gagal mengatur ulang kata sandi.');
-      }
+      setErrorMsg(getFriendlyErrorMessage(err, 'Gagal mengatur ulang kata sandi.'));
     }
   }
 
@@ -89,21 +94,18 @@ export default function ResetPasswordModal({ user, onClose, onSuccess }: ResetPa
           </button>
         </div>
 
-        <form onSubmit={handleSubmit} className="space-y-4 px-5 py-4">
+        <form onSubmit={handleSubmit} noValidate className="space-y-4 px-5 py-4">
           <p className="text-sm text-ink-muted">
             Atur ulang kata sandi lokal untuk <strong className="text-ink">{user.full_name}</strong>{' '}
             (<span className="font-mono">@{user.username}</span>).
           </p>
 
-          {errorMsg && (
-            <div
-              role="alert"
-              className="flex items-start gap-2.5 rounded-lg border border-status-down-border bg-status-down-bg p-3 text-sm text-status-down"
-            >
-              <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
-              <span>{errorMsg}</span>
-            </div>
-          )}
+          <ErrorAlert
+            message={errorMsg}
+            trigger={errorTrigger}
+            icon="alert-circle"
+            className="gap-2.5 p-3 font-normal"
+          />
 
           <div>
             <label htmlFor="reset-new-password" className="mb-1 block text-xs font-semibold text-ink">
@@ -113,13 +115,17 @@ export default function ResetPasswordModal({ user, onClose, onSuccess }: ResetPa
               id="reset-new-password"
               type="password"
               required
-              minLength={8}
-              maxLength={72}
+              minLength={MIN_PASSWORD_LENGTH}
+              maxLength={MAX_PASSWORD_BYTES}
               value={newPassword}
               onChange={(e) => setNewPassword(e.target.value)}
-              placeholder="Minimal 8 karakter"
+              aria-describedby="reset-password-hint"
+              placeholder={`Minimal ${MIN_PASSWORD_LENGTH} karakter`}
               className="min-h-10 w-full rounded-lg border border-line bg-surface-elevated px-3 py-2 text-sm text-ink focus:border-brand"
             />
+            <p id="reset-password-hint" className="mt-1 text-xs text-ink-muted">
+              {PASSWORD_RULES_HINT}
+            </p>
           </div>
 
           <div>
@@ -130,8 +136,8 @@ export default function ResetPasswordModal({ user, onClose, onSuccess }: ResetPa
               id="reset-confirm-password"
               type="password"
               required
-              minLength={8}
-              maxLength={72}
+              minLength={MIN_PASSWORD_LENGTH}
+              maxLength={MAX_PASSWORD_BYTES}
               value={confirmPassword}
               onChange={(e) => setConfirmPassword(e.target.value)}
               placeholder="Ulangi kata sandi baru"

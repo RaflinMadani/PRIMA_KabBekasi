@@ -28,20 +28,39 @@ async function downloadCsv(path: string, fallbackFilename: string): Promise<void
     });
   } catch (err) {
     if (err instanceof DOMException && err.name === 'TimeoutError') {
-      throw new ApiError(ClientErrorCode.Timeout, 'Unduhan laporan CSV melewati batas waktu', 0);
+      throw new ApiError(
+        ClientErrorCode.Timeout,
+        'Permintaan memakan waktu terlalu lama. Silakan coba lagi beberapa saat lagi.',
+        0,
+      );
     }
-    throw new ApiError(ClientErrorCode.Network, 'Tidak dapat terhubung ke server API', 0);
+    throw new ApiError(
+      ClientErrorCode.Network,
+      'Tidak dapat terhubung ke server. Periksa koneksi internet Anda, lalu coba lagi.',
+      0,
+    );
   }
 
   if (!response.ok) {
+    const headerRequestId = response.headers.get('X-Request-Id')?.trim() || undefined;
     const payload = (await response.json().catch(() => null)) as {
-      error?: { code?: string; message?: string; details?: Record<string, unknown> };
+      error?: {
+        code?: string;
+        message?: string;
+        details?: Record<string, unknown>;
+        request_id?: string;
+      };
     } | null;
+    const requestId =
+      typeof payload?.error?.request_id === 'string' && payload.error.request_id.trim() !== ''
+        ? payload.error.request_id.trim()
+        : headerRequestId;
     throw new ApiError(
       payload?.error?.code ?? ClientErrorCode.InvalidResponse,
-      payload?.error?.message ?? `Gagal mengunduh laporan CSV (HTTP ${response.status})`,
+      payload?.error?.message ?? '',
       response.status,
       payload?.error?.details,
+      requestId,
     );
   }
 

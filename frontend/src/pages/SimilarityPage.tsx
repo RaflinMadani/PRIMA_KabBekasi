@@ -7,9 +7,9 @@ import {
   Loader2,
   Play,
   RefreshCw,
-  XCircle,
 } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
+import ErrorAlert from '../components/ui/ErrorAlert';
 import { useToast } from '../components/ui/Toast';
 import { useAuth } from '../features/auth/AuthContext';
 import { downloadSimilarityReportCsv } from '../features/reports/api';
@@ -35,7 +35,9 @@ import CreateTicketModal from '../features/tickets/CreateTicketModal';
 import { canCreateTicket } from '../features/tickets/permissions';
 import type { TicketDetail, TicketPrefill } from '../features/tickets/types';
 import { useDebouncedValue } from '../hooks/useDebouncedValue';
+import { useErrorAlert } from '../hooks/useScrollToError';
 import { ApiError } from '../lib/api-client';
+import { getFriendlyErrorMessage } from '../lib/error-messages';
 import { formatObservationTime } from '../lib/format-date';
 import { queryKeys } from '../lib/query-keys';
 
@@ -53,7 +55,11 @@ export default function SimilarityPage() {
   const [page, setPage] = useState(1);
 
   const [exportingCsv, setExportingCsv] = useState(false);
-  const [actionError, setActionError] = useState<string | null>(null);
+  const {
+    error: actionError,
+    errorTrigger: actionErrorTrigger,
+    setError: setActionError,
+  } = useErrorAlert();
   const [pollingActive, setPollingActive] = useState(false);
   const [reviewingPair, setReviewingPair] = useState<SimilarityPair | null>(null);
   const [ticketPrefill, setTicketPrefill] = useState<TicketPrefill | null>(null);
@@ -130,7 +136,7 @@ export default function SimilarityPage() {
         setPollingActive(true);
       }
       setActionError(
-        err instanceof ApiError ? err.message : 'Gagal menjalankan analisis kemiripan fungsi.',
+        getFriendlyErrorMessage(err, 'Gagal menjalankan analisis kemiripan fungsi.'),
       );
     }
   }
@@ -152,7 +158,7 @@ export default function SimilarityPage() {
       showToast('Ekspor CSV kemiripan layanan selesai.', 'success');
     } catch (err) {
       setActionError(
-        err instanceof ApiError ? err.message : 'Gagal mengekspor laporan CSV kemiripan layanan.',
+        getFriendlyErrorMessage(err, 'Gagal mengekspor laporan CSV kemiripan layanan.'),
       );
     } finally {
       setExportingCsv(false);
@@ -215,13 +221,11 @@ export default function SimilarityPage() {
   }
 
   const loading = pairsQuery.isPending;
-  const queryError =
-    pairsQuery.error instanceof ApiError
-      ? pairsQuery.error.message
-      : pairsQuery.isError
-        ? 'Gagal memuat pasangan kemiripan layanan.'
-        : null;
+  const queryError = pairsQuery.isError
+    ? getFriendlyErrorMessage(pairsQuery.error, 'Gagal memuat pasangan kemiripan layanan.')
+    : null;
   const error = actionError ?? queryError;
+  const errorTrigger = actionError ? actionErrorTrigger : pairsQuery.errorUpdatedAt;
   const hasActiveFilter = Boolean(category || reviewStatus || debouncedSearch);
 
   return (
@@ -303,15 +307,7 @@ export default function SimilarityPage() {
         </section>
       )}
 
-      {error && (
-        <div
-          role="alert"
-          className="flex items-start gap-2 rounded-lg bg-status-down-bg px-4 py-3 text-sm font-medium text-status-down ring-1 ring-inset ring-status-down-border"
-        >
-          <XCircle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
-          <span>{error}</span>
-        </div>
-      )}
+      <ErrorAlert message={error} trigger={errorTrigger} icon="x-circle" />
 
       <SimilarityKpiAndFilterBar
         summary={summary}

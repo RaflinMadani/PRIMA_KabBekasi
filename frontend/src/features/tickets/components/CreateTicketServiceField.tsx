@@ -1,5 +1,6 @@
 import { AlertTriangle, ArrowRight } from 'lucide-react';
-import type { RefObject } from 'react';
+import ErrorAlert from '../../../components/ui/ErrorAlert';
+import { useScrollToError } from '../../../hooks/useScrollToError';
 import type { ServiceItem } from '../../services/types';
 import type { TicketPrefill } from '../types';
 
@@ -16,8 +17,9 @@ interface CreateTicketServiceFieldProps {
   filteredServices: ServiceItem[];
   servicesLoading: boolean;
   conflict: DuplicateConflictInfo | null;
+  conflictTrigger?: number;
   error: string | null;
-  alertRef: RefObject<HTMLDivElement | null>;
+  errorTrigger?: number;
   onServiceChange: (nextId: number) => void;
   onServiceSearchChange: (value: string) => void;
   onOpenExistingTicket: () => void;
@@ -30,12 +32,14 @@ export default function CreateTicketServiceField({
   filteredServices,
   servicesLoading,
   conflict,
+  conflictTrigger,
   error,
-  alertRef,
+  errorTrigger,
   onServiceChange,
   onServiceSearchChange,
   onOpenExistingTicket,
 }: CreateTicketServiceFieldProps) {
+  const conflictRef = useScrollToError<HTMLDivElement>(conflict, conflictTrigger);
   const hasServiceSelect = Boolean(
     !prefill || (prefill.service_choices && prefill.service_choices.length > 1),
   );
@@ -44,8 +48,9 @@ export default function CreateTicketServiceField({
     <>
       {conflict && (
         <div
-          ref={alertRef}
+          ref={conflictRef}
           role="alert"
+          tabIndex={-1}
           className="rounded-xl border border-status-warn-border bg-status-warn-bg p-4 text-sm text-ink"
         >
           <div className="flex items-start gap-3">
@@ -77,15 +82,7 @@ export default function CreateTicketServiceField({
         </div>
       )}
 
-      {error && (
-        <div
-          ref={conflict ? undefined : alertRef}
-          role="alert"
-          className="rounded-lg bg-status-down-bg px-3.5 py-2.5 text-sm font-medium text-status-down ring-1 ring-inset ring-status-down-border"
-        >
-          {error}
-        </div>
-      )}
+      <ErrorAlert message={error} trigger={errorTrigger} />
 
       <div>
         <label

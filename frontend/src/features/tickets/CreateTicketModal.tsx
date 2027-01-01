@@ -1,7 +1,9 @@
 import { Loader2, Ticket, X } from 'lucide-react';
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { useNavigate } from 'react-router';
+import { useErrorAlert } from '../../hooks/useScrollToError';
 import { ApiError } from '../../lib/api-client';
+import { getFriendlyErrorMessage } from '../../lib/error-messages';
 import { useAuth } from '../auth/AuthContext';
 import { useServicesQuery } from '../services/queries';
 import CreateTicketEscalationFields from './components/CreateTicketEscalationFields';
@@ -54,11 +56,9 @@ export default function CreateTicketModal({
   const [escalateCSIRT, setEscalateCSIRT] = useState(false);
   const [assigneeId, setAssigneeId] = useState<string>('');
 
-  const [error, setError] = useState<string | null>(null);
+  const { error, errorTrigger, setError } = useErrorAlert();
   const [conflict, setConflict] = useState<DuplicateConflictInfo | null>(null);
-
-  const modalScrollRef = useRef<HTMLDivElement>(null);
-  const alertRef = useRef<HTMLDivElement>(null);
+  const [conflictTrigger, setConflictTrigger] = useState(0);
 
   const servicesQuery = useServicesQuery(
     {
@@ -75,18 +75,6 @@ export default function CreateTicketModal({
   const services = open && !prefill ? (servicesQuery.data?.data ?? []) : [];
   const assignees = assigneesQuery.data ?? [];
   const submitting = createTicketMutation.isPending;
-
-  function scrollToTopAlert() {
-    window.requestAnimationFrame(() => {
-      modalScrollRef.current?.scrollTo({ top: 0, behavior: 'smooth' });
-      alertRef.current?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
-    });
-  }
-
-  useEffect(() => {
-    if (!conflict && !error) return;
-    scrollToTopAlert();
-  }, [conflict, error]);
 
   useEffect(() => {
     if (!open) return;
@@ -149,12 +137,10 @@ export default function CreateTicketModal({
 
     if (!serviceId || serviceId <= 0) {
       setError('Silakan pilih layanan terdampak terlebih dahulu.');
-      scrollToTopAlert();
       return;
     }
     if (!title.trim()) {
       setError('Judul tiket wajib diisi.');
-      scrollToTopAlert();
       return;
     }
 
@@ -184,13 +170,15 @@ export default function CreateTicketModal({
         setConflict({
           id: existingId,
           code: existingCode || (existingId ? `#${existingId}` : ''),
-          message: err.message || 'Tiket aktif untuk layanan dan kategori ini sudah ada.',
+          message: getFriendlyErrorMessage(
+            err,
+            'Tiket aktif untuk layanan dan kategori ini sudah ada.',
+          ),
         });
-        scrollToTopAlert();
+        setConflictTrigger((prev) => prev + 1);
         return;
       }
-      setError(err instanceof ApiError ? err.message : 'Gagal membuat tiket baru.');
-      scrollToTopAlert();
+      setError(getFriendlyErrorMessage(err, 'Gagal membuat tiket baru.'));
     }
   }
 
@@ -212,7 +200,6 @@ export default function CreateTicketModal({
       }}
     >
       <div
-        ref={modalScrollRef}
         onClick={(e) => e.stopPropagation()}
         className="max-h-[90dvh] w-full max-w-2xl overflow-y-auto rounded-2xl border border-line bg-surface shadow-lg"
       >
@@ -247,8 +234,9 @@ export default function CreateTicketModal({
             filteredServices={filteredServices}
             servicesLoading={servicesQuery.isPending}
             conflict={conflict}
+            conflictTrigger={conflictTrigger}
             error={error}
-            alertRef={alertRef}
+            errorTrigger={errorTrigger}
             onServiceChange={(nextId) => {
               setServiceId(nextId);
               setConflict(null);
