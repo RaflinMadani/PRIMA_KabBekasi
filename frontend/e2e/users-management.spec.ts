@@ -20,7 +20,7 @@ test.describe('Manajemen User (Admin Kominfo)', () => {
     await page.getByLabel(/Kata Sandi Awal/i).fill('SandiUji2026!');
     await page.getByRole('button', { name: 'Buat Akun' }).click();
 
-    await expect(page.getByText(`@${localUsername}`)).toBeVisible();
+    await expect(page.getByText(`@${localUsername}`, { exact: true })).toBeVisible();
 
     // 2. Edit profil akun lokal
     const localRow = page.locator('tr', { hasText: `@${localUsername}` });

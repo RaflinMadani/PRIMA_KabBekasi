@@ -27,6 +27,7 @@ export default defineConfig({
   projects: [
     {
       name: 'setup',
+      dependencies: ['chromium-unauth'],
       testMatch: /auth\.setup\.ts/,
       use: { ...devices['Desktop Chrome'] },
     },
