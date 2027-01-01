@@ -20,38 +20,33 @@ var (
 	ErrUsernameExists = errors.New("username sudah digunakan")
 	// ErrEmailExists dikembalikan bila email sudah digunakan akun lain.
 	ErrEmailExists = errors.New("email sudah digunakan")
-	// ErrExternalSubjectExists dikembalikan bila external_subject_id SSO sudah terdaftar.
-	ErrExternalSubjectExists = errors.New("external_subject_id sudah digunakan")
 )
 
 // UserRecord merepresentasikan satu baris tabel users.
 type UserRecord struct {
-	ID                int64      `json:"id"`
-	Username          string     `json:"username"`
-	PasswordHash      *string    `json:"-"`
-	FullName          string     `json:"full_name"`
-	Email             *string    `json:"email"`
-	Role              string     `json:"role"`
-	OPDName           *string    `json:"opd_name"`
-	AuthProvider      string     `json:"auth_provider"`
-	ExternalSubjectID *string    `json:"external_subject_id"`
+	ID                 int64      `json:"id"`
+	Username           string     `json:"username"`
+	PasswordHash       *string    `json:"-"`
+	FullName           string     `json:"full_name"`
+	Email              *string    `json:"email"`
+	Role               string     `json:"role"`
+	OPDName            *string    `json:"opd_name"`
 	IsActive           bool       `json:"is_active"`
 	TokenVersion       int        `json:"-"`
 	MustChangePassword bool       `json:"must_change_password"`
 	LastLoginAt        *time.Time `json:"last_login_at"`
-	CreatedAt         time.Time  `json:"created_at"`
-	UpdatedAt         time.Time  `json:"updated_at"`
+	CreatedAt          time.Time  `json:"created_at"`
+	UpdatedAt          time.Time  `json:"updated_at"`
 }
 
 // UserFilter menyimpan parameter filter dan pagination untuk manajemen user.
 type UserFilter struct {
-	Search       string
-	Role         string
-	OPDName      string
-	IsActive     *bool
-	AuthProvider string
-	Page         int
-	PerPage      int
+	Search   string
+	Role     string
+	OPDName  string
+	IsActive *bool
+	Page     int
+	PerPage  int
 }
 
 // UserSummary merangkum agregasi akun pengguna pada halaman Manajemen User.
@@ -62,20 +57,17 @@ type UserSummary struct {
 	AdminCount    int `json:"admin_count"`
 	CSIRTCount    int `json:"csirt_count"`
 	OperatorCount int `json:"operator_count"`
-	SSOCount      int `json:"sso_count"`
 }
 
 // CreateUserInput menyimpan nilai kolom saat pembuatan akun baru.
 type CreateUserInput struct {
-	Username          string
-	PasswordHash      *string
-	FullName          string
-	Email             *string
-	Role              string
-	OPDName           *string
-	AuthProvider      string
-	ExternalSubjectID *string
-	IsActive          bool
+	Username     string
+	PasswordHash *string
+	FullName     string
+	Email        *string
+	Role         string
+	OPDName      *string
+	IsActive     bool
 }
 
 // UpdateUserInput menyimpan nilai profil yang diperbarui melalui PUT /api/v1/users/{id}.
@@ -99,13 +91,13 @@ func NewUserRepository(pool *pgxpool.Pool) *UserRepository {
 
 const userSelectColumns = `
 	id, username, password_hash, full_name, email, role, opd_name,
-	auth_provider, external_subject_id, is_active, token_version, must_change_password, last_login_at, created_at, updated_at`
+	is_active, token_version, must_change_password, last_login_at, created_at, updated_at`
 
 func scanUserRecord(row pgx.Row) (UserRecord, error) {
 	var u UserRecord
 	err := row.Scan(
 		&u.ID, &u.Username, &u.PasswordHash, &u.FullName, &u.Email, &u.Role,
-		&u.OPDName, &u.AuthProvider, &u.ExternalSubjectID, &u.IsActive, &u.TokenVersion,
+		&u.OPDName, &u.IsActive, &u.TokenVersion,
 		&u.MustChangePassword, &u.LastLoginAt, &u.CreatedAt, &u.UpdatedAt,
 	)
 	if err != nil {
@@ -125,8 +117,6 @@ func mapUserUniqueViolation(err error) error {
 			return ErrUsernameExists
 		case "uq_users_email":
 			return ErrEmailExists
-		case "uq_users_external_subject":
-			return ErrExternalSubjectExists
 		}
 	}
 	return err
@@ -142,12 +132,6 @@ func (r *UserRepository) FindByUsername(ctx context.Context, username string) (U
 func (r *UserRepository) FindByID(ctx context.Context, id int64) (UserRecord, error) {
 	const q = `SELECT ` + userSelectColumns + ` FROM users WHERE id = $1 LIMIT 1`
 	return scanUserRecord(r.pool.QueryRow(ctx, q, id))
-}
-
-// FindByExternalSubject mencari user berdasarkan pasangan (auth_provider, external_subject_id).
-func (r *UserRepository) FindByExternalSubject(ctx context.Context, provider, subjectID string) (UserRecord, error) {
-	const q = `SELECT ` + userSelectColumns + ` FROM users WHERE auth_provider = $1 AND external_subject_id = $2 LIMIT 1`
-	return scanUserRecord(r.pool.QueryRow(ctx, q, provider, subjectID))
 }
 
 // UserSessionState adalah subset ringan kolom user untuk validasi live JWT di middleware RequireAuth.
@@ -221,11 +205,6 @@ func (r *UserRepository) List(ctx context.Context, filter UserFilter) ([]UserRec
 	if filter.IsActive != nil {
 		whereParts = append(whereParts, fmt.Sprintf("is_active = $%d", argIdx))
 		args = append(args, *filter.IsActive)
-		argIdx++
-	}
-	if provider := strings.TrimSpace(filter.AuthProvider); provider != "" {
-		whereParts = append(whereParts, fmt.Sprintf("auth_provider = $%d", argIdx))
-		args = append(args, provider)
 		argIdx++
 	}
 
@@ -303,7 +282,7 @@ func (r *UserRepository) List(ctx context.Context, filter UserFilter) ([]UserRec
 	return items, total, summary, nil
 }
 
-// GetSummary mengembalikan agregasi jumlah akun pengguna berdasarkan status, role, dan provider.
+// GetSummary mengembalikan agregasi jumlah akun pengguna berdasarkan status dan role.
 func (r *UserRepository) GetSummary(ctx context.Context) (UserSummary, error) {
 	const q = `
 		SELECT
@@ -312,14 +291,13 @@ func (r *UserRepository) GetSummary(ctx context.Context) (UserSummary, error) {
 			COUNT(*) FILTER (WHERE NOT is_active) AS inactive,
 			COUNT(*) FILTER (WHERE role = 'admin_kominfo' AND is_active) AS admin_count,
 			COUNT(*) FILTER (WHERE role = 'tim_csirt' AND is_active) AS csirt_count,
-			COUNT(*) FILTER (WHERE role = 'operator_opd' AND is_active) AS operator_count,
-			COUNT(*) FILTER (WHERE auth_provider = 'sso') AS sso_count
+			COUNT(*) FILTER (WHERE role = 'operator_opd' AND is_active) AS operator_count
 		FROM users`
 
 	var s UserSummary
 	err := r.pool.QueryRow(ctx, q).Scan(
 		&s.Total, &s.Active, &s.Inactive,
-		&s.AdminCount, &s.CSIRTCount, &s.OperatorCount, &s.SSOCount,
+		&s.AdminCount, &s.CSIRTCount, &s.OperatorCount,
 	)
 	return s, err
 }
@@ -332,20 +310,18 @@ func (r *UserRepository) CountActiveAdmins(ctx context.Context) (int, error) {
 	return count, err
 }
 
-// Create menambahkan akun pengguna baru (lokal maupun SSO).
+// Create menambahkan akun pengguna lokal baru.
 func (r *UserRepository) Create(ctx context.Context, in CreateUserInput) (UserRecord, error) {
 	const q = `
 		INSERT INTO users (
-			username, password_hash, full_name, email, role, opd_name,
-			auth_provider, external_subject_id, is_active
+			username, password_hash, full_name, email, role, opd_name, is_active
 		)
-		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
+		VALUES ($1, $2, $3, $4, $5, $6, $7)
 		RETURNING ` + userSelectColumns
 
 	u, err := scanUserRecord(r.pool.QueryRow(
 		ctx, q,
-		in.Username, in.PasswordHash, in.FullName, in.Email, in.Role, in.OPDName,
-		in.AuthProvider, in.ExternalSubjectID, in.IsActive,
+		in.Username, in.PasswordHash, in.FullName, in.Email, in.Role, in.OPDName, in.IsActive,
 	))
 	if err != nil {
 		return UserRecord{}, mapUserUniqueViolation(err)
@@ -479,8 +455,8 @@ func (r *UserRepository) EnsureUser(ctx context.Context, username, passwordHash,
 	}
 
 	const q = `
-		INSERT INTO users (username, password_hash, full_name, role, opd_name, auth_provider, is_active)
-		VALUES ($1, $2, $3, $4, $5, 'local', TRUE)
+		INSERT INTO users (username, password_hash, full_name, role, opd_name, is_active)
+		VALUES ($1, $2, $3, $4, $5, TRUE)
 		RETURNING id`
 
 	var id int64

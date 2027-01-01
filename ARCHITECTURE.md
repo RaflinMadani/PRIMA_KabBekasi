@@ -191,8 +191,7 @@ backend/
 └── internal/
     ├── auth/
     │   ├── context.go                   # Konstanta 3 role (admin_kominfo, tim_csirt, operator_opd) & context Identity
-    │   ├── jwt.go                       # CookieName ("prima_session"), Claims, TokenManager (Sign/Verify HS256)
-    │   └── sso.go                       # Interface SSOProvider & StubSSOProvider (kesiapan OAuth2/OIDC)
+    │   └── jwt.go                       # CookieName ("prima_session"), Claims, TokenManager (Sign/Verify HS256)
     ├── config/
     │   ├── config.go                    # Config.Load(), validasi APP_ENV/DATABASE_URL/CORS/JWT_SECRET/AUTH_RATE_LIMIT_*/MONITOR_*/TELEGRAM_*
     │   └── config_test.go               # Unit test validasi MONITOR_DEV_ALLOWLIST_HOSTS, AUTH_RATE_LIMIT_*, & TELEGRAM_*
@@ -223,7 +222,7 @@ backend/
     │   ├── stopwords.go                 # GovernmentStopwords (kosakata generik Pemkab Bekasi & Bahasa Indonesia)
     │   └── engine.go                    # Tokenize, buildTFIDFVectors, cosine/jaccard, ComputePairs, classifyPair
     ├── router/
-    │   └── router.go                    # Perakitan middleware global & registrasi seluruh 41 endpoint /api/v1
+    │   └── router.go                    # Perakitan middleware global & registrasi seluruh 42 endpoint /api/v1
     ├── handler/
     │   ├── health_handler.go            # GET /health
     │   ├── auth_handler.go              # POST /auth/login, POST /auth/logout, GET /auth/me
@@ -235,7 +234,7 @@ backend/
     │   ├── report_handler.go            # /reports/services.csv, /reports/similarity.csv, /reports/tickets.csv, /reports/tickets.json
     │   ├── notification_handler.go      # GET /notifications/telegram/status & POST /notifications/telegram/test (admin_kominfo)
     │   ├── user_handler.go              # CRUD /users, PATCH /users/{id}/status, POST /users/{id}/reset-password (admin_kominfo)
-    │   └── user_handler_test.go         # Unit test RBAC manajemen user & stub endpoint SSO
+    │   └── user_handler_test.go         # Unit test RBAC manajemen user, health/details, & force password change
     ├── service/
     │   ├── auth_service.go              # Verifikasi bcrypt, penerbitan JWT, update last_login_at
     │   ├── health_service.go            # Cek Ping DB (timeout 3s), versi PostgreSQL, & cek 6 tabel inti
@@ -246,7 +245,7 @@ backend/
     │   ├── ticket_service.go            # State machine, RBAC 3 role, eskalasi CSIRT, penyusunan log audit
     │   ├── report_service.go            # Encoder CSV UTF-8 BOM, format WIB, sanitasi CSV formula injection, & ExportTicketsJSON
     │   ├── user_service.go              # CRUD user, normalisasi email/OPD, guard anti-lockout, reset sandi lokal
-    │   └── user_service_test.go         # Unit test manajemen user, SSO, anti-lockout, & reset sandi
+    │   └── user_service_test.go         # Unit test manajemen user, anti-lockout, & reset sandi lokal
     └── repository/
         ├── health_repository.go         # Ping, server_version, to_regclass cek tabel inti
         ├── user_repository.go           # FindByUsername, FindByID, UpdateLastLogin, ListActiveAssignees, EnsureAdmin
@@ -404,28 +403,28 @@ erDiagram
     tickets ||--o{ ticket_logs : "ticket_id (RESTRICT)"
 ```
 
-### 5.2 Spesifikasi Detail 6 Tabel Inti (Kondisi Final Pasca Migrasi `001`–`005`)
+### 5.2 Spesifikasi Detail 6 Tabel Inti (Kondisi Final Pasca Migrasi `001`–`011`)
 
 #### 1. Tabel `users`
-Menyimpan akun pengguna, peran akses RBAC, dan kesiapan identitas SSO.
+Menyimpan akun pengguna lokal (`bcrypt` + JWT `HttpOnly` cookie) dan peran akses RBAC.
 
 | Kolom | Tipe Data | Null / Default | Keterangan & Constraint |
 |-------|-----------|----------------|-------------------------|
 | `id` | `BIGINT` | `NOT NULL`, `GENERATED ALWAYS AS IDENTITY` | Primary Key. |
 | `username` | `VARCHAR(50)` | `NOT NULL` | `CHECK (username ~ '^[a-z0-9_.]{3,50}$')`; unik case-insensitive via `uq_users_username`. |
-| `password_hash` | `VARCHAR(255)` | `NULL` *(wajib untuk `local`)* | Hash `bcrypt` (tidak pernah diserialisasi ke JSON: `json:"-"`). Nullable khusus `auth_provider = 'sso'` (`chk_users_auth_credentials`). |
+| `password_hash` | `VARCHAR(255)` | `NOT NULL` | Hash `bcrypt` (tidak pernah diserialisasi ke JSON: `json:"-"`). Wajib tidak kosong via `chk_users_password_hash_not_blank` *(Migrasi 011)*. |
 | `full_name` | `VARCHAR(120)` | `NOT NULL` | Nama lengkap tampilan pengguna. |
 | `email` | `VARCHAR(160)` | `NULL` | *(Migrasi 005)* `CHECK (email IS NULL OR btrim(email) <> '')`; unik case-insensitive via partial index `uq_users_email`. |
 | `role` | `VARCHAR(20)` | `NOT NULL`, `'operator_opd'` | `CHECK (role IN ('admin_kominfo', 'tim_csirt', 'operator_opd'))`. |
 | `opd_name` | `VARCHAR(160)` | `NULL` | Wajib terisi jika `role = 'operator_opd'` (`chk_users_operator_has_opd`). |
-| `auth_provider` | `VARCHAR(20)` | `NOT NULL`, `'local'` | *(Migrasi 005)* `CHECK (auth_provider IN ('local', 'sso'))`. |
-| `external_subject_id` | `VARCHAR(255)` | `NULL` | *(Migrasi 005)* Klaim `sub` IdP OAuth2/OIDC (wajib jika `auth_provider = 'sso'`); unik via `uq_users_external_subject`. |
 | `is_active` | `BOOLEAN` | `NOT NULL`, `TRUE` | Status aktif akun; akun nonaktif ditolak login & `/auth/me`. |
+| `token_version` | `INTEGER` | `NOT NULL`, `1` | *(Migrasi 006)* Versi sesi JWT untuk revokasi seketika saat logout, ubah role/OPD, nonaktifkan akun, atau ganti/reset sandi. |
+| `must_change_password` | `BOOLEAN` | `NOT NULL`, `FALSE` | *(Migrasi 007)* Memaksa ganti sandi melalui `/auth/change-password` pasca reset sandi oleh admin. |
 | `last_login_at` | `TIMESTAMPTZ` | `NULL` | Diperbarui setiap login berhasil. |
 | `created_at` | `TIMESTAMPTZ` | `NOT NULL`, `now()` | Waktu pembuatan akun. |
 | `updated_at` | `TIMESTAMPTZ` | `NOT NULL`, `now()` | Diperbarui otomatis oleh trigger `trg_users_updated_at`. |
 
-**Index `users`:** `uq_users_username ON users (lower(username))` (UNIQUE), `idx_users_role ON users (role)`.
+**Index `users`:** `uq_users_username ON users (lower(username))` (UNIQUE), `uq_users_email ON users (lower(email)) WHERE email IS NOT NULL` (UNIQUE), `idx_users_role ON users (role)`, `idx_users_is_active ON users (is_active)`, `idx_users_opd_name ON users (opd_name) WHERE opd_name IS NOT NULL`.
 
 #### 2. Tabel `services`
 Katalog utama layanan digital (Pemdigi & inventaris internal). Kolom `name` dan `url` sengaja tidak unik agar duplikat dapat diaudit Pilar 2 & 3.
@@ -581,7 +580,13 @@ Log kronologi tindak lanjut bersifat **append-only** untuk seluruh perubahan pad
 | 2 | `002_health_checks_metadata.sql` | Transaksional | Menambahkan kolom `final_url VARCHAR(500)` dan `ssl_issuer VARCHAR(255)` pada `health_checks` untuk mencatat tujuan akhir redirect dan penerbit sertifikat TLS/SSL. |
 | 3 | `003_similarity_metadata.sql` | Transaksional | Menambahkan kolom `category`, `shared_keywords`, `description_cosine`, `same_url` pada `similarity_pairs`; memigrasikan `review_status` ke istilah resmi Bahasa Indonesia (`perlu_ditinjau`, `duplikat_dikonfirmasi`, `irisan_rekomendasi_integrasi`, `beda_fungsi_abaikan`); menambahkan index `idx_similarity_pairs_category_score`. |
 | 4 | `004_tickets_metadata.sql` | Transaksional | Membuat sequence `seq_ticket_code`; menambahkan kolom lintas pilar (`source`, `similarity_pair_id`, `hygiene_issue_type`, `escalated_at`) pada `tickets`; membuat partial unique index `uq_tickets_active_service_category`; memperluas `chk_ticket_logs_action` dengan `'priority_changed'`. |
-| 5 | `005_users_management_and_sso.sql` | Transaksional | Menambahkan `email`, `auth_provider` (`'local' \| 'sso'`), `external_subject_id` pada `users`; mengubah `password_hash` menjadi nullable khusus `sso`; menambahkan `chk_users_email_not_blank`, `chk_users_auth_provider`, `chk_users_auth_credentials`, partial unique index `uq_users_email` & `uq_users_external_subject`, serta index `idx_users_is_active` & `idx_users_opd_name`. |
+| 5 | `005_users_management_and_sso.sql` | Transaksional | *(Historis)* Menambahkan kolom manajemen user (`email`, `uq_users_email`, `chk_users_email_not_blank`, `idx_users_is_active`, `idx_users_opd_name`) serta kolom kesiapan SSO yang kemudian dihapus pada Migrasi `011`. |
+| 6 | `006_users_token_version.sql` | Transaksional | Menambahkan kolom `token_version` pada `users` untuk pencabutan sesi JWT seketika. |
+| 7 | `007_audit_logs_and_password_policy.sql` | Transaksional | Membuat tabel `audit_logs` (*append-only*) dan menambahkan flag `must_change_password` pada `users`. |
+| 8 | `008_health_checks_perf_indexes.sql` | Transaksional | Menambahkan indeks performa kueri riwayat `health_checks`. |
+| 9 | `009_search_and_opd_indexes.sql` | Transaksional | Menambahkan indeks pencarian dan isolasi cakupan OPD. |
+| 10 | `010_services_latest_health_denorm.sql` | Transaksional | Denormalisasi status kesehatan terakhir di tabel `services`. |
+| 11 | `011_remove_sso.sql` | Transaksional & Idempoten | Menghapus total indeks, constraint, dan kolom SSO (`uq_users_external_subject`, `chk_users_auth_provider`, `chk_users_auth_credentials`, `auth_provider`, `external_subject_id`), memverifikasi seluruh akun memiliki `password_hash` valid, serta mengembalikan `password_hash NOT NULL` dengan `chk_users_password_hash_not_blank`. |
 
 ---
 
@@ -834,7 +839,7 @@ Karena server backend melakukan *outbound HTTP GET* terhadap URL yang berasal da
 
 Model otoritas PRIMA dirancang agar pemisahan tugas tata kelola, respons insiden keamanan siber, dan operasional perangkat daerah berjalan jelas tanpa tumpang tindih:
 
-1. **Provisioning Berawal dari `admin_kominfo`:** Akun administrator awal dibuat melalui CLI `cmd/seed`. Selanjutnya seluruh akun operasional (`admin_kominfo` tambahan, `tim_csirt`, dan `operator_opd`, baik lokal maupun pemetaan SSO `external_subject_id`) dibuat, diedit, direset sandinya, dan dinonaktifkan (*soft-disable*) melalui menu **Manajemen User** (`/users`, `/api/v1/users/*`) khusus `admin_kominfo` dengan guard anti-lockout (melindungi akun sendiri dan admin aktif terakhir).
+1. **Provisioning Berawal dari `admin_kominfo`:** Akun administrator awal dibuat melalui CLI `cmd/seed`. Selanjutnya seluruh akun operasional lokal (`admin_kominfo` tambahan, `tim_csirt`, dan `operator_opd`) dibuat, diedit, direset sandinya, dan dinonaktifkan (*soft-disable*) melalui menu **Manajemen User** (`/users`, `/api/v1/users/*`) khusus `admin_kominfo` dengan guard anti-lockout (melindungi akun sendiri dan admin aktif terakhir).
 2. **Operasional Berdampingan (`admin_kominfo` & `tim_csirt`):** `admin_kominfo` memegang kendali penuh tata kelola katalog, impor CSV, rasionalisasi SPBE, manajemen user, dan administrasi notifikasi. `tim_csirt` berjalan berdampingan pada cakupan keamanan lintas OPD: memantau ketersediaan seluruh layanan (`run-all` dan cek manual), mengekspor laporan, membuat tiket keamanan (`content_anomaly`, `ssl`, `downtime`) atau eskalasi CSIRT, serta menindaklanjuti hingga `closed` tiket yang dieskalasi ke `BEKASIKAB-CSIRT` atau berkategori `content_anomaly` (tanpa hak mengubah metadata katalog layanan, menjalankan analisis/review rasionalisasi, atau mengelola user/notifikasi).
 3. **Sinkronisasi Matriks Eksekusi Tiket (Backend ↔ Frontend):** Seluruh aturan RBAC pada `backend/internal/service/ticket_service.go` dicerminkan 1:1 melalui helper tunggal `frontend/src/features/tickets/permissions.ts` yang digunakan secara konsisten di `TicketsPage`, `TicketDetailPage`, `TicketWorkflowPanel`, `CreateTicketModal`, serta tombol aksi lintas pilar pada `ServiceDetailPage`, `DataHygienePage` (`HygieneIssuesSection`), dan `SimilarityPage`.
 
@@ -859,7 +864,6 @@ Model otoritas PRIMA dirancang agar pemisahan tugas tata kelola, respons insiden
 | Ekspor CSV Kemiripan (`/reports/similarity.csv`) | Ya | Ya | Tidak (`403`) |
 | Status & Uji Notifikasi Telegram (`/notifications/telegram/*`) | Ya | Tidak (`403`) | Tidak (`403`) |
 | Manajemen User (`/users`, `/api/v1/users/*`) | Penuh (CRUD, *soft-disable*, reset sandi lokal, guard anti-lockout) | Tidak (`403`, menu disembunyikan) | Tidak (`403`, menu disembunyikan) |
-| Status & Stub SSO (`/api/v1/auth/sso/*`) | Publik (`/status`), stub terisolasi (`/login`, `/callback`) | Publik (`/status`) | Publik (`/status`) |
 
 ---
 
@@ -921,21 +925,23 @@ Model otoritas PRIMA dirancang agar pemisahan tugas tata kelola, respons insiden
 | `VALIDATION_ERROR` | `422` | Validasi field/filter/state machine gagal (contoh: transisi status tak sah, catatan resolve kosong). |
 | `TOO_MANY_REQUESTS` | `429` | Batas percobaan login pada `POST /api/v1/auth/login` terlampaui; disertai header `Retry-After` dan `error.details.retry_after_seconds`. |
 | `INTERNAL_ERROR` | `500` | Kesalahan server/database tak terduga (detail hanya dicatat di log server, tidak dibocorkan ke klien). |
-| `NOT_IMPLEMENTED` | `501` | Adapter integrasi SSO OAuth2/OIDC belum dikonfigurasi pada stub `/auth/sso/*`. |
 | `BAD_GATEWAY` | `502` | Pengiriman pesan uji sinkron ke layanan eksternal (Telegram Bot API) gagal atau tidak terjangkau. |
 | `DATABASE_UNAVAILABLE` | `503` | PostgreSQL tidak dapat dihubungi saat pemeriksaan `GET /api/v1/health`. |
 
-### 8.3 Katalog Lengkap 41 Endpoint REST (`/api/v1`)
+### 8.3 Katalog Lengkap 42 Endpoint REST (`/api/v1`)
 
 Seluruh rute berikut terverifikasi langsung pada `backend/internal/router/router.go`:
 
-#### A. Kesehatan Sistem & Autentikasi (4 Endpoint)
+#### A. Kesehatan Sistem, Audit Keamanan, & Autentikasi (7 Endpoint)
 | Method | Path | Akses / Role | Parameter / Request Body | Ringkasan Respons |
 |--------|------|--------------|--------------------------|-------------------|
-| `GET` | `/api/v1/health` | Publik | — | `200` (`status: ok\|degraded`, `version`, `server_time`, `database: {status, latency_ms, server_version, schema_ready, missing_tables}`) atau `503`. |
-| `POST` | `/api/v1/auth/login` | Publik *(Rate Limited)* | JSON `{username, password}` (maks. 4 KB) | `200` + `Set-Cookie: prima_session` (`HttpOnly`) + data `AuthUser`, atau `429 TOO_MANY_REQUESTS` + `Retry-After` bila kuota IP terlampaui. |
-| `POST` | `/api/v1/auth/logout` | Publik | — | `200` + menghapus cookie `prima_session` (`MaxAge=-1`). |
+| `GET` | `/api/v1/health` | Publik | — | `200` (`status: ok\|degraded`; di production ringkas tanpa detail DB/versi) atau `503`. |
+| `GET` | `/api/v1/health/details` | `admin_kominfo` | — | `200` laporan lengkap kesehatan DB, versi PostgreSQL, & status scheduler. |
+| `GET` | `/api/v1/audit-logs` | `admin_kominfo` | Query paginasi & filter audit | `200` daftar log keamanan *append-only* (`audit_logs`) + `meta`. |
+| `POST` | `/api/v1/auth/login` | Publik *(Rate Limited)* | JSON `{username, password}` (maks. 4 KB) | `200` + `Set-Cookie: prima_session` (`HttpOnly`) + data `AuthUser`, atau `429 TOO_MANY_REQUESTS` + `Retry-After` bila kuota terlampaui. |
+| `POST` | `/api/v1/auth/logout` | Publik | — | `200` + mencabut `token_version` & menghapus cookie `prima_session` (`MaxAge=-1`). |
 | `GET` | `/api/v1/auth/me` | Semua role (`RequireAuth`) | — | `200` profil terbaru `AuthUser` dari database. |
+| `POST` | `/api/v1/auth/change-password` | Semua role (`RequireAuth`) | JSON `{current_password, new_password}` | `200` + rotasi `token_version` & cookie sesi baru (`must_change_password=false`). |
 
 #### B. Katalog Layanan Digital (7 Endpoint)
 | Method | Path | Akses / Role | Parameter / Request Body | Ringkasan Respons |
@@ -963,10 +969,11 @@ Seluruh rute berikut terverifikasi langsung pada `backend/internal/router/router
 | `GET` | `/api/v1/hygiene/summary` | Semua role | — | `200` `hygiene.Summary`: `hygiene_score` (0–100), `total_services`, `clean_services`, `affected_services`, `total_issues`, `issue_counts` (7 kategori), `opd_rankings[]`, `scoped_opd`, `audited_at`. |
 | `GET` | `/api/v1/hygiene/issues` | Semua role | Query: `issue_type`, `opd_name` (alias `opd`), `search`, `page` (1), `per_page` (20, maks. 100) | `200` daftar `hygiene.Issue[]` terurut severity `high→medium→low` + `meta` pagination. |
 
-#### E. Pilar 3 — Penyaring Kemiripan Fungsi & Rasionalisasi SPBE (3 Endpoint)
+#### E. Pilar 3 — Penyaring Kemiripan Fungsi & Rasionalisasi SPBE (4 Endpoint)
 | Method | Path | Akses / Role | Parameter / Request Body | Ringkasan Respons |
 |--------|------|--------------|--------------------------|-------------------|
-| `GET` | `/api/v1/similarity/pairs` | Semua role | Query: `category`, `review_status`, `search`, `page` (1), `per_page` (15, maks. 100) | `200` daftar `SimilarityPairRecord[]` (lengkap dengan snapshot `service_a`, `service_b`, skor, `shared_keywords`, review) + `meta` (`PaginationMeta` + `summary`). |
+| `GET` | `/api/v1/similarity/pairs` | `admin_kominfo`, `tim_csirt` | Query: `category`, `review_status`, `search`, `page` (1), `per_page` (15, maks. 100) | `200` daftar `SimilarityPairRecord[]` (lengkap dengan snapshot `service_a`, `service_b`, skor, `shared_keywords`, review) + `meta` (`PaginationMeta` + `summary`). |
+| `GET` | `/api/v1/similarity/status` | `admin_kominfo`, `tim_csirt` | — | `200` status eksekusi batch analisis kemiripan. |
 | `POST` | `/api/v1/similarity/run` | `admin_kominfo` | — | `200` `SimilarityRunResult` (`services_analyzed`, `pairs_detected`, `pairs_upserted`, `stale_removed`, `threshold`, `algorithm_version`, `category_counts`, `computed_at`). |
 | `PATCH` | `/api/v1/similarity/pairs/{id}/review` | `admin_kominfo` | Path: `id`; JSON `{review_status, review_note}` (`review_note` maks. 1000 char) | `200` `SimilarityPairRecord` dengan `review_status`, `review_note`, `reviewed_by`, `reviewed_at` terbarui. |
 
@@ -988,18 +995,16 @@ Seluruh rute berikut terverifikasi langsung pada `backend/internal/router/router
 | `GET` | `/api/v1/reports/tickets.csv` | Semua role (`operator_opd` otomatis scoped) | `status`, `priority`, `category`, `source`, `escalated_csirt`, `opd_name`/`opd`, `service_id`, `search` | `200 text/csv; charset=utf-8`, `prima-tickets-YYYYMMDD.csv` (17 kolom, UTF-8 BOM). |
 | `GET` | `/api/v1/reports/tickets.json` | Semua role (`operator_opd` otomatis scoped) | Identik dengan `tickets.csv` (tanpa batas paginasi 100 baris) | `200 application/json` envelope `httpx.OK`: seluruh tiket (`open`, `in_progress`, `resolved`, `closed`) + `meta: {total, scoped_opd, summary}` untuk generator PDF Dashboard & Halaman Tiket. |
 
-#### H. Administrasi Notifikasi Telegram & Manajemen User / SSO (10 Endpoint)
+#### H. Administrasi Notifikasi Telegram & Manajemen User (7 Endpoint)
 | Method | Path | Akses / Role | Parameter / Request Body | Ringkasan Respons |
 |--------|------|--------------|--------------------------|-------------------|
 | `GET` | `/api/v1/notifications/telegram/status` | `admin_kominfo` | — | `200` `{enabled, configured, chat_id_masked, cooldown_minutes, ssl_warn_days}` (tidak pernah mengembalikan `bot_token`). |
 | `POST` | `/api/v1/notifications/telegram/test` | `admin_kominfo` | — | `200` `{sent: true}`, `422` jika `TELEGRAM_ENABLED=false`, atau `502 BAD_GATEWAY` jika Telegram Bot API gagal dijangkau. |
-| `GET` | `/api/v1/users` | `admin_kominfo` | Query: `search`, `role`, `opd`, `is_active`, `auth_provider`, `page`, `per_page` | `200` daftar `UserRecord[]` + `meta` pagination & `summary`. |
-| `POST` | `/api/v1/users` | `admin_kominfo` | JSON `{username, full_name, email?, role, opd_name?, auth_provider, password?, external_subject_id?}` | `201` `UserRecord` baru (`local` wajib password >=8; `sso` wajib `external_subject_id`). |
+| `GET` | `/api/v1/users` | `admin_kominfo` | Query: `search`, `role`, `opd`, `is_active`, `page`, `per_page` | `200` daftar `UserRecord[]` + `meta` pagination & `summary`. |
+| `POST` | `/api/v1/users` | `admin_kominfo` | JSON `{username, full_name, email?, role, opd_name?, password}` | `201` `UserRecord` lokal baru (wajib password sesuai kebijakan sandi). |
 | `PUT` | `/api/v1/users/{id}` | `admin_kominfo` | Path `id`; JSON `{full_name, email?, role, opd_name?}` | `200` `UserRecord` terbarui (guard anti-lockout diri sendiri & admin aktif terakhir). |
 | `PATCH` | `/api/v1/users/{id}/status` | `admin_kominfo` | Path `id`; JSON `{is_active}` | `200` *soft-disable* / aktivasi akun (tanpa hard delete, guard anti-lockout). |
-| `POST` | `/api/v1/users/{id}/reset-password` | `admin_kominfo` | Path `id`; JSON `{new_password}` | `200` reset sandi akun `local` (`422` bila akun `sso`). |
-| `GET` | `/api/v1/auth/sso/status` | Publik | — | `200` `{enabled, provider_name, authorize_url}` (default `enabled: false`). |
-| `GET` | `/api/v1/auth/sso/login`, `/callback` | Publik | Query `state` / `code` | `422` bila `SSO_ENABLED=false`, `501 NOT_IMPLEMENTED` pada stub adapter. |
+| `POST` | `/api/v1/users/{id}/reset-password` | `admin_kominfo` | Path `id`; JSON `{new_password}` | `200` reset sandi akun lokal (`must_change_password=true`, sesi lama dicabut). |
 
 > **Rincian Filter `health_status` (Sinkron dengan KPI Dashboard):** `down_or_error` menyaring `last_health_status IN ('down', 'error')`; `ssl_critical` menyaring `lhc.ssl_days_remaining IS NOT NULL AND lhc.ssl_days_remaining < 30`; `anomaly` menyaring `last_health_status = 'anomaly' OR COALESCE(lhc.anomaly_count, 0) > 0`; `unchecked` menyaring `last_health_status IS NULL`.
 
@@ -1194,7 +1199,7 @@ Secara objektif, versi berjalan saat ini memiliki beberapa batasan ruang lingkup
 
 | Prioritas | Inisiatif Pengembangan | Nilai Tambah Operasional |
 |-----------|------------------------|--------------------------|
-| **Fase Lanjutan 1** | **Integrasi IdP OAuth2/OIDC & UI Audit Log *(Fondasi Sudah Diimplementasikan)*** | Manajemen User (`/users`), skema SSO (`005`), pencabutan JWT (`token_version`), kebijakan sandi + `/change-password`, serta API `audit_logs` (`007`) sudah tersedia; tersisa penyambungan ke IdP OAuth2/OIDC eksternal Pemkab Bekasi dan halaman antarmuka khusus penampil `audit_logs` bila diperlukan. |
+| **Fase Lanjutan 1** | **Antarmuka Penampil Audit Log *(API Sudah Diimplementasikan)*** | Manajemen User lokal (`/users`), pencabutan JWT (`token_version`), kebijakan sandi + `/change-password`, serta API `audit_logs` (`007`) sudah tersedia; tersisa halaman antarmuka khusus penampil & filter `audit_logs` bila diperlukan. |
 | **Fase Lanjutan 2** | **Kanal Notifikasi Tambahan (Email / WhatsApp) & Pengaturan UI** | Menambah kanal notifikasi Email/WhatsApp melengkapi Telegram Bot API yang sudah tersedia, beserta panel pengaturan di antarmuka web. |
 | **Fase Lanjutan 3** | **Sinkronisasi Otomatis API Pemdigi & Normalisasi Tabel `opds`** | Penarikan katalog terjadwal dari sumber resmi Pemdigi disertai tabel master `opds` (kode OPD, pejabat PIC, kontak resmi) untuk mencegah variasi penulisan nama OPD. |
 | **Fase Lanjutan 4** | **Skalabilitas Multi-Node (Redis) & Uji Beban** | Migrasi state *rate limiter*, cooldown notifikasi, dan progres *batch* ke Redis untuk deployment multi-replika, uji beban (`k6`), halaman status publik (*Public Status Page*), serta partisi tabel arsip `health_checks` untuk operasi multi-tahun (melengkapi *retention pruner* otomatis yang sudah tersedia). |

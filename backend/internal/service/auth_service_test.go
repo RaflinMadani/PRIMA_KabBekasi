@@ -65,13 +65,11 @@ func TestAuthService_LoginGenericErrorsNoEnumeration(t *testing.T) {
 		t.Fatalf("hash gagal: %v", err)
 	}
 	validHash := string(hashBytes)
-	sub := "oidc-123"
 
 	store := &fakeAuthUserStore{
 		users: map[int64]repository.UserRecord{
-			1: {ID: 1, Username: "aktif_user", PasswordHash: &validHash, Role: auth.RoleTimCSIRT, AuthProvider: auth.AuthProviderLocal, IsActive: true, TokenVersion: 1},
-			2: {ID: 2, Username: "nonaktif_user", PasswordHash: &validHash, Role: auth.RoleTimCSIRT, AuthProvider: auth.AuthProviderLocal, IsActive: false, TokenVersion: 1},
-			3: {ID: 3, Username: "sso_only", Role: auth.RoleTimCSIRT, AuthProvider: auth.AuthProviderSSO, ExternalSubjectID: &sub, IsActive: true, TokenVersion: 1},
+			1: {ID: 1, Username: "aktif_user", PasswordHash: &validHash, Role: auth.RoleTimCSIRT, IsActive: true, TokenVersion: 1},
+			2: {ID: 2, Username: "nonaktif_user", PasswordHash: &validHash, Role: auth.RoleTimCSIRT, IsActive: false, TokenVersion: 1},
 		},
 	}
 
@@ -89,7 +87,6 @@ func TestAuthService_LoginGenericErrorsNoEnumeration(t *testing.T) {
 		{"wrong password on active user", "aktif_user", "SalahPassword123!", "invalid_password"},
 		{"inactive account with right password", "nonaktif_user", "SandiKuat#2026", "account_inactive"},
 		{"inactive account with wrong password", "nonaktif_user", "SalahPassword123!", "invalid_password"},
-		{"sso account local login attempt", "sso_only", "SandiKuat#2026", "sso_only_account"},
 	}
 
 	for _, tc := range cases {
@@ -118,7 +115,6 @@ func TestAuthService_ChangePasswordClearsFlagAndRotatesTokenVersion(t *testing.T
 				FullName:           "Operator Dinkes",
 				PasswordHash:       &oldHash,
 				Role:               auth.RoleOperatorOPD,
-				AuthProvider:       auth.AuthProviderLocal,
 				IsActive:           true,
 				TokenVersion:       2,
 				MustChangePassword: true,

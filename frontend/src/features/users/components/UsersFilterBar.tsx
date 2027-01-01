@@ -1,5 +1,5 @@
 import { RotateCcw, Search } from 'lucide-react';
-import type { AuthProvider, UserRole } from '../../auth/types';
+import type { UserRole } from '../../auth/types';
 
 interface UsersFilterBarProps {
   search: string;
@@ -10,8 +10,6 @@ interface UsersFilterBarProps {
   onOpdChange: (value: string) => void;
   isActive: 'true' | 'false' | '';
   onIsActiveChange: (value: 'true' | 'false' | '') => void;
-  authProvider: AuthProvider | '';
-  onAuthProviderChange: (value: AuthProvider | '') => void;
   opdOptions: string[];
   hasActiveFilters: boolean;
   onResetFilters: () => void;
@@ -26,8 +24,6 @@ export default function UsersFilterBar({
   onOpdChange,
   isActive,
   onIsActiveChange,
-  authProvider,
-  onAuthProviderChange,
   opdOptions,
   hasActiveFilters,
   onResetFilters,
@@ -58,7 +54,7 @@ export default function UsersFilterBar({
           </div>
         </div>
 
-        <div className="xl:col-span-2">
+        <div className="xl:col-span-3">
           <label htmlFor="users-filter-role" className="mb-1 block text-xs font-medium text-ink-muted">
             Peran
           </label>
@@ -75,7 +71,7 @@ export default function UsersFilterBar({
           </select>
         </div>
 
-        <div className="xl:col-span-2">
+        <div className="xl:col-span-3">
           <label htmlFor="users-filter-opd" className="mb-1 block text-xs font-medium text-ink-muted">
             OPD / Unit
           </label>
@@ -107,22 +103,6 @@ export default function UsersFilterBar({
             <option value="">Semua Status</option>
             <option value="true">Aktif</option>
             <option value="false">Nonaktif</option>
-          </select>
-        </div>
-
-        <div className="xl:col-span-2">
-          <label htmlFor="users-filter-provider" className="mb-1 block text-xs font-medium text-ink-muted">
-            Metode Login
-          </label>
-          <select
-            id="users-filter-provider"
-            value={authProvider}
-            onChange={(e) => onAuthProviderChange(e.target.value as AuthProvider | '')}
-            className="min-h-10 w-full rounded-lg border border-line bg-surface-elevated px-3 py-2 text-sm text-ink focus:border-brand"
-          >
-            <option value="">Semua Metode</option>
-            <option value="local">Lokal</option>
-            <option value="sso">SSO</option>
           </select>
         </div>
       </div>

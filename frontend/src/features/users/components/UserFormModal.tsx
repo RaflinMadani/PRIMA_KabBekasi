@@ -1,7 +1,7 @@
 import { AlertCircle, Loader2, X } from 'lucide-react';
 import { useEffect, useState, type FormEvent } from 'react';
 import { ApiError } from '../../../lib/api-client';
-import type { AuthProvider, UserRole } from '../../auth/types';
+import type { UserRole } from '../../auth/types';
 import { useCreateUserMutation, useUpdateUserMutation } from '../queries';
 import type { UserRecord } from '../types';
 
@@ -34,9 +34,7 @@ export default function UserFormModal({
   const [email, setEmail] = useState('');
   const [role, setRole] = useState<UserRole>('operator_opd');
   const [opdName, setOpdName] = useState('');
-  const [authProvider, setAuthProvider] = useState<AuthProvider>('local');
   const [password, setPassword] = useState('');
-  const [externalSubjectId, setExternalSubjectId] = useState('');
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
   useEffect(() => {
@@ -48,18 +46,14 @@ export default function UserFormModal({
       setEmail(editingUser.email ?? '');
       setRole(editingUser.role);
       setOpdName(editingUser.opd_name ?? '');
-      setAuthProvider(editingUser.auth_provider);
       setPassword('');
-      setExternalSubjectId(editingUser.external_subject_id ?? '');
     } else {
       setUsername('');
       setFullName('');
       setEmail('');
       setRole('operator_opd');
       setOpdName('');
-      setAuthProvider('local');
       setPassword('');
-      setExternalSubjectId('');
     }
   }, [open, editingUser]);
 
@@ -119,12 +113,8 @@ export default function UserFormModal({
           setErrorMsg('Username harus 3-50 karakter (huruf kecil, angka, titik, atau garis bawah).');
           return;
         }
-        if (authProvider === 'local' && password.length < 8) {
-          setErrorMsg('Kata sandi akun lokal minimal 8 karakter.');
-          return;
-        }
-        if (authProvider === 'sso' && !externalSubjectId.trim()) {
-          setErrorMsg('External Subject ID wajib diisi untuk akun SSO.');
+        if (password.length < 8) {
+          setErrorMsg('Kata sandi minimal 8 karakter.');
           return;
         }
 
@@ -134,9 +124,7 @@ export default function UserFormModal({
           email: cleanEmail,
           role,
           opd_name: cleanOpd,
-          auth_provider: authProvider,
-          password: authProvider === 'local' ? password : undefined,
-          external_subject_id: authProvider === 'sso' ? externalSubjectId.trim() : null,
+          password,
         });
         onSuccess(`Akun @${cleanUsername} berhasil ditambahkan.`);
       }
@@ -235,46 +223,27 @@ export default function UserFormModal({
             />
           </div>
 
-          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-            <div>
-              <label htmlFor="user-role" className="mb-1 block text-xs font-semibold text-ink">
-                Peran Akses <span className="text-status-down">*</span>
-              </label>
-              <select
-                id="user-role"
-                value={role}
-                disabled={lockRoleToAdmin}
-                onChange={(e) => setRole(e.target.value as UserRole)}
-                className="min-h-10 w-full rounded-lg border border-line bg-surface-elevated px-3 py-2 text-sm text-ink focus:border-brand disabled:opacity-60"
-              >
-                <option value="admin_kominfo">Admin Kominfo</option>
-                <option value="tim_csirt">Tim CSIRT</option>
-                <option value="operator_opd">Operator OPD</option>
-              </select>
-              {lockRoleToAdmin && (
-                <p className="mt-1 text-xs text-ink-muted">
-                  {isSelf
-                    ? 'Peran akun Anda sendiri tidak dapat diturunkan.'
-                    : 'Peran admin aktif terakhir tidak dapat diturunkan.'}
-                </p>
-              )}
-            </div>
-
-            {!isEdit && (
-              <div>
-                <label htmlFor="user-provider" className="mb-1 block text-xs font-semibold text-ink">
-                  Metode Autentikasi <span className="text-status-down">*</span>
-                </label>
-                <select
-                  id="user-provider"
-                  value={authProvider}
-                  onChange={(e) => setAuthProvider(e.target.value as AuthProvider)}
-                  className="min-h-10 w-full rounded-lg border border-line bg-surface-elevated px-3 py-2 text-sm text-ink focus:border-brand"
-                >
-                  <option value="local">Lokal (Username &amp; Sandi)</option>
-                  <option value="sso">SSO (OAuth2 / OIDC)</option>
-                </select>
-              </div>
+          <div>
+            <label htmlFor="user-role" className="mb-1 block text-xs font-semibold text-ink">
+              Peran Akses <span className="text-status-down">*</span>
+            </label>
+            <select
+              id="user-role"
+              value={role}
+              disabled={lockRoleToAdmin}
+              onChange={(e) => setRole(e.target.value as UserRole)}
+              className="min-h-10 w-full rounded-lg border border-line bg-surface-elevated px-3 py-2 text-sm text-ink focus:border-brand disabled:opacity-60"
+            >
+              <option value="admin_kominfo">Admin Kominfo</option>
+              <option value="tim_csirt">Tim CSIRT</option>
+              <option value="operator_opd">Operator OPD</option>
+            </select>
+            {lockRoleToAdmin && (
+              <p className="mt-1 text-xs text-ink-muted">
+                {isSelf
+                  ? 'Peran akun Anda sendiri tidak dapat diturunkan.'
+                  : 'Peran admin aktif terakhir tidak dapat diturunkan.'}
+              </p>
             )}
           </div>
 
@@ -305,7 +274,7 @@ export default function UserFormModal({
             </datalist>
           </div>
 
-          {!isEdit && authProvider === 'local' && (
+          {!isEdit && (
             <div>
               <label htmlFor="user-password" className="mb-1 block text-xs font-semibold text-ink">
                 Kata Sandi Awal <span className="text-status-down">*</span>
@@ -321,27 +290,6 @@ export default function UserFormModal({
                 placeholder="Minimal 8 karakter"
                 className="min-h-10 w-full rounded-lg border border-line bg-surface-elevated px-3 py-2 text-sm text-ink focus:border-brand"
               />
-            </div>
-          )}
-
-          {!isEdit && authProvider === 'sso' && (
-            <div>
-              <label htmlFor="user-ext-sub" className="mb-1 block text-xs font-semibold text-ink">
-                External Subject ID (SSO) <span className="text-status-down">*</span>
-              </label>
-              <input
-                id="user-ext-sub"
-                type="text"
-                required
-                maxLength={255}
-                value={externalSubjectId}
-                onChange={(e) => setExternalSubjectId(e.target.value)}
-                placeholder="Klaim sub dari IdP OIDC/OAuth2"
-                className="min-h-10 w-full rounded-lg border border-line bg-surface-elevated px-3 py-2 font-mono text-sm text-ink focus:border-brand"
-              />
-              <p className="mt-1 text-xs text-ink-muted">
-                Akun SSO tidak menyimpan kata sandi lokal dan dipetakan melalui klaim sub IdP.
-              </p>
             </div>
           )}
 

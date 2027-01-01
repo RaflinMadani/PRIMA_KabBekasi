@@ -37,7 +37,7 @@ func (s *stubUserManager) Create(ctx context.Context, payload service.CreateUser
 	if s.createFn != nil {
 		return s.createFn(ctx, payload)
 	}
-	return repository.UserRecord{ID: 10, Username: payload.Username, FullName: payload.FullName, Role: payload.Role, AuthProvider: "local", IsActive: true}, nil
+	return repository.UserRecord{ID: 10, Username: payload.Username, FullName: payload.FullName, Role: payload.Role, IsActive: true}, nil
 }
 
 func (s *stubUserManager) Update(ctx context.Context, actor auth.Identity, targetID int64, payload service.UpdateUserPayload) (repository.UserRecord, error) {
@@ -95,15 +95,12 @@ func (s *stubUserSessions) FindSessionStateByID(_ context.Context, id int64) (re
 	return st, nil
 }
 
-func buildUserTestRouter(t *testing.T, mgr handler.UserManager, sso auth.SSOProvider) (http.Handler, *auth.TokenManager) {
+func buildUserTestRouter(t *testing.T, mgr handler.UserManager) (http.Handler, *auth.TokenManager) {
 	t.Helper()
 	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
 	tokens := auth.NewTokenManager("test-secret-key-minimum-32-characters-long", time.Hour)
 	authHandler := handler.NewAuthHandler(noopAuthenticator{}, logger, false)
 	authHandler.SetTokenManager(tokens)
-	if sso != nil {
-		authHandler.SetSSOProvider(sso)
-	}
 	sessions := &stubUserSessions{
 		states: map[int64]repository.UserSessionState{
 			1: {ID: 1, Username: auth.RoleAdminKominfo, Role: auth.RoleAdminKominfo, IsActive: true, TokenVersion: 1},
@@ -130,7 +127,7 @@ func signRoleCookie(t *testing.T, tokens *auth.TokenManager, id int64, role stri
 }
 
 func TestUserRoutes_RBACAndEndpoints(t *testing.T) {
-	h, tokens := buildUserTestRouter(t, &stubUserManager{}, auth.NewStubSSOProvider(false, "SSO Pemkab Bekasi", ""))
+	h, tokens := buildUserTestRouter(t, &stubUserManager{})
 
 	// 1. Non-admin (tim_csirt & operator_opd) ditolak 403.
 	nonAdmins := []struct {
@@ -183,45 +180,6 @@ func TestUserRoutes_RBACAndEndpoints(t *testing.T) {
 	h.ServeHTTP(rec, req)
 	if rec.Code != http.StatusOK {
 		t.Fatalf("admin PATCH /users/5/status: status=%d, ingin 200 (%s)", rec.Code, rec.Body.String())
-	}
-}
-
-func TestAuthSSOStubEndpoints(t *testing.T) {
-	h, _ := buildUserTestRouter(t, &stubUserManager{}, auth.NewStubSSOProvider(false, "SSO Pemkab Bekasi", ""))
-
-	// GET /auth/sso/status publik mengembalikan enabled: false.
-	req := httptest.NewRequest(http.MethodGet, "/api/v1/auth/sso/status", nil)
-	rec := httptest.NewRecorder()
-	h.ServeHTTP(rec, req)
-	if rec.Code != http.StatusOK {
-		t.Fatalf("GET /auth/sso/status: status=%d, ingin 200", rec.Code)
-	}
-	var env struct {
-		Success bool           `json:"success"`
-		Data    auth.SSOStatus `json:"data"`
-	}
-	if err := json.Unmarshal(rec.Body.Bytes(), &env); err != nil {
-		t.Fatalf("unmarshal sso status gagal: %v", err)
-	}
-	if env.Data.Enabled || env.Data.ProviderName != "SSO Pemkab Bekasi" {
-		t.Fatalf("sso status tidak sesuai: %+v", env.Data)
-	}
-
-	// GET /auth/sso/login saat nonaktif mengembalikan 422.
-	req = httptest.NewRequest(http.MethodGet, "/api/v1/auth/sso/login", nil)
-	rec = httptest.NewRecorder()
-	h.ServeHTTP(rec, req)
-	if rec.Code != http.StatusUnprocessableEntity {
-		t.Fatalf("GET /auth/sso/login (disabled): status=%d, ingin 422", rec.Code)
-	}
-
-	// Saat enabled=true pada StubSSOProvider, login & callback mengembalikan 501 NOT_IMPLEMENTED.
-	hEnabled, _ := buildUserTestRouter(t, &stubUserManager{}, auth.NewStubSSOProvider(true, "SSO Pemkab Bekasi", "https://sso.bekasikab.go.id"))
-	req = httptest.NewRequest(http.MethodGet, "/api/v1/auth/sso/login", nil)
-	rec = httptest.NewRecorder()
-	hEnabled.ServeHTTP(rec, req)
-	if rec.Code != http.StatusNotImplemented {
-		t.Fatalf("GET /auth/sso/login (stub enabled): status=%d, ingin 501", rec.Code)
 	}
 }
 

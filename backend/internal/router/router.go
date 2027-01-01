@@ -77,11 +77,6 @@ func New(logger *slog.Logger, allowedOrigins []string, h Handlers) http.Handler 
 			r.Post("/logout", h.Auth.Logout)
 			r.With(middleware.RequireAuth(h.Tokens, h.Sessions)).Get("/me", h.Auth.Me)
 			r.With(middleware.RequireAuth(h.Tokens, h.Sessions)).Post("/change-password", h.Auth.ChangePassword)
-			r.Route("/sso", func(r chi.Router) {
-				r.Get("/status", h.Auth.SSOStatus)
-				r.Get("/login", h.Auth.SSOLogin)
-				r.Get("/callback", h.Auth.SSOCallback)
-			})
 		})
 
 		// Route terproteksi autentikasi (wajib ganti password terlebih dahulu bila must_change_password=true)

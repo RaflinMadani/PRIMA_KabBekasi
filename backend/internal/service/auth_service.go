@@ -18,8 +18,6 @@ var (
 	ErrInvalidCredentials = errors.New("username atau password salah")
 	// ErrAccountInactive dikembalikan bila akun dinonaktifkan (untuk /auth/me & /change-password).
 	ErrAccountInactive = errors.New("akun tidak aktif")
-	// ErrLocalLoginNotAllowed dikembalikan bila akun SSO mencoba tindakan password lokal.
-	ErrLocalLoginNotAllowed = errors.New("akun ini menggunakan autentikasi SSO dan tidak dapat login dengan password lokal")
 	// ErrValidation dikembalikan untuk kesalahan validasi input.
 	ErrValidation = errors.New("validasi input gagal")
 )
@@ -63,7 +61,6 @@ type AuthUser struct {
 	Email              *string    `json:"email"`
 	Role               string     `json:"role"`
 	OPDName            *string    `json:"opd_name"`
-	AuthProvider       string     `json:"auth_provider"`
 	MustChangePassword bool       `json:"must_change_password"`
 	LastLoginAt        *time.Time `json:"last_login_at"`
 }
@@ -132,11 +129,6 @@ func (s *AuthService) Login(ctx context.Context, username, password string) (Log
 
 	uid := user.ID
 
-	if user.AuthProvider != auth.AuthProviderLocal {
-		_ = bcrypt.CompareHashAndPassword(s.dummyHash, []byte(password))
-		return LoginResult{}, &LoginFailureError{Reason: "sso_only_account", UserID: &uid}
-	}
-
 	if user.PasswordHash == nil || strings.TrimSpace(*user.PasswordHash) == "" {
 		_ = bcrypt.CompareHashAndPassword(s.dummyHash, []byte(password))
 		return LoginResult{}, &LoginFailureError{Reason: "missing_password_hash", UserID: &uid}
@@ -181,7 +173,6 @@ func (s *AuthService) Login(ctx context.Context, username, password string) (Log
 			Email:              user.Email,
 			Role:               user.Role,
 			OPDName:            user.OPDName,
-			AuthProvider:       user.AuthProvider,
 			MustChangePassword: user.MustChangePassword,
 			LastLoginAt:        &now,
 		},
@@ -208,9 +199,6 @@ func (s *AuthService) ChangePassword(ctx context.Context, userID int64, currentP
 
 	if !user.IsActive {
 		return LoginResult{}, ErrAccountInactive
-	}
-	if user.AuthProvider != auth.AuthProviderLocal {
-		return LoginResult{}, fmt.Errorf("%w: ganti kata sandi lokal tidak tersedia untuk akun SSO", ErrValidation)
 	}
 	if user.PasswordHash == nil || strings.TrimSpace(*user.PasswordHash) == "" {
 		return LoginResult{}, ErrInvalidCredentials
@@ -265,7 +253,6 @@ func (s *AuthService) ChangePassword(ctx context.Context, userID int64, currentP
 			Email:              user.Email,
 			Role:               user.Role,
 			OPDName:            user.OPDName,
-			AuthProvider:       user.AuthProvider,
 			MustChangePassword: false,
 			LastLoginAt:        user.LastLoginAt,
 		},
@@ -305,7 +292,6 @@ func (s *AuthService) Me(ctx context.Context, userID int64) (AuthUser, error) {
 		Email:              user.Email,
 		Role:               user.Role,
 		OPDName:            user.OPDName,
-		AuthProvider:       user.AuthProvider,
 		MustChangePassword: user.MustChangePassword,
 		LastLoginAt:        user.LastLoginAt,
 	}, nil

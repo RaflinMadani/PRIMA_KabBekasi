@@ -2,7 +2,7 @@ import { AlertCircle, ChevronLeft, ChevronRight, Loader2, Plus, RefreshCw, Users
 import { useState } from 'react';
 import { useToast } from '../components/ui/Toast';
 import { useAuth } from '../features/auth/AuthContext';
-import type { AuthProvider, UserRole } from '../features/auth/types';
+import type { UserRole } from '../features/auth/types';
 import { useServiceOPDsQuery } from '../features/services/queries';
 import ResetPasswordModal from '../features/users/components/ResetPasswordModal';
 import UserFormModal from '../features/users/components/UserFormModal';
@@ -22,7 +22,6 @@ export default function UsersPage() {
   const [role, setRole] = useState<UserRole | ''>('');
   const [opd, setOpd] = useState('');
   const [isActive, setIsActive] = useState<'true' | 'false' | ''>('');
-  const [authProvider, setAuthProvider] = useState<AuthProvider | ''>('');
   const [page, setPage] = useState(1);
 
   const [formOpen, setFormOpen] = useState(false);
@@ -34,7 +33,6 @@ export default function UsersPage() {
     role,
     opd,
     is_active: isActive,
-    auth_provider: authProvider,
     page,
     per_page: 20,
   });
@@ -44,14 +42,13 @@ export default function UsersPage() {
   const items = usersQuery.data?.data ?? [];
   const meta = usersQuery.data?.meta;
   const summary = meta?.summary;
-  const hasActiveFilters = Boolean(searchInput.trim() || role || opd || isActive || authProvider);
+  const hasActiveFilters = Boolean(searchInput.trim() || role || opd || isActive);
 
   function resetFilters() {
     setSearchInput('');
     setRole('');
     setOpd('');
     setIsActive('');
-    setAuthProvider('');
     setPage(1);
   }
 
@@ -82,7 +79,7 @@ export default function UsersPage() {
             Manajemen User
           </h1>
           <p className="mt-1 text-sm text-ink-muted">
-            Provisioning akun Admin Kominfo, Tim CSIRT, Operator OPD, serta kesiapan pemetaan SSO.
+            Provisioning akun Admin Kominfo, Tim CSIRT, dan Operator OPD.
           </p>
         </div>
 
@@ -100,7 +97,7 @@ export default function UsersPage() {
       </div>
 
       {summary && (
-        <section aria-label="Ringkasan akun pengguna" className="grid grid-cols-2 gap-3 lg:grid-cols-5">
+        <section aria-label="Ringkasan akun pengguna" className="grid grid-cols-2 gap-3 lg:grid-cols-4">
           <div className="rounded-xl border border-line bg-surface p-4">
             <p className="text-xs font-medium text-ink-muted">Total Akun</p>
             <p className="mt-1 font-mono text-2xl font-bold text-ink">{summary.total}</p>
@@ -122,11 +119,6 @@ export default function UsersPage() {
             <p className="text-xs font-medium text-ink-muted">Operator OPD</p>
             <p className="mt-1 font-mono text-2xl font-bold text-ink">{summary.operator_count}</p>
             <p className="mt-0.5 text-xs text-ink-muted">Operator aktif</p>
-          </div>
-          <div className="col-span-2 rounded-xl border border-line bg-surface p-4 lg:col-span-1">
-            <p className="text-xs font-medium text-ink-muted">Akun SSO</p>
-            <p className="mt-1 font-mono text-2xl font-bold text-ink">{summary.sso_count}</p>
-            <p className="mt-0.5 text-xs text-ink-muted">Siap OAuth2/OIDC</p>
           </div>
         </section>
       )}
@@ -150,11 +142,6 @@ export default function UsersPage() {
         isActive={isActive}
         onIsActiveChange={(v) => {
           setIsActive(v);
-          setPage(1);
-        }}
-        authProvider={authProvider}
-        onAuthProviderChange={(v) => {
-          setAuthProvider(v);
           setPage(1);
         }}
         opdOptions={opdsQuery.data ?? []}

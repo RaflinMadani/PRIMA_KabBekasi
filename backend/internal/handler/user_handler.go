@@ -75,13 +75,12 @@ func (h *UserHandler) List(w http.ResponseWriter, r *http.Request) {
 	}
 
 	result, err := h.svc.List(r.Context(), repository.UserFilter{
-		Search:       q.Get("search"),
-		Role:         strings.TrimSpace(q.Get("role")),
-		OPDName:      opd,
-		IsActive:     isActivePtr,
-		AuthProvider: strings.TrimSpace(q.Get("auth_provider")),
-		Page:         page,
-		PerPage:      perPage,
+		Search:   q.Get("search"),
+		Role:     strings.TrimSpace(q.Get("role")),
+		OPDName:  opd,
+		IsActive: isActivePtr,
+		Page:     page,
+		PerPage:  perPage,
 	})
 	if err != nil {
 		h.writeError(w, r, "gagal mengambil daftar pengguna", err)
@@ -118,10 +117,9 @@ func (h *UserHandler) Create(w http.ResponseWriter, r *http.Request) {
 			Status:        repository.AuditStatusSuccess,
 			Summary:       "Admin membuat akun pengguna baru",
 			Metadata: map[string]any{
-				"username":      created.Username,
-				"role":          created.Role,
-				"opd_name":      created.OPDName,
-				"auth_provider": created.AuthProvider,
+				"username": created.Username,
+				"role":     created.Role,
+				"opd_name": created.OPDName,
 			},
 		})
 	}

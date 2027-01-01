@@ -25,7 +25,7 @@ PRIMA menyelesaikan masalah tersebut melalui **Manajemen Katalog Terpadu** dan *
 - **Pilar 2 (Audit Kebersihan Data / Data Hygiene Audit):** Penilaian otomatis kualitas katalog berdasarkan 7 aturan objektif (URL kosong/tidak valid, duplikat URL, duplikat nama layanan, kontak PIC kosong, deskripsi kosong/terlalu pendek, URL tidak aktif, dan ketidaksesuaian metadata halaman), lengkap dengan **Skor Kebersihan Data (0-100)** keseluruhan, peringkat per OPD, serta *auto-scroll* otomatis ke daftar temuan saat kategori isu atau OPD dipilih.
 - **Pilar 3 (Penyaring Kemiripan Fungsi & Rasionalisasi SPBE):** Pemindaian otomatis 5.050 kombinasi pasangan dari 101 layanan aktif (terverifikasi mendeteksi 17 pasangan nyata) dengan ringkasan kategori ramah pengguna (*Kesamaan URL*, *Kesamaan Deskripsi Website di Katalog Pemdigi*, *Irisan Fungsi*) beserta bukti kata kunci beririsan dan alur tinjauan manusia (`Perlu Ditinjau`, `Duplikat Dikonfirmasi`, `Beririsan dapat di Integrasikan`, `Beda Fungsi`).
 - **Pilar 4 (Manajemen Tiket, Eskalasi BEKASIKAB-CSIRT, & Pelaporan):** Pencatatan tindak lanjut insiden secara manual maupun 1-klik langsung dari temuan Pilar 1-3 dengan alur status terkendali, proteksi anti-duplikasi tiket aktif, jalur eskalasi ke **BEKASIKAB-CSIRT**, riwayat audit yang tidak dapat diubah (*append-only*), **Ekspor PDF Laporan Eksekutif A4 Landscape** terpusat di Dashboard Utama (satu dokumen gabungan yang memuat **Layanan Prioritas Bermasalah** sekaligus **Rekapitulasi Tiket Insiden Semua Status**, unduh langsung tanpa watermark header/footer browser), serta ekspor CSV UTF-8 BOM siap buka di Microsoft Excel.
-- **Manajemen User & Kesiapan SSO (`/users`):** Halaman administrasi akun khusus **`admin_kominfo`** untuk CRUD akun (`admin_kominfo`, `tim_csirt`, `operator_opd`), reset sandi lokal, *soft-disable* (`is_active = false`), guard anti-lockout (melindungi akun sendiri dan admin aktif terakhir), serta kesiapan skema SSO (`email`, `auth_provider`, `external_subject_id`).
+- **Manajemen User (`/users`):** Halaman administrasi akun lokal khusus **`admin_kominfo`** untuk CRUD akun (`admin_kominfo`, `tim_csirt`, `operator_opd`), reset sandi lokal, *soft-disable* (`is_active = false`), serta guard anti-lockout (melindungi akun sendiri dan admin aktif terakhir).
 
 ---
 
@@ -89,7 +89,7 @@ Contoh halaman simulasi portal layanan OPD (`/sites/anomali-judol`) yang memuat 
 
 - **Backend:** [Go 1.27.5](https://go.dev/) dengan router [Chi v5](https://go-chi.io/) (`v5.5.0`), driver native [pgx/v5](https://github.com/jackc/pgx) (`v5.14.1` / `pgxpool`), [`golang-jwt/jwt/v5`](https://github.com/golang-jwt/jwt) (`v5.4.0`), [`golang.org/x/crypto`](https://pkg.go.dev/golang.org/x/crypto) (`v0.62.0`), [`golang.org/x/sync`](https://pkg.go.dev/golang.org/x/sync) (`v0.25.0`), dan [godotenv](https://github.com/joho/godotenv) (`v1.5.1`).
 - **Sandbox Uji Lokal:** `cmd/mocksite` (Go `net/http` + `html/template`), biner Virtual Mock Website Sandbox terpisah pada `127.0.0.1:9090` dengan panel kontrol real-time dan 11 skenario uji Pilar 1-4.
-- **Database:** [PostgreSQL 19.0](https://www.postgresql.org/) lokal (kompatibel `14+`) dengan migrasi SQL transaksional (`001`-`010`) via `cmd/migrate`.
+- **Database:** [PostgreSQL 19.0](https://www.postgresql.org/) lokal (kompatibel `14+`) dengan migrasi SQL transaksional (`001`-`011`) via `cmd/migrate`.
 - **Frontend:** [React 19](https://react.dev/) (`19.3.1`), [TypeScript](https://www.typescriptlang.org/) (`7.1.2`), [Vite](https://vite.dev/) (`8.4.6`), [React Router](https://reactrouter.com/) (`8.5.5`), [TanStack Query v5](https://tanstack.com/query) (`@tanstack/react-query` `5.109.0`, dengan Devtools khusus mode `development`), [Tailwind CSS v4](https://tailwindcss.com/) (`4.3.5`, tema EMQX-Warm Emerald), ikon [Lucide React](https://lucide.dev/) (`1.96.0`), [Playwright](https://playwright.dev/) (`@playwright/test` `1.66.1`), serta [jsPDF](https://github.com/parallax/jsPDF) (`4.2.1`) dan [jsPDF-AutoTable](https://github.com/simonbengtsson/jsPDF-AutoTable) (`5.0.9`) untuk ekspor langsung PDF Laporan Eksekutif A4 Landscape.
 - **Keamanan:** Hash kata sandi [`bcrypt`](https://pkg.go.dev/golang.org/x/crypto/bcrypt), sesi JWT HS256 ([`golang-jwt/jwt/v5`](https://github.com/golang-jwt/jwt)) dalam cookie `HttpOnly` (`SameSite=Lax`), **In-Memory Sliding-Window Rate Limiter** khusus `POST /api/v1/auth/login` (`429 TOO_MANY_REQUESTS`, header `Retry-After` terekspos pada CORS, anti-spoofing IP `AUTH_RATE_LIMIT_TRUST_PROXY=false`), pembersihan cache frontend lintas-role (`queryClient.clear()`) saat logout, login, dan HTTP `401`, CORS *allowlist* ketat, proteksi Anti-SSRF (dengan gerbang dev-only *fail-closed* `MONITOR_DEV_ALLOWLIST_HOSTS`), kueri SQL terparameterisasi, serta sanitasi ekspor CSV.
 - **CI/CD & Lingkungan Runtime:** Pipeline otomatis **GitHub Actions** (`.github/workflows/ci.yml`) untuk `go vet`, `go test -race`, `go build` 4 biner Go (`api`, `migrate`, `seed`, `mocksite`), `npm run typecheck`, `npm run build`, dan Playwright E2E multi-role. Lingkungan runtime lokal native **Windows (PowerShell)** (teruji di Node.js `v26.15.1` / `npm 12.2.3`).
@@ -108,17 +108,18 @@ PRIMA_KabBekasi/
 ├── docs/
 │   ├── Dokumentasi Program/               # 10 tangkapan layar aplikasi & Virtual Mock Website (1440x900)
 │   └── Export Format/                     # Contoh keluaran ekspor PDF A4 Landscape & CSV UTF-8 BOM
-├── migrations/                            # Skema & migrasi SQL PostgreSQL (berurutan 001-010)
+├── migrations/                            # Skema & migrasi SQL PostgreSQL (berurutan 001-011)
 │   ├── 001_init_schema.sql                # 6 tabel inti, constraint CHECK, index, & trigger append-only
 │   ├── 002_health_checks_metadata.sql     # Penambahan kolom final_url & ssl_issuer pada health_checks
 │   ├── 003_similarity_metadata.sql        # Metadata kategori, kata kunci beririsan, & status tinjauan Pilar 3
 │   ├── 004_tickets_metadata.sql           # Sequence kode tiket, relasi lintas pilar, & indeks anti-duplikasi
-│   ├── 005_users_management_and_sso.sql   # Kolom email, auth_provider, external_subject_id, & kesiapan SSO
+│   ├── 005_users_management_and_sso.sql   # (Historis) Kolom email & indeks manajemen user (kolom SSO dihapus di 011)
 │   ├── 006_users_token_version.sql        # Kolom token_version untuk pencabutan sesi JWT seketika
 │   ├── 007_audit_logs_and_password_policy.sql # Tabel audit_logs & flag must_change_password
 │   ├── 008_health_checks_perf_indexes.sql # Indeks performa kueri riwayat health_checks
 │   ├── 009_search_and_opd_indexes.sql     # Indeks pencarian & isolasi cakupan OPD
-│   └── 010_services_latest_health_denorm.sql # Denormalisasi status kesehatan terakhir di tabel services
+│   ├── 010_services_latest_health_denorm.sql # Denormalisasi status kesehatan terakhir di tabel services
+│   └── 011_remove_sso.sql                 # Hapus total kolom/indeks SSO & kembalikan password_hash NOT NULL
 ├── backend/                               # REST API Server, CLI Migrator, Seeder, & Sandbox Mocksite (Go)
 │   ├── .env.example                       # Template konfigurasi environment backend
 │   ├── go.mod                             # Definisi modul & dependensi Go
@@ -127,7 +128,7 @@ PRIMA_KabBekasi/
 │   │   └── sandbox_mock_services.csv      # 12 layanan uji virtual untuk skenario Pilar 1-4 (127.0.0.1:9090)
 │   ├── cmd/
 │   │   ├── api/main.go                    # Entry point HTTP server, scheduler opsional, & graceful shutdown
-│   │   ├── migrate/main.go                # CLI runner migrasi SQL idempoten (001-010)
+│   │   ├── migrate/main.go                # CLI runner migrasi SQL idempoten (001-011)
 │   │   ├── seed/main.go                   # CLI pembuat akun admin awal & impor katalog CSV
 │   │   └── mocksite/                      # Server Virtual Mock Website Sandbox (127.0.0.1:9090)
 │   └── internal/
@@ -348,7 +349,7 @@ CLI `go run ./cmd/seed` secara default hanya membuat satu akun administrator awa
 
 ## Dokumentasi Teknis Lengkap
 
-Untuk pembahasan teknis yang menyeluruh (mencakup arsitektur tingkat tinggi, *Architecture Decision Records* (ADR), skema ERD dan detail seluruh tabel PostgreSQL, bedah matematis & alur kerja keempat pilar, integrasi notifikasi Telegram, matriks RBAC, katalog lengkap 41 endpoint REST `/api/v1` beserta 12 kode error, arsitektur frontend TanStack Query v5 & modularisasi, serta strategi pengujian unit + Playwright E2E multi-role dan GitHub Actions CI), silakan merujuk langsung ke:
+Untuk pembahasan teknis yang menyeluruh (mencakup arsitektur tingkat tinggi, *Architecture Decision Records* (ADR), skema ERD dan detail seluruh tabel PostgreSQL, bedah matematis & alur kerja keempat pilar, integrasi notifikasi Telegram, matriks RBAC, katalog lengkap 42 endpoint REST `/api/v1` beserta 11 kode error, arsitektur frontend TanStack Query v5 & modularisasi, serta strategi pengujian unit + Playwright E2E multi-role dan GitHub Actions CI), silakan merujuk langsung ke:
 
 - **[ARCHITECTURE.md](./ARCHITECTURE.md)** (spesifikasi teknis lengkap)
 

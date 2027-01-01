@@ -53,9 +53,6 @@ func (f *fakeUserManagementStore) List(_ context.Context, _ repository.UserFilte
 		} else {
 			summary.Inactive++
 		}
-		if u.AuthProvider == auth.AuthProviderSSO {
-			summary.SSOCount++
-		}
 	}
 	return out, len(out), summary, nil
 }
@@ -86,25 +83,19 @@ func (f *fakeUserManagementStore) Create(_ context.Context, in repository.Create
 		if in.Email != nil && existing.Email != nil && strings.EqualFold(*existing.Email, *in.Email) {
 			return repository.UserRecord{}, repository.ErrEmailExists
 		}
-		if in.ExternalSubjectID != nil && existing.ExternalSubjectID != nil &&
-			existing.AuthProvider == in.AuthProvider && *existing.ExternalSubjectID == *in.ExternalSubjectID {
-			return repository.UserRecord{}, repository.ErrExternalSubjectExists
-		}
 	}
 	now := time.Now().UTC()
 	rec := repository.UserRecord{
-		ID:                f.nextID,
-		Username:          in.Username,
-		PasswordHash:      in.PasswordHash,
-		FullName:          in.FullName,
-		Email:             in.Email,
-		Role:              in.Role,
-		OPDName:           in.OPDName,
-		AuthProvider:      in.AuthProvider,
-		ExternalSubjectID: in.ExternalSubjectID,
-		IsActive:          in.IsActive,
-		CreatedAt:         now,
-		UpdatedAt:         now,
+		ID:           f.nextID,
+		Username:     in.Username,
+		PasswordHash: in.PasswordHash,
+		FullName:     in.FullName,
+		Email:        in.Email,
+		Role:         in.Role,
+		OPDName:      in.OPDName,
+		IsActive:     in.IsActive,
+		CreatedAt:    now,
+		UpdatedAt:    now,
 	}
 	f.nextID++
 	f.users[rec.ID] = rec
@@ -157,7 +148,7 @@ func (f *fakeUserManagementStore) UpdatePasswordHash(_ context.Context, id int64
 func rawStrPtr(v string) *string { return &v }
 func boolPtr(v bool) *bool       { return &v }
 
-func TestUserService_CreateLocalAndSSO(t *testing.T) {
+func TestUserService_CreateLocal(t *testing.T) {
 	store := newFakeUserStore()
 	svc := NewUserService(store)
 	svc.SetBcryptCost(bcrypt.MinCost)
@@ -174,9 +165,6 @@ func TestUserService_CreateLocalAndSSO(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Create local gagal: %v", err)
 	}
-	if localUser.AuthProvider != auth.AuthProviderLocal {
-		t.Fatalf("auth_provider = %q, ingin local", localUser.AuthProvider)
-	}
 	if localUser.Email != nil {
 		t.Fatalf("email kosong harus dinormalisasi ke nil, didapat %q", *localUser.Email)
 	}
@@ -184,32 +172,19 @@ func TestUserService_CreateLocalAndSSO(t *testing.T) {
 		t.Fatalf("hash bcrypt tidak valid")
 	}
 
-	// 2. Akun SSO wajib external_subject_id tanpa password lokal.
-	if _, err := svc.Create(context.Background(), CreateUserPayload{
-		Username:     "sso_tanpa_sub",
-		FullName:     "SSO Tanpa Sub",
-		Role:         auth.RoleTimCSIRT,
-		AuthProvider: auth.AuthProviderSSO,
-	}); !errors.Is(err, ErrValidation) {
-		t.Fatalf("seharusnya ErrValidation saat external_subject_id kosong, didapat %v", err)
-	}
-
-	ssoUser, err := svc.Create(context.Background(), CreateUserPayload{
-		Username:          "csirt_sso",
-		FullName:          "Analis CSIRT SSO",
-		Email:             rawStrPtr("CSIRT@bekasikab.go.id"),
-		Role:              auth.RoleTimCSIRT,
-		AuthProvider:      auth.AuthProviderSSO,
-		ExternalSubjectID: rawStrPtr("oidc-sub-9988"),
+	// 2. Email dinormalisasi ke lowercase.
+	csirtUser, err := svc.Create(context.Background(), CreateUserPayload{
+		Username: "csirt_analis",
+		FullName: "Analis CSIRT",
+		Email:    rawStrPtr("CSIRT@bekasikab.go.id"),
+		Role:     auth.RoleTimCSIRT,
+		Password: "PasswordAman2026!",
 	})
 	if err != nil {
-		t.Fatalf("Create SSO gagal: %v", err)
+		t.Fatalf("Create CSIRT gagal: %v", err)
 	}
-	if ssoUser.PasswordHash != nil {
-		t.Fatalf("akun SSO tidak boleh punya password_hash")
-	}
-	if ssoUser.Email == nil || *ssoUser.Email != "csirt@bekasikab.go.id" {
-		t.Fatalf("email SSO tidak dinormalisasi ke lowercase: %v", ssoUser.Email)
+	if csirtUser.Email == nil || *csirtUser.Email != "csirt@bekasikab.go.id" {
+		t.Fatalf("email tidak dinormalisasi ke lowercase: %v", csirtUser.Email)
 	}
 
 	// 3. Operator OPD tanpa nama OPD ditolak.
@@ -237,11 +212,11 @@ func TestUserService_AntiLockoutGuards(t *testing.T) {
 	hash := "$2a$10$dummyhash"
 	admin1 := repository.UserRecord{
 		ID: 1, Username: "admin1", FullName: "Admin Satu", Role: auth.RoleAdminKominfo,
-		AuthProvider: auth.AuthProviderLocal, PasswordHash: &hash, IsActive: true,
+		PasswordHash: &hash, IsActive: true,
 	}
 	admin2 := repository.UserRecord{
 		ID: 2, Username: "admin2", FullName: "Admin Dua", Role: auth.RoleAdminKominfo,
-		AuthProvider: auth.AuthProviderLocal, PasswordHash: &hash, IsActive: true,
+		PasswordHash: &hash, IsActive: true,
 	}
 	store := newFakeUserStore(admin1)
 	svc := NewUserService(store)
@@ -280,18 +255,13 @@ func TestUserService_AntiLockoutGuards(t *testing.T) {
 	}
 }
 
-func TestUserService_ResetPasswordLocalVsSSO(t *testing.T) {
+func TestUserService_ResetPasswordLocal(t *testing.T) {
 	hash := "$2a$10$dummyhash"
 	store := newFakeUserStore(
-		repository.UserRecord{ID: 1, Username: "lokal", FullName: "Lokal", Role: auth.RoleTimCSIRT, AuthProvider: auth.AuthProviderLocal, PasswordHash: &hash, IsActive: true, TokenVersion: 1},
-		repository.UserRecord{ID: 2, Username: "sso_user", FullName: "SSO", Role: auth.RoleTimCSIRT, AuthProvider: auth.AuthProviderSSO, ExternalSubjectID: rawStrPtr("sub-1"), IsActive: true, TokenVersion: 1},
+		repository.UserRecord{ID: 1, Username: "lokal", FullName: "Lokal", Role: auth.RoleTimCSIRT, PasswordHash: &hash, IsActive: true, TokenVersion: 1},
 	)
 	svc := NewUserService(store)
 	svc.SetBcryptCost(bcrypt.MinCost)
-
-	if err := svc.ResetPassword(context.Background(), 2, ResetPasswordPayload{NewPassword: "BaruAman2026!"}); !errors.Is(err, ErrValidation) {
-		t.Fatalf("reset password akun SSO harus ErrValidation, didapat %v", err)
-	}
 
 	if err := svc.ResetPassword(context.Background(), 1, ResetPasswordPayload{NewPassword: "short1234"}); !errors.Is(err, ErrValidation) {
 		t.Fatalf("password < 10 char harus ErrValidation, didapat %v", err)

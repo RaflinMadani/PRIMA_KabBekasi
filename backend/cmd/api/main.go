@@ -76,7 +76,6 @@ func run() error {
 	auditRepo := repository.NewAuditRepository(pool)
 	authSvc := service.NewAuthService(userRepo, tokenManager)
 	userSvc := service.NewUserService(userRepo)
-	ssoProvider := auth.NewStubSSOProvider(cfg.SSOEnabled, cfg.SSOProviderName, cfg.SSOAuthorizeURL)
 
 	serviceRepo := repository.NewServiceRepository(pool)
 	serviceSvc := service.NewServiceCatalogService(serviceRepo)
@@ -205,7 +204,6 @@ func run() error {
 
 	authHandler := handler.NewAuthHandler(authSvc, logger, cfg.IsProduction())
 	authHandler.SetTokenManager(tokenManager)
-	authHandler.SetSSOProvider(ssoProvider)
 	authHandler.SetAudit(auditRepo, clientIPFn)
 
 	serviceHandler := handler.NewServiceHandler(serviceSvc, logger)

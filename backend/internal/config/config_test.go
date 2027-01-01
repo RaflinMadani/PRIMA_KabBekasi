@@ -57,8 +57,6 @@ func setBaseConfigEnv(t *testing.T, appEnv string) {
 	t.Setenv("TELEGRAM_COOLDOWN_MINUTES", "")
 	t.Setenv("TELEGRAM_SSL_WARN_DAYS", "")
 	t.Setenv("TELEGRAM_APP_BASE_URL", "")
-	t.Setenv("SSO_ENABLED", "false")
-	t.Setenv("SSO_AUTHORIZE_URL", "")
 }
 
 func TestLoadMonitorDevAllowlist_ValidLoopbackInDevelopment(t *testing.T) {
@@ -397,14 +395,6 @@ func TestLoadProductionTransportHardening(t *testing.T) {
 		t.Setenv("CORS_ALLOWED_ORIGINS", "http://prima.bekasikab.go.id")
 		if _, err := Load(); err == nil {
 			t.Fatal("expected error for http CORS origin in production")
-		}
-	})
-
-	t.Run("production rejects http SSO_AUTHORIZE_URL", func(t *testing.T) {
-		setBaseConfigEnv(t, "production")
-		t.Setenv("SSO_AUTHORIZE_URL", "http://sso.bekasikab.go.id")
-		if _, err := Load(); err == nil {
-			t.Fatal("expected error for http SSO_AUTHORIZE_URL in production")
 		}
 	})
 

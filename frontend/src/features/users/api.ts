@@ -15,7 +15,6 @@ function buildUsersQueryString(query: UserListQuery): string {
   if (query.role) params.set('role', query.role);
   if (query.opd?.trim()) params.set('opd', query.opd.trim());
   if (query.is_active) params.set('is_active', query.is_active);
-  if (query.auth_provider) params.set('auth_provider', query.auth_provider);
   if (query.page) params.set('page', String(query.page));
   if (query.per_page) params.set('per_page', String(query.per_page));
   const qs = params.toString();

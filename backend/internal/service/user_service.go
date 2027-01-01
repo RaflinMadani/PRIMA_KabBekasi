@@ -17,7 +17,7 @@ import (
 )
 
 var (
-	// ErrUserConflict dikembalikan bila username, email, atau external_subject_id sudah terdaftar.
+	// ErrUserConflict dikembalikan bila username atau email sudah terdaftar.
 	ErrUserConflict = errors.New("konflik data pengguna")
 
 	validUsernameRegex = regexp.MustCompile(`^[a-z0-9_.]{3,50}$`)
@@ -48,14 +48,12 @@ type UserListResult struct {
 
 // CreateUserPayload adalah payload POST /api/v1/users.
 type CreateUserPayload struct {
-	Username          string  `json:"username"`
-	FullName          string  `json:"full_name"`
-	Email             *string `json:"email"`
-	Role              string  `json:"role"`
-	OPDName           *string `json:"opd_name"`
-	AuthProvider      string  `json:"auth_provider"`
-	Password          string  `json:"password"`
-	ExternalSubjectID *string `json:"external_subject_id"`
+	Username string  `json:"username"`
+	FullName string  `json:"full_name"`
+	Email    *string `json:"email"`
+	Role     string  `json:"role"`
+	OPDName  *string `json:"opd_name"`
+	Password string  `json:"password"`
 }
 
 // UpdateUserPayload adalah payload PUT /api/v1/users/{id}.
@@ -104,10 +102,6 @@ func (s *UserService) List(ctx context.Context, filter repository.UserFilter) (U
 	if role != "" && !isValidUserRole(role) {
 		return UserListResult{}, fmt.Errorf("%w: filter role tidak valid", ErrValidation)
 	}
-	provider := strings.ToLower(strings.TrimSpace(filter.AuthProvider))
-	if provider != "" && provider != auth.AuthProviderLocal && provider != auth.AuthProviderSSO {
-		return UserListResult{}, fmt.Errorf("%w: filter auth_provider harus 'local' atau 'sso'", ErrValidation)
-	}
 
 	page := filter.Page
 	if page < 1 {
@@ -122,13 +116,12 @@ func (s *UserService) List(ctx context.Context, filter repository.UserFilter) (U
 	}
 
 	normalized := repository.UserFilter{
-		Search:       strings.TrimSpace(filter.Search),
-		Role:         role,
-		OPDName:      strings.TrimSpace(filter.OPDName),
-		IsActive:     filter.IsActive,
-		AuthProvider: provider,
-		Page:         page,
-		PerPage:      perPage,
+		Search:   strings.TrimSpace(filter.Search),
+		Role:     role,
+		OPDName:  strings.TrimSpace(filter.OPDName),
+		IsActive: filter.IsActive,
+		Page:     page,
+		PerPage:  perPage,
 	}
 
 	items, total, summary, err := s.store.List(ctx, normalized)
@@ -155,7 +148,7 @@ func (s *UserService) List(ctx context.Context, filter repository.UserFilter) (U
 	}, nil
 }
 
-// Create menambahkan akun pengguna baru (lokal maupun SSO).
+// Create menambahkan akun pengguna lokal baru.
 func (s *UserService) Create(ctx context.Context, payload CreateUserPayload) (repository.UserRecord, error) {
 	username := strings.ToLower(strings.TrimSpace(payload.Username))
 	if !validUsernameRegex.MatchString(username) {
@@ -182,51 +175,23 @@ func (s *UserService) Create(ctx context.Context, payload CreateUserPayload) (re
 		return repository.UserRecord{}, err
 	}
 
-	provider := strings.ToLower(strings.TrimSpace(payload.AuthProvider))
-	if provider == "" {
-		provider = auth.AuthProviderLocal
+	if err := ValidatePassword(payload.Password, username); err != nil {
+		return repository.UserRecord{}, err
 	}
-	if provider != auth.AuthProviderLocal && provider != auth.AuthProviderSSO {
-		return repository.UserRecord{}, fmt.Errorf("%w: auth_provider harus 'local' atau 'sso'", ErrValidation)
+	hashed, hashErr := bcrypt.GenerateFromPassword([]byte(payload.Password), s.bcryptCost)
+	if hashErr != nil {
+		return repository.UserRecord{}, fmt.Errorf("membuat hash password: %w", hashErr)
 	}
-
-	var passwordHashPtr *string
-	var extSubPtr *string
-
-	if provider == auth.AuthProviderLocal {
-		if err := ValidatePassword(payload.Password, username); err != nil {
-			return repository.UserRecord{}, err
-		}
-		hashed, hashErr := bcrypt.GenerateFromPassword([]byte(payload.Password), s.bcryptCost)
-		if hashErr != nil {
-			return repository.UserRecord{}, fmt.Errorf("membuat hash password: %w", hashErr)
-		}
-		hashStr := string(hashed)
-		passwordHashPtr = &hashStr
-	} else {
-		extSub := ""
-		if payload.ExternalSubjectID != nil {
-			extSub = strings.TrimSpace(*payload.ExternalSubjectID)
-		}
-		if extSub == "" {
-			return repository.UserRecord{}, fmt.Errorf("%w: external_subject_id wajib diisi untuk akun SSO", ErrValidation)
-		}
-		if utf8.RuneCountInString(extSub) > 255 {
-			return repository.UserRecord{}, fmt.Errorf("%w: external_subject_id maksimal 255 karakter", ErrValidation)
-		}
-		extSubPtr = &extSub
-	}
+	hashStr := string(hashed)
 
 	rec, err := s.store.Create(ctx, repository.CreateUserInput{
-		Username:          username,
-		PasswordHash:      passwordHashPtr,
-		FullName:          fullName,
-		Email:             emailPtr,
-		Role:              role,
-		OPDName:           opdPtr,
-		AuthProvider:      provider,
-		ExternalSubjectID: extSubPtr,
-		IsActive:          true,
+		Username:     username,
+		PasswordHash: &hashStr,
+		FullName:     fullName,
+		Email:        emailPtr,
+		Role:         role,
+		OPDName:      opdPtr,
+		IsActive:     true,
 	})
 	if err != nil {
 		return repository.UserRecord{}, mapUserWriteError(err)
@@ -328,7 +293,7 @@ func (s *UserService) UpdateStatus(ctx context.Context, actor auth.Identity, tar
 	return rec, nil
 }
 
-// ResetPassword mengatur ulang kata sandi akun lokal (ditolak untuk akun SSO).
+// ResetPassword mengatur ulang kata sandi akun lokal.
 func (s *UserService) ResetPassword(ctx context.Context, targetID int64, payload ResetPasswordPayload) error {
 	target, err := s.store.FindByID(ctx, targetID)
 	if err != nil {
@@ -336,10 +301,6 @@ func (s *UserService) ResetPassword(ctx context.Context, targetID int64, payload
 			return repository.ErrUserNotFound
 		}
 		return fmt.Errorf("mengambil data pengguna: %w", err)
-	}
-
-	if target.AuthProvider != auth.AuthProviderLocal {
-		return fmt.Errorf("%w: reset password lokal tidak tersedia untuk akun SSO", ErrValidation)
 	}
 
 	if err := ValidatePassword(payload.NewPassword, target.Username); err != nil {
@@ -421,8 +382,6 @@ func mapUserWriteError(err error) error {
 		return fmt.Errorf("%w: username sudah digunakan akun lain", ErrUserConflict)
 	case errors.Is(err, repository.ErrEmailExists):
 		return fmt.Errorf("%w: email sudah digunakan akun lain", ErrUserConflict)
-	case errors.Is(err, repository.ErrExternalSubjectExists):
-		return fmt.Errorf("%w: external_subject_id SSO sudah terdaftar pada akun lain", ErrUserConflict)
 	default:
 		return err
 	}

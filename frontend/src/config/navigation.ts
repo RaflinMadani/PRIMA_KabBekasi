@@ -52,7 +52,7 @@ export const navItems: NavItem[] = [
   {
     path: '/users',
     label: 'Manajemen User',
-    description: 'Kelola akun Admin Kominfo, Tim CSIRT, Operator OPD, dan kesiapan SSO.',
+    description: 'Kelola akun Admin Kominfo, Tim CSIRT, dan Operator OPD.',
     icon: Users,
     allowedRoles: ['admin_kominfo'],
   },

@@ -1,7 +1,7 @@
 import { KeyRound, Pencil, Power, ShieldCheck } from 'lucide-react';
 import { formatDateTimeWIB } from '../../../lib/format-date';
 import { ROLE_LABELS, type UserRole } from '../../auth/types';
-import { AUTH_PROVIDER_LABELS, type UserRecord } from '../types';
+import type { UserRecord } from '../types';
 
 interface UsersTableProps {
   users: UserRecord[];
@@ -31,12 +31,11 @@ export default function UsersTable({
   return (
     <div className="overflow-hidden rounded-xl border border-line bg-surface">
       <div className="overflow-x-auto">
-        <table className="w-full min-w-[820px] border-collapse text-left text-sm">
+        <table className="w-full min-w-[720px] border-collapse text-left text-sm">
           <thead>
             <tr className="border-b border-line bg-surface-subtle text-xs font-semibold uppercase tracking-wide text-ink-muted">
               <th scope="col" className="px-4 py-3">Pengguna</th>
               <th scope="col" className="px-4 py-3">Peran &amp; OPD</th>
-              <th scope="col" className="px-4 py-3">Autentikasi</th>
               <th scope="col" className="px-4 py-3">Status</th>
               <th scope="col" className="px-4 py-3">Login Terakhir</th>
               <th scope="col" className="px-4 py-3 text-center">Aksi</th>
@@ -86,20 +85,6 @@ export default function UsersTable({
                   </td>
 
                   <td className="px-4 py-3.5 align-top">
-                    <span className="inline-flex items-center rounded-md border border-line bg-surface-elevated px-2 py-0.5 text-xs font-medium text-ink">
-                      {AUTH_PROVIDER_LABELS[item.auth_provider]}
-                    </span>
-                    {item.auth_provider === 'sso' && item.external_subject_id && (
-                      <div
-                        className="mt-1 max-w-[160px] truncate font-mono text-[11px] text-ink-muted"
-                        title={item.external_subject_id}
-                      >
-                        sub: {item.external_subject_id}
-                      </div>
-                    )}
-                  </td>
-
-                  <td className="px-4 py-3.5 align-top">
                     {item.is_active ? (
                       <span className="inline-flex items-center rounded-md border border-status-up-border bg-status-up-bg px-2 py-0.5 text-xs font-semibold text-status-up">
                         Aktif
@@ -126,16 +111,14 @@ export default function UsersTable({
                         <span>Edit</span>
                       </button>
 
-                      {item.auth_provider === 'local' && (
-                        <button
-                          type="button"
-                          onClick={() => onResetPassword(item)}
-                          className="inline-flex min-h-9 items-center gap-1 rounded-lg border border-line bg-surface-elevated px-2.5 py-1.5 text-xs font-medium text-ink transition-colors hover:bg-surface-subtle"
-                        >
-                          <KeyRound className="h-3.5 w-3.5" aria-hidden="true" />
-                          <span>Reset Sandi</span>
-                        </button>
-                      )}
+                      <button
+                        type="button"
+                        onClick={() => onResetPassword(item)}
+                        className="inline-flex min-h-9 items-center gap-1 rounded-lg border border-line bg-surface-elevated px-2.5 py-1.5 text-xs font-medium text-ink transition-colors hover:bg-surface-subtle"
+                      >
+                        <KeyRound className="h-3.5 w-3.5" aria-hidden="true" />
+                        <span>Reset Sandi</span>
+                      </button>
 
                       <button
                         type="button"
