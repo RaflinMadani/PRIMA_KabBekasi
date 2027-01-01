@@ -1,2 +1,0 @@
-﻿Kode Tiket,Judul,Layanan Terdampak,OPD,Kategori,Sumber Temuan,Prioritas,Status,Target Eskalasi,Eskalasi CSIRT,Pelapor,Penanggung Jawab,Catatan Penyelesaian,Waktu Dibuat,Waktu Eskalasi CSIRT,Waktu Diselesaikan,Waktu Ditutup
-INC-2026-0001,[Downtime] Layanan Sidamentel tidak dapat diakses,Sidamentel,"Dinas Komunikasi, Informatika, Persandian dan Statistik",downtime,health_check,critical,closed,bekasikab_csirt,Ya,Analis BEKASIKAB-CSIRT (E2E),Administrator Diskominfosantik,200,2026-12-30 08:11:51 WIB,2026-12-30 08:11:51 WIB,2026-12-30 08:12:35 WIB,2026-12-30 08:12:46 WIB

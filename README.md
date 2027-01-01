@@ -25,7 +25,7 @@ PRIMA menyelesaikan masalah tersebut melalui **Manajemen Katalog Terpadu** dan *
 - **Pilar 2 (Audit Kebersihan Data / Data Hygiene Audit):** Penilaian otomatis kualitas katalog berdasarkan 7 aturan objektif (URL kosong/tidak valid, duplikat URL, duplikat nama layanan, kontak PIC kosong, deskripsi kosong/terlalu pendek, URL tidak aktif, dan ketidaksesuaian metadata halaman), lengkap dengan **Skor Kebersihan Data (0-100)** keseluruhan, peringkat per OPD, serta *auto-scroll* otomatis ke daftar temuan saat kategori isu atau OPD dipilih.
 - **Pilar 3 (Penyaring Kemiripan Fungsi & Rasionalisasi SPBE):** Pemindaian otomatis 5.050 kombinasi pasangan dari 101 layanan aktif (terverifikasi mendeteksi 17 pasangan nyata) dengan ringkasan kategori ramah pengguna (*Kesamaan URL*, *Kesamaan Deskripsi Website di Katalog Pemdigi*, *Irisan Fungsi*) beserta bukti kata kunci beririsan dan alur tinjauan manusia (`Perlu Ditinjau`, `Duplikat Dikonfirmasi`, `Beririsan dapat di Integrasikan`, `Beda Fungsi`).
 - **Pilar 4 (Manajemen Tiket, Eskalasi BEKASIKAB-CSIRT, & Pelaporan):** Pencatatan tindak lanjut insiden secara manual maupun 1-klik langsung dari temuan Pilar 1-3 dengan alur status terkendali, proteksi anti-duplikasi tiket aktif, jalur eskalasi ke **BEKASIKAB-CSIRT**, riwayat audit yang tidak dapat diubah (*append-only*), **Ekspor PDF Laporan Eksekutif A4 Landscape** terpusat di Dashboard Utama (satu dokumen gabungan yang memuat **Layanan Prioritas Bermasalah** sekaligus **Rekapitulasi Tiket Insiden Semua Status**, unduh langsung tanpa watermark header/footer browser), serta ekspor CSV UTF-8 BOM siap buka di Microsoft Excel.
-- **Manajemen User (`/users`):** Halaman administrasi akun lokal khusus **`admin_kominfo`** untuk CRUD akun (`admin_kominfo`, `tim_csirt`, `operator_opd`), reset sandi lokal, *soft-disable* (`is_active = false`), serta guard anti-lockout (melindungi akun sendiri dan admin aktif terakhir).
+- **Manajemen Pengguna (`/users`):** Halaman administrasi akun lokal khusus **`admin_kominfo`** untuk CRUD akun (`admin_kominfo`, `tim_csirt`, `operator_opd`), validasi domain email (`@bekasikab.go.id` dan `@gmail.com`), kebijakan kata sandi kuat (minimal 12 karakter: huruf kecil, huruf besar, angka, simbol, tanpa spasi), reset sandi lokal (*force change password* via `/change-password`), *soft-disable* (`is_active = false`), serta guard anti-lockout (melindungi akun sendiri dan admin aktif terakhir).
 
 ---
 
@@ -34,7 +34,7 @@ PRIMA menyelesaikan masalah tersebut melalui **Manajemen Katalog Terpadu** dan *
 Berikut tangkapan layar tampilan utama aplikasi PRIMA serta lingkungan simulasi Virtual Mock Website pada resolusi desktop (`1440x900`):
 
 ### 1. Halaman Login
-Tampilan autentikasi berbasis sesi cookie `HttpOnly` untuk Admin Diskominfo, Tim CSIRT, dan Operator OPD.
+Tampilan autentikasi kartu terpusat (*single-column*) berbasis sesi cookie `HttpOnly` untuk Admin Diskominfo, Tim CSIRT, dan Operator OPD, dilengkapi toggle visibilitas sandi serta penanganan error ramah pengguna.
 
 ![Halaman Login PRIMA](./docs/Dokumentasi%20Program/01-login.png)
 
@@ -91,7 +91,7 @@ Contoh halaman simulasi portal layanan OPD (`/sites/anomali-judol`) yang memuat 
 - **Sandbox Uji Lokal:** `cmd/mocksite` (Go `net/http` + `html/template`), biner Virtual Mock Website Sandbox terpisah pada `127.0.0.1:9090` dengan panel kontrol real-time dan 11 skenario uji Pilar 1-4.
 - **Database:** [PostgreSQL 19.0](https://www.postgresql.org/) lokal (kompatibel `14+`) dengan migrasi SQL transaksional (`001`-`011`) via `cmd/migrate`.
 - **Frontend:** [React 19](https://react.dev/) (`19.3.1`), [TypeScript](https://www.typescriptlang.org/) (`7.1.2`), [Vite](https://vite.dev/) (`8.4.6`), [React Router](https://reactrouter.com/) (`8.5.5`), [TanStack Query v5](https://tanstack.com/query) (`@tanstack/react-query` `5.109.0`, dengan Devtools khusus mode `development`), [Tailwind CSS v4](https://tailwindcss.com/) (`4.3.5`, tema EMQX-Warm Emerald), ikon [Lucide React](https://lucide.dev/) (`1.96.0`), [Playwright](https://playwright.dev/) (`@playwright/test` `1.66.1`), serta [jsPDF](https://github.com/parallax/jsPDF) (`4.2.1`) dan [jsPDF-AutoTable](https://github.com/simonbengtsson/jsPDF-AutoTable) (`5.0.9`) untuk ekspor langsung PDF Laporan Eksekutif A4 Landscape.
-- **Keamanan:** Hash kata sandi [`bcrypt`](https://pkg.go.dev/golang.org/x/crypto/bcrypt), sesi JWT HS256 ([`golang-jwt/jwt/v5`](https://github.com/golang-jwt/jwt)) dalam cookie `HttpOnly` (`SameSite=Lax`), **In-Memory Sliding-Window Rate Limiter** khusus `POST /api/v1/auth/login` (`429 TOO_MANY_REQUESTS`, header `Retry-After` terekspos pada CORS, anti-spoofing IP `AUTH_RATE_LIMIT_TRUST_PROXY=false`), pembersihan cache frontend lintas-role (`queryClient.clear()`) saat logout, login, dan HTTP `401`, CORS *allowlist* ketat, proteksi Anti-SSRF (dengan gerbang dev-only *fail-closed* `MONITOR_DEV_ALLOWLIST_HOSTS`), kueri SQL terparameterisasi, serta sanitasi ekspor CSV.
+- **Keamanan & Ketahanan:** Hash kata sandi [`bcrypt`](https://pkg.go.dev/golang.org/x/crypto/bcrypt) (cost `12`), kebijakan kata sandi kuat (minimal 12 karakter, huruf kecil/besar, angka, simbol, tanpa spasi; diterapkan pada pembuatan/ganti/reset sandi tanpa membatasi login akun eksisting), pembatasan domain email (`@bekasikab.go.id` & `@gmail.com`), sesi JWT HS256 ([`golang-jwt/jwt/v5`](https://github.com/golang-jwt/jwt)) dalam cookie `HttpOnly` (`SameSite=Lax`) dengan revokasi seketika via `token_version` & `must_change_password`, proteksi CSRF (`X-PRIMA-CSRF: 1` + validasi `Origin`/`Sec-Fetch-Site` + `RequireContentType`), **In-Memory Sliding-Window Rate Limiter** (per-IP & per-username pada `POST /api/v1/auth/login` serta limiter per-user pada cek manual, proses berat, dan ekspor laporan; `429 TOO_MANY_REQUESTS` + header `Retry-After`), pembersihan cache frontend lintas-role (`queryClient.clear()`), penanganan error ramah pengguna & deteksi server offline (`useHealth`), CORS *allowlist* ketat, proteksi Anti-SSRF (dengan gerbang dev-only *fail-closed* `MONITOR_DEV_ALLOWLIST_HOSTS`), audit log *append-only* (`audit_logs`), kueri SQL terparameterisasi, serta sanitasi ekspor CSV.
 - **CI/CD & Lingkungan Runtime:** Pipeline otomatis **GitHub Actions** (`.github/workflows/ci.yml`) untuk `go vet`, `go test -race`, `go build` 4 biner Go (`api`, `migrate`, `seed`, `mocksite`), `npm run typecheck`, `npm run build`, dan Playwright E2E multi-role. Lingkungan runtime lokal native **Windows (PowerShell)** (teruji di Node.js `v26.15.1` / `npm 12.2.3`).
 
 ---
@@ -113,7 +113,7 @@ PRIMA_KabBekasi/
 │   ├── 002_health_checks_metadata.sql     # Penambahan kolom final_url & ssl_issuer pada health_checks
 │   ├── 003_similarity_metadata.sql        # Metadata kategori, kata kunci beririsan, & status tinjauan Pilar 3
 │   ├── 004_tickets_metadata.sql           # Sequence kode tiket, relasi lintas pilar, & indeks anti-duplikasi
-│   ├── 005_users_management_and_sso.sql   # (Historis) Kolom email & indeks manajemen user (kolom SSO dihapus di 011)
+│   ├── 005_users_management_and_sso.sql   # (Historis) Kolom email & indeks manajemen pengguna (kolom SSO dihapus di 011)
 │   ├── 006_users_token_version.sql        # Kolom token_version untuk pencabutan sesi JWT seketika
 │   ├── 007_audit_logs_and_password_policy.sql # Tabel audit_logs & flag must_change_password
 │   ├── 008_health_checks_perf_indexes.sql # Indeks performa kueri riwayat health_checks
@@ -135,13 +135,13 @@ PRIMA_KabBekasi/
 │       ├── auth/                          # Konstanta RBAC, JWT HS256 manager, & context identity
 │       ├── config/                        # Pemetaan & validasi konfigurasi .env / OS environment
 │       ├── database/                      # Konfigurasi connection pool PostgreSQL (pgxpool)
-│       ├── httpx/                         # Helper envelope response JSON standar & 11 kode error (termasuk 429 & 502)
-│       ├── middleware/                    # Auth, RBAC, Login Rate Limiter (429), CORS (+Retry-After), logging, recoverer, security headers
+│       ├── httpx/                         # Helper envelope JSON, DecodeJSON, sanitasi error teknis, & 15 kode error (+request_id)
+│       ├── middleware/                    # Auth (live token_version), EnforcePasswordChanged, RBAC, CSRF, Content-Type, Rate Limiters (429), CORS (+Retry-After), logging, recoverer, security headers
 │       ├── monitor/                       # Anti-SSRF DialContext, HTTP/TLS checker, & detektor anomali konten
 │       ├── hygiene/                       # Engine audit deterministik Data Hygiene (7 aturan & skor 0-100)
 │       ├── similarity/                    # Engine TF-IDF Cosine + Jaccard murni Go & stopword pemerintahan
 │       ├── notifier/                      # Kontrak Notifier & adapter Telegram Bot API non-blocking (anti-spam cooldown)
-│       ├── router/                        # Registrasi middleware global & seluruh 41 route /api/v1
+│       ├── router/                        # Registrasi middleware global & seluruh 42 route /api/v1
 │       ├── handler/                       # Lapisan HTTP handler untuk seluruh modul API
 │       ├── service/                       # Logika bisnis, worker pool, state machine tiket, & ekspor CSV
 │       └── repository/                    # Kueri SQL PostgreSQL terparameterisasi & transaksi atomik
@@ -155,16 +155,16 @@ PRIMA_KabBekasi/
         ├── main.tsx                       # Bootstrap QueryClientProvider (TanStack Query v5) & Devtools (dev-only)
         ├── App.tsx                        # Definisi rute aplikasi, AuthProvider, ToastProvider, & ProtectedRoute
         ├── config/                        # Validasi env frontend & konfigurasi menu navigasi sidebar
-        ├── hooks/                         # Shared utility hooks (useDebouncedValue.ts)
-        ├── lib/                           # API client terpusat, query-client.ts, query-keys.ts, & formatter waktu WIB
+        ├── hooks/                         # Shared utility hooks (useDebouncedValue.ts, useScrollToError.ts)
+        ├── lib/                           # API client terpusat, error-messages.ts, query-client.ts, query-keys.ts, safe-url.ts, & formatter WIB
         ├── types/                         # Tipe TypeScript envelope respons API
         ├── components/
-        │   ├── layout/                    # Kerangka AppLayout, Sidebar tetap, & Header + dukungan cetak
-        │   └── ui/                        # Toast.tsx (notifikasi terpusat) & CursorLogoTrail.tsx
+        │   ├── layout/                    # Kerangka AppLayout (+banner offline useHealth), Sidebar tetap, & Header
+        │   └── ui/                        # ErrorAlert.tsx, ErrorBoundary.tsx, Toast.tsx, & CursorLogoTrail.tsx
         ├── features/
-        │   ├── reports/                   # api.ts (CSV UTF-8 BOM) & exportExecutivePdf.ts (PDF A4 Landscape)
-        │   └── <domain>/                  # Feature slices: api.ts, queries.ts (TanStack Query), types.ts, & components/ (20 sub-komponen)
-        └── pages/                         # Halaman orkestrator tipis (< 400 baris/file): Login, Dashboard, Katalog, Detail Layanan, Hygiene, Kemiripan, & Tiket
+        │   ├── reports/                   # api.ts (CSV UTF-8 BOM & JSON PDF) & exportExecutivePdf.ts (PDF A4 Landscape)
+        │   └── <domain>/                  # Feature slices: api.ts, queries.ts (TanStack Query), types.ts, validation.ts, & components/
+        └── pages/                         # Halaman orkestrator tipis: Login, Ganti Sandi, Dashboard, Katalog, Detail Layanan, Hygiene, Kemiripan, Tiket, & Manajemen Pengguna
 ```
 
 ---
@@ -225,7 +225,7 @@ Pastikan isi `frontend\.env` mengarah ke alamat REST API backend lokal:
 VITE_API_BASE_URL=http://localhost:8080/api/v1
 ```
 
-### 4. Migrasi Skema (`001`-`010`) & Seeding Awal
+### 4. Migrasi Skema (`001`-`011`) & Seeding Awal
 Jalankan migrasi skema secara idempoten melalui CLI `cmd/migrate`, lalu jalankan seeder untuk membuat akun awal `admin_kominfo` sekaligus mengimpor dataset 101 layanan Pemdigi lintas 21 OPD:
 
 ```powershell
@@ -234,7 +234,7 @@ go run ./cmd/migrate -dir ../migrations
 go run ./cmd/seed -csv seed/pemdigi_katalog.csv
 ```
 
-> Bila hanya ingin membuat akun admin tanpa mengimpor CSV, jalankan `go run ./cmd/seed`.
+> Bila hanya ingin membuat akun admin tanpa mengimpor CSV, jalankan `go run ./cmd/seed`. Secara default impor CSV dilewati jika tabel `services` sudah berisi data (tambahkan `-force-csv` untuk memaksa impor ulang). Tersedia pula flag darurat `-reset-admin-password` untuk mereset sandi `admin_kominfo` via `RESET_ADMIN_PASSWORD` atau stdin.
 > Kolom `pic_name` dan `pic_contact` pada `backend/seed/pemdigi_katalog.csv` sengaja dikosongkan (tanpa data PIC/nomor telepon fiktif), sehingga pemindaian awal Pilar 2 (*Data Hygiene*) secara akurat menandai `missing_pic` pada seluruh 101 layanan hingga data PIC resmi diisi oleh masing-masing OPD/Diskominfosantik.
 > Untuk pengujian E2E multi-role (opt-in, **bukan** untuk produksi), tambahkan flag `-e2e-users` agar akun uji `tim_csirt` (`csirt_e2e`) dan `operator_opd` (`operator_e2e`) ikut dibuat secara idempoten.
 
@@ -279,8 +279,8 @@ Tersedia 2 endpoint administrasi khusus role `admin_kominfo` (`operator_opd` dan
 # 1. Cek status konfigurasi Telegram (tidak pernah mengembalikan bot_token)
 curl.exe -b cookies.txt http://localhost:8080/api/v1/notifications/telegram/status
 
-# 2. Kirim pesan uji sinkron ke grup/chat Telegram
-curl.exe -X POST -b cookies.txt http://localhost:8080/api/v1/notifications/telegram/test
+# 2. Kirim pesan uji sinkron ke grup/chat Telegram (wajib header anti-CSRF pada request mutasi)
+curl.exe -X POST -H "X-PRIMA-CSRF: 1" -b cookies.txt http://localhost:8080/api/v1/notifications/telegram/test
 ```
 
 Contoh respons `GET /api/v1/notifications/telegram/status`:
@@ -316,7 +316,7 @@ npm run build
 ```
 
 **Menjalankan Playwright E2E secara lokal (deterministik & offline-safe):**
-1. Siapkan database PostgreSQL ter-migrasi `001`–`010` lalu seed akun uji multi-role + 12 layanan sandbox:
+1. Siapkan database PostgreSQL ter-migrasi `001`–`011` lalu seed akun uji multi-role + 12 layanan sandbox:
    ```powershell
    cd backend
    go run ./cmd/migrate -dir ../migrations
@@ -349,7 +349,7 @@ CLI `go run ./cmd/seed` secara default hanya membuat satu akun administrator awa
 
 ## Dokumentasi Teknis Lengkap
 
-Untuk pembahasan teknis yang menyeluruh (mencakup arsitektur tingkat tinggi, *Architecture Decision Records* (ADR), skema ERD dan detail seluruh tabel PostgreSQL, bedah matematis & alur kerja keempat pilar, integrasi notifikasi Telegram, matriks RBAC, katalog lengkap 42 endpoint REST `/api/v1` beserta 11 kode error, arsitektur frontend TanStack Query v5 & modularisasi, serta strategi pengujian unit + Playwright E2E multi-role dan GitHub Actions CI), silakan merujuk langsung ke:
+Untuk pembahasan teknis yang menyeluruh (mencakup arsitektur tingkat tinggi, *Architecture Decision Records* (ADR), skema ERD dan detail seluruh 7 tabel inti PostgreSQL, bedah matematis & alur kerja keempat pilar, integrasi notifikasi Telegram, matriks RBAC, katalog lengkap 42 endpoint REST `/api/v1` beserta 15 kode error, arsitektur frontend TanStack Query v5, penanganan error ramah pengguna & deteksi offline, serta strategi pengujian unit + Playwright E2E multi-role dan GitHub Actions CI), silakan merujuk langsung ke:
 
 - **[ARCHITECTURE.md](./ARCHITECTURE.md)** (spesifikasi teknis lengkap)
 
