@@ -350,7 +350,7 @@ func (r *HealthCheckRepository) GetDashboardSummary(ctx context.Context, scopedO
 			s.id ASC
 		LIMIT 20`
 
-	const ticketSummaryQ = `
+	const ticketSummaryGlobalQ = `
 		SELECT
 			COUNT(*) FILTER (WHERE t.status = 'open')::INT AS open_count,
 			COUNT(*) FILTER (WHERE t.status = 'in_progress')::INT AS in_progress_count,
@@ -358,9 +358,11 @@ func (r *HealthCheckRepository) GetDashboardSummary(ctx context.Context, scopedO
 			COUNT(*) FILTER (WHERE t.status = 'resolved')::INT AS resolved_count,
 			COUNT(*) FILTER (WHERE t.status = 'closed')::INT AS closed_count,
 			COUNT(*) FILTER (WHERE t.status IN ('open', 'in_progress') AND t.escalation_target = 'bekasikab_csirt')::INT AS escalated_csirt_count
-		FROM tickets t
+		FROM tickets t`
+
+	const ticketSummaryScopedQ = ticketSummaryGlobalQ + `
 		JOIN services s ON s.id = t.service_id
-		WHERE ($1 = '' OR lower(btrim(s.opd_name)) = lower(btrim($1)))`
+		WHERE lower(btrim(s.opd_name)) = lower(btrim($1))`
 
 	var (
 		kpiSummary    DashboardSummary
@@ -417,7 +419,13 @@ func (r *HealthCheckRepository) GetDashboardSummary(ctx context.Context, scopedO
 		return nil
 	})
 	g.Go(func() error {
-		return r.pool.QueryRow(gctx, ticketSummaryQ, scopedOPD).Scan(
+		ticketQ := ticketSummaryGlobalQ
+		var ticketArgs []any
+		if scopedOPD != "" {
+			ticketQ = ticketSummaryScopedQ
+			ticketArgs = []any{scopedOPD}
+		}
+		return r.pool.QueryRow(gctx, ticketQ, ticketArgs...).Scan(
 			&ticketSummary.Open,
 			&ticketSummary.InProgress,
 			&ticketSummary.ActiveTotal,
