@@ -170,6 +170,18 @@ func TestUserRoutes_RBACAndEndpoints(t *testing.T) {
 		t.Fatalf("admin POST /users: status=%d, ingin 201 (%s)", rec.Code, rec.Body.String())
 	}
 
+	updateBody := bytes.NewBufferString(`{"full_name":"Administrator Diskominfosantik","email":"admin@bekasikab.go.id","role":"admin_kominfo","opd_name":"Diskominfosantik Kabupaten Bekasi"}`)
+	req = httptest.NewRequest(http.MethodPut, "/api/v1/users/1", updateBody)
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("Origin", "http://localhost:5173")
+	req.Header.Set("X-PRIMA-CSRF", "1")
+	req.AddCookie(adminCookie)
+	rec = httptest.NewRecorder()
+	h.ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("admin PUT /users/1: status=%d, ingin 200 (%s)", rec.Code, rec.Body.String())
+	}
+
 	statusBody := bytes.NewBufferString(`{"is_active":false}`)
 	req = httptest.NewRequest(http.MethodPatch, "/api/v1/users/5/status", statusBody)
 	req.Header.Set("Content-Type", "application/json")

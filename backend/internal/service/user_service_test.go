@@ -263,8 +263,8 @@ func TestUserService_ResetPasswordLocal(t *testing.T) {
 	svc := NewUserService(store)
 	svc.SetBcryptCost(bcrypt.MinCost)
 
-	if err := svc.ResetPassword(context.Background(), 1, ResetPasswordPayload{NewPassword: "short1234"}); !errors.Is(err, ErrValidation) {
-		t.Fatalf("password < 10 char harus ErrValidation, didapat %v", err)
+	if err := svc.ResetPassword(context.Background(), 1, ResetPasswordPayload{NewPassword: "Short123!aA"}); !errors.Is(err, ErrValidation) {
+		t.Fatalf("password < 12 char harus ErrValidation, didapat %v", err)
 	}
 
 	if err := svc.ResetPassword(context.Background(), 1, ResetPasswordPayload{NewPassword: "SandiLokal2026!"}); !errors.Is(err, ErrValidation) {
@@ -287,5 +287,137 @@ func TestUserService_ResetPasswordLocal(t *testing.T) {
 	}
 	if updated.TokenVersion != 2 {
 		t.Fatalf("reset password wajib menaikkan token_version menjadi 2, didapat %d", updated.TokenVersion)
+	}
+}
+
+func TestUserService_EmailDomainValidation(t *testing.T) {
+	store := newFakeUserStore()
+	svc := NewUserService(store)
+	svc.SetBcryptCost(bcrypt.MinCost)
+
+	validCases := []struct {
+		name      string
+		username  string
+		email     string
+		wantEmail string
+	}{
+		{
+			name:      "domain bekasikab.go.id",
+			username:  "user_bekasi",
+			email:     "pegawai@bekasikab.go.id",
+			wantEmail: "pegawai@bekasikab.go.id",
+		},
+		{
+			name:      "domain gmail.com",
+			username:  "user_gmail",
+			email:     "pegawai@gmail.com",
+			wantEmail: "pegawai@gmail.com",
+		},
+		{
+			name:      "domain huruf kapital bekasikab",
+			username:  "user_upper",
+			email:     "  Admin.Dinas@BEKASIKAB.GO.ID  ",
+			wantEmail: "admin.dinas@bekasikab.go.id",
+		},
+	}
+
+	for _, tc := range validCases {
+		t.Run("create_"+tc.name, func(t *testing.T) {
+			rec, err := svc.Create(context.Background(), CreateUserPayload{
+				Username: tc.username,
+				FullName: "Pengguna Valid",
+				Email:    rawStrPtr(tc.email),
+				Role:     auth.RoleTimCSIRT,
+				Password: "PasswordAman2026!",
+			})
+			if err != nil {
+				t.Fatalf("Create dengan email %q seharusnya berhasil, didapat: %v", tc.email, err)
+			}
+			if rec.Email == nil || *rec.Email != tc.wantEmail {
+				t.Fatalf("email = %v, ingin %q", rec.Email, tc.wantEmail)
+			}
+		})
+	}
+
+	invalidEmails := []string{
+		"user@yahoo.com",
+		"user@example.com",
+		"user@fakegmail.com",
+		"user@sub.bekasikab.go.id",
+		"user@bekasikab.go.id.evil.com",
+	}
+
+	actor := auth.Identity{UserID: 99, Username: "admin", Role: auth.RoleAdminKominfo}
+	targetID := int64(1)
+
+	for _, email := range invalidEmails {
+		t.Run("create_reject_"+email, func(t *testing.T) {
+			_, err := svc.Create(context.Background(), CreateUserPayload{
+				Username: "user_tolak",
+				FullName: "Pengguna Ditolak",
+				Email:    rawStrPtr(email),
+				Role:     auth.RoleTimCSIRT,
+				Password: "PasswordAman2026!",
+			})
+			if !errors.Is(err, ErrValidation) {
+				t.Fatalf("Create dengan email %q harus ErrValidation, didapat: %v", email, err)
+			}
+			if !strings.Contains(err.Error(), "@bekasikab.go.id atau @gmail.com") {
+				t.Fatalf("pesan error email tidak jelas: %v", err)
+			}
+		})
+
+		t.Run("update_reject_"+email, func(t *testing.T) {
+			_, err := svc.Update(context.Background(), actor, targetID, UpdateUserPayload{
+				FullName: "Pengguna Valid",
+				Email:    rawStrPtr(email),
+				Role:     auth.RoleTimCSIRT,
+			})
+			if !errors.Is(err, ErrValidation) {
+				t.Fatalf("Update dengan email %q harus ErrValidation, didapat: %v", email, err)
+			}
+		})
+	}
+}
+
+func TestUserService_UpdateNoOp(t *testing.T) {
+	hash := "$2a$10$dummyhash"
+	email := "admin@bekasikab.go.id"
+	opd := "Diskominfosantik Kabupaten Bekasi"
+	admin := repository.UserRecord{
+		ID:           1,
+		Username:     "admin",
+		FullName:     "Administrator Diskominfosantik",
+		Email:        &email,
+		Role:         auth.RoleAdminKominfo,
+		OPDName:      &opd,
+		PasswordHash: &hash,
+		IsActive:     true,
+		TokenVersion: 1,
+	}
+	store := newFakeUserStore(admin)
+	svc := NewUserService(store)
+	actor := auth.Identity{UserID: 1, Username: "admin", Role: auth.RoleAdminKominfo}
+
+	updated, err := svc.Update(context.Background(), actor, 1, UpdateUserPayload{
+		FullName: admin.FullName,
+		Email:    rawStrPtr(email),
+		Role:     admin.Role,
+		OPDName:  rawStrPtr(opd),
+	})
+	if err != nil {
+		t.Fatalf("no-op update profil admin gagal: %v", err)
+	}
+	if updated.FullName != admin.FullName || updated.Role != admin.Role {
+		t.Fatalf("data profil berubah tidak terduga: %+v", updated)
+	}
+	if updated.Email == nil || *updated.Email != email {
+		t.Fatalf("email profil berubah tidak terduga: %v", updated.Email)
+	}
+	if updated.OPDName == nil || *updated.OPDName != opd {
+		t.Fatalf("opd_name profil berubah tidak terduga: %v", updated.OPDName)
+	}
+	if updated.TokenVersion != 1 {
+		t.Fatalf("no-op update tidak boleh menaikkan token_version, didapat %d", updated.TokenVersion)
 	}
 }

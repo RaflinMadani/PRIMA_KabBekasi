@@ -133,8 +133,8 @@ func resolveSeedCredentials(appEnv string, seedE2E bool, getenv func(string) str
 			if err := service.ValidatePassword(adminPassword, adminUsername); err != nil {
 				return seedCredentials{}, fmt.Errorf("SEED_ADMIN_PASSWORD tidak memenuhi kebijakan keamanan production: %w", err)
 			}
-		} else if len(adminPassword) < 8 {
-			return seedCredentials{}, fmt.Errorf("SEED_ADMIN_PASSWORD minimal 8 karakter")
+		} else if len(adminPassword) < service.MinPasswordLength {
+			return seedCredentials{}, fmt.Errorf("SEED_ADMIN_PASSWORD minimal %d karakter", service.MinPasswordLength)
 		}
 	} else {
 		if !devMode {
@@ -202,8 +202,8 @@ func resolveSeedCredentials(appEnv string, seedE2E bool, getenv func(string) str
 				pw = def.defaultPw
 				usedFallback = true
 			}
-			if len(pw) < 8 {
-				return seedCredentials{}, fmt.Errorf("%s minimal 8 karakter", def.pwKey)
+			if len(pw) < service.MinPasswordLength {
+				return seedCredentials{}, fmt.Errorf("%s minimal %d karakter", def.pwKey, service.MinPasswordLength)
 			}
 			creds.e2eUsers = append(creds.e2eUsers, seedUserSpec{
 				role:            def.role,

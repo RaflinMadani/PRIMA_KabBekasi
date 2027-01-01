@@ -2,7 +2,6 @@ package handler
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"log/slog"
 	"net/http"
@@ -93,8 +92,7 @@ func (h *UserHandler) List(w http.ResponseWriter, r *http.Request) {
 // Create menangani POST /api/v1/users.
 func (h *UserHandler) Create(w http.ResponseWriter, r *http.Request) {
 	var payload service.CreateUserPayload
-	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<20)).Decode(&payload); err != nil {
-		httpx.Error(w, http.StatusBadRequest, httpx.CodeBadRequest, "Format JSON tidak valid")
+	if !httpx.DecodeJSON(w, r, 1<<20, &payload, h.logger) {
 		return
 	}
 
@@ -141,8 +139,7 @@ func (h *UserHandler) Update(w http.ResponseWriter, r *http.Request) {
 	}
 
 	var payload service.UpdateUserPayload
-	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<20)).Decode(&payload); err != nil {
-		httpx.Error(w, http.StatusBadRequest, httpx.CodeBadRequest, "Format JSON tidak valid")
+	if !httpx.DecodeJSON(w, r, 1<<20, &payload, h.logger) {
 		return
 	}
 
@@ -187,8 +184,7 @@ func (h *UserHandler) UpdateStatus(w http.ResponseWriter, r *http.Request) {
 	}
 
 	var payload service.UpdateUserStatusPayload
-	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 4096)).Decode(&payload); err != nil {
-		httpx.Error(w, http.StatusBadRequest, httpx.CodeBadRequest, "Format JSON tidak valid")
+	if !httpx.DecodeJSON(w, r, 4096, &payload, h.logger) {
 		return
 	}
 
@@ -230,8 +226,7 @@ func (h *UserHandler) ResetPassword(w http.ResponseWriter, r *http.Request) {
 	}
 
 	var payload service.ResetPasswordPayload
-	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 4096)).Decode(&payload); err != nil {
-		httpx.Error(w, http.StatusBadRequest, httpx.CodeBadRequest, "Format JSON tidak valid")
+	if !httpx.DecodeJSON(w, r, 4096, &payload, h.logger) {
 		return
 	}
 
@@ -283,6 +278,6 @@ func (h *UserHandler) writeError(w http.ResponseWriter, r *http.Request, logMsg 
 		httpx.Error(w, http.StatusNotFound, httpx.CodeNotFound, "Akun pengguna tidak ditemukan")
 	default:
 		h.logger.Error(logMsg, "request_id", chimw.GetReqID(r.Context()), "error", err)
-		httpx.Error(w, http.StatusInternalServerError, httpx.CodeInternal, "Terjadi kesalahan pada server")
+		httpx.Error(w, http.StatusInternalServerError, httpx.CodeInternal, httpx.DefaultInternalErrorMessage)
 	}
 }

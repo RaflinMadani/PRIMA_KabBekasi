@@ -101,6 +101,19 @@ func TestAuthService_LoginGenericErrorsNoEnumeration(t *testing.T) {
 			}
 		})
 	}
+
+	// Sukses login dengan akun lama yang hash password-nya lebih pendek dari kebijakan baru
+	legacyHashBytes, err := bcrypt.GenerateFromPassword([]byte("legacy88"), bcrypt.MinCost)
+	if err != nil {
+		t.Fatalf("hash legacy gagal: %v", err)
+	}
+	legacyHash := string(legacyHashBytes)
+	store.users[3] = repository.UserRecord{
+		ID: 3, Username: "legacy_user", PasswordHash: &legacyHash, Role: auth.RoleTimCSIRT, IsActive: true, TokenVersion: 1,
+	}
+	if _, err := svc.Login(context.Background(), "legacy_user", "legacy88"); err != nil {
+		t.Fatalf("login akun lama dengan password pendek tidak boleh diblokir: %v", err)
+	}
 }
 
 func TestAuthService_ChangePasswordClearsFlagAndRotatesTokenVersion(t *testing.T) {

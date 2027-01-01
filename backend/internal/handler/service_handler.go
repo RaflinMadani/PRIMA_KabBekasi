@@ -2,7 +2,6 @@ package handler
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"io"
 	"log/slog"
@@ -131,8 +130,7 @@ func (h *ServiceHandler) Create(w http.ResponseWriter, r *http.Request) {
 	}
 
 	var payload service.ServicePayload
-	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<20)).Decode(&payload); err != nil {
-		httpx.Error(w, http.StatusBadRequest, httpx.CodeBadRequest, "Format JSON tidak valid")
+	if !httpx.DecodeJSON(w, r, 1<<20, &payload, h.logger) {
 		return
 	}
 
@@ -158,8 +156,7 @@ func (h *ServiceHandler) Update(w http.ResponseWriter, r *http.Request) {
 	}
 
 	var payload service.ServicePayload
-	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<20)).Decode(&payload); err != nil {
-		httpx.Error(w, http.StatusBadRequest, httpx.CodeBadRequest, "Format JSON tidak valid")
+	if !httpx.DecodeJSON(w, r, 1<<20, &payload, h.logger) {
 		return
 	}
 
@@ -202,13 +199,32 @@ func (h *ServiceHandler) ImportCSV(w http.ResponseWriter, r *http.Request) {
 
 	r.Body = http.MaxBytesReader(w, r.Body, maxCSVUploadBytes)
 	if err := r.ParseMultipartForm(maxCSVUploadBytes); err != nil {
-		httpx.Error(w, http.StatusBadRequest, httpx.CodeBadRequest, "Unggahan multipart tidak valid atau ukuran file melebihi 5 MB")
+		var maxBytesErr *http.MaxBytesError
+		if errors.As(err, &maxBytesErr) {
+			h.logger.Warn("ukuran unggahan CSV melebihi batas",
+				"request_id", chimw.GetReqID(r.Context()),
+				"error", err,
+			)
+			httpx.Error(w, http.StatusRequestEntityTooLarge, httpx.CodePayloadTooLarge,
+				"Ukuran berkas yang dikirim melebihi batas maksimal 5 MB.")
+			return
+		}
+		h.logger.Warn("gagal mem-parsing unggahan berkas CSV",
+			"request_id", chimw.GetReqID(r.Context()),
+			"error", err,
+		)
+		httpx.Error(w, http.StatusBadRequest, httpx.CodeBadRequest,
+			"Format unggahan berkas tidak valid. Pastikan Anda mengunggah berkas CSV yang sesuai.")
 		return
 	}
 
 	file, header, err := r.FormFile("file")
 	if err != nil {
-		httpx.Error(w, http.StatusBadRequest, httpx.CodeBadRequest, "File CSV wajib dikirim pada field 'file'")
+		h.logger.Warn("field berkas CSV tidak ditemukan pada unggahan",
+			"request_id", chimw.GetReqID(r.Context()),
+			"error", err,
+		)
+		httpx.Error(w, http.StatusBadRequest, httpx.CodeBadRequest, "Berkas CSV wajib dipilih sebelum mengimpor.")
 		return
 	}
 	defer file.Close()
@@ -277,7 +293,7 @@ func (h *ServiceHandler) writeError(w http.ResponseWriter, r *http.Request, logM
 		httpx.Error(w, http.StatusForbidden, httpx.CodeForbidden, msg)
 	default:
 		h.logger.Error(logMsg, "request_id", chimw.GetReqID(r.Context()), "error", err)
-		httpx.Error(w, http.StatusInternalServerError, httpx.CodeInternal, "Terjadi kesalahan pada server")
+		httpx.Error(w, http.StatusInternalServerError, httpx.CodeInternal, httpx.DefaultInternalErrorMessage)
 	}
 }
 

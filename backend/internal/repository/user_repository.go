@@ -329,24 +329,24 @@ func (r *UserRepository) Create(ctx context.Context, in CreateUserInput) (UserRe
 	return u, nil
 }
 
+const updateUserQuery = `
+	UPDATE users
+	SET full_name = $2::text,
+	    email = $3::text,
+	    role = $4::text,
+	    opd_name = $5::text,
+	    token_version = CASE
+	        WHEN role::text IS DISTINCT FROM $4::text OR opd_name::text IS DISTINCT FROM $5::text
+	        THEN token_version + 1
+	        ELSE token_version
+	    END
+	WHERE id = $1
+	RETURNING ` + userSelectColumns
+
 // Update memperbarui profil, email, role, dan OPD user tanpa mengubah is_active.
 // Bila role atau opd_name berubah, token_version dinaikkan secara atomik untuk mencabut sesi lama.
 func (r *UserRepository) Update(ctx context.Context, id int64, in UpdateUserInput) (UserRecord, error) {
-	const q = `
-		UPDATE users
-		SET full_name = $2,
-		    email = $3,
-		    role = $4,
-		    opd_name = $5,
-		    token_version = CASE
-		        WHEN role IS DISTINCT FROM $4 OR opd_name IS DISTINCT FROM $5
-		        THEN token_version + 1
-		        ELSE token_version
-		    END
-		WHERE id = $1
-		RETURNING ` + userSelectColumns
-
-	u, err := scanUserRecord(r.pool.QueryRow(ctx, q, id, in.FullName, in.Email, in.Role, in.OPDName))
+	u, err := scanUserRecord(r.pool.QueryRow(ctx, updateUserQuery, id, in.FullName, in.Email, in.Role, in.OPDName))
 	if err != nil {
 		return UserRecord{}, mapUserUniqueViolation(err)
 	}

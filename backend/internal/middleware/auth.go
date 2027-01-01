@@ -3,7 +3,10 @@ package middleware
 import (
 	"context"
 	"errors"
+	"log/slog"
 	"net/http"
+
+	chimw "github.com/go-chi/chi/v5/middleware"
 
 	"github.com/RaflinMadani/PRIMA_KabBekasi/backend/internal/auth"
 	"github.com/RaflinMadani/PRIMA_KabBekasi/backend/internal/httpx"
@@ -35,8 +38,11 @@ func RequireAuth(tokens *auth.TokenManager, sessions SessionValidator) func(http
 			}
 
 			if sessions == nil {
+				slog.Error("validator sesi server belum terkonfigurasi",
+					"request_id", chimw.GetReqID(r.Context()),
+				)
 				httpx.Error(w, http.StatusInternalServerError, httpx.CodeInternal,
-					"Validator sesi server tidak terkonfigurasi")
+					httpx.DefaultInternalErrorMessage)
 				return
 			}
 
@@ -44,11 +50,16 @@ func RequireAuth(tokens *auth.TokenManager, sessions SessionValidator) func(http
 			if err != nil {
 				if errors.Is(err, repository.ErrUserNotFound) {
 					httpx.Error(w, http.StatusUnauthorized, httpx.CodeUnauthorized,
-						"Sesi tidak valid atau sudah berakhir, silakan login kembali")
+						"Sesi Anda telah berakhir. Silakan masuk kembali.")
 					return
 				}
+				slog.Error("gagal memverifikasi status sesi pengguna",
+					"request_id", chimw.GetReqID(r.Context()),
+					"user_id", identity.UserID,
+					"error", err,
+				)
 				httpx.Error(w, http.StatusInternalServerError, httpx.CodeInternal,
-					"Gagal memverifikasi status sesi pengguna")
+					httpx.DefaultInternalErrorMessage)
 				return
 			}
 

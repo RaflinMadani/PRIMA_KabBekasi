@@ -2,7 +2,6 @@ package handler
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"log/slog"
 	"net/http"
@@ -87,8 +86,7 @@ func (h *SimilarityHandler) ReviewPair(w http.ResponseWriter, r *http.Request) {
 	}
 
 	var payload service.SimilarityReviewPayload
-	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<20)).Decode(&payload); err != nil {
-		httpx.Error(w, http.StatusBadRequest, httpx.CodeBadRequest, "Format JSON tidak valid")
+	if !httpx.DecodeJSON(w, r, 1<<20, &payload, h.logger) {
 		return
 	}
 
@@ -114,6 +112,6 @@ func (h *SimilarityHandler) writeError(w http.ResponseWriter, r *http.Request, l
 		httpx.Error(w, http.StatusForbidden, httpx.CodeForbidden, msg)
 	default:
 		h.logger.Error(logMsg, "request_id", chimw.GetReqID(r.Context()), "error", err)
-		httpx.Error(w, http.StatusInternalServerError, httpx.CodeInternal, "Terjadi kesalahan pada server")
+		httpx.Error(w, http.StatusInternalServerError, httpx.CodeInternal, httpx.DefaultInternalErrorMessage)
 	}
 }

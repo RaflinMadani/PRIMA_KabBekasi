@@ -179,6 +179,6 @@ func (h *ReportHandler) writeError(w http.ResponseWriter, r *http.Request, logMs
 		httpx.Error(w, http.StatusForbidden, httpx.CodeForbidden, msg)
 	default:
 		h.logger.Error(logMsg, "request_id", chimw.GetReqID(r.Context()), "error", err)
-		httpx.Error(w, http.StatusInternalServerError, httpx.CodeInternal, "Terjadi kesalahan pada server")
+		httpx.Error(w, http.StatusInternalServerError, httpx.CodeInternal, httpx.DefaultInternalErrorMessage)
 	}
 }

@@ -28,7 +28,7 @@ func Recoverer(logger *slog.Logger) func(http.Handler) http.Handler {
 					"panic", rec,
 					"stack", string(debug.Stack()),
 				)
-				httpx.Error(w, http.StatusInternalServerError, httpx.CodeInternal, "Terjadi kesalahan pada server")
+				httpx.Error(w, http.StatusInternalServerError, httpx.CodeInternal, httpx.DefaultInternalErrorMessage)
 			}()
 			next.ServeHTTP(w, r)
 		})

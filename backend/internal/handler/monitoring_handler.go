@@ -141,6 +141,6 @@ func (h *MonitoringHandler) writeError(w http.ResponseWriter, r *http.Request, l
 		httpx.Error(w, http.StatusConflict, httpx.CodeConflict, service.ErrBatchAlreadyRunning.Error())
 	default:
 		h.logger.Error(logMsg, "request_id", chimw.GetReqID(r.Context()), "error", err)
-		httpx.Error(w, http.StatusInternalServerError, httpx.CodeInternal, "Terjadi kesalahan pada server")
+		httpx.Error(w, http.StatusInternalServerError, httpx.CodeInternal, httpx.DefaultInternalErrorMessage)
 	}
 }

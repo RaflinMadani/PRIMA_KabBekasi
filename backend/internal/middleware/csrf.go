@@ -40,13 +40,13 @@ func CSRFProtection(allowedOrigins []string) func(http.Handler) http.Handler {
 			if origin != "" {
 				if _, ok := allowed[origin]; !ok {
 					httpx.Error(w, http.StatusForbidden, httpx.CodeForbidden,
-						"Permintaan ditolak oleh kebijakan CSRF (Origin tidak diizinkan)")
+						"Permintaan ditolak karena asal permintaan tidak diizinkan. Muat ulang halaman lalu coba lagi.")
 					return
 				}
 			} else if sfs := strings.TrimSpace(r.Header.Get("Sec-Fetch-Site")); sfs != "" {
 				if !strings.EqualFold(sfs, "same-origin") {
 					httpx.Error(w, http.StatusForbidden, httpx.CodeForbidden,
-						"Permintaan ditolak oleh kebijakan CSRF (Sec-Fetch-Site tidak diizinkan)")
+						"Permintaan ditolak karena asal permintaan tidak diizinkan. Muat ulang halaman lalu coba lagi.")
 					return
 				}
 			}
@@ -55,7 +55,7 @@ func CSRFProtection(allowedOrigins []string) func(http.Handler) http.Handler {
 			xrwHeader := strings.TrimSpace(r.Header.Get("X-Requested-With"))
 			if primaHeader != "1" && !strings.EqualFold(xrwHeader, "XMLHttpRequest") {
 				httpx.Error(w, http.StatusForbidden, httpx.CodeForbidden,
-					"Header keamanan CSRF (X-PRIMA-CSRF) wajib disertakan pada permintaan mutasi")
+					"Permintaan ditolak demi keamanan sesi. Muat ulang halaman lalu coba lagi.")
 				return
 			}
 
@@ -88,7 +88,7 @@ func RequireContentType(multipartPaths ...string) func(http.Handler) http.Handle
 				mediaType, _, err := mime.ParseMediaType(rawCT)
 				if err != nil || !strings.EqualFold(mediaType, "multipart/form-data") {
 					httpx.Error(w, http.StatusUnsupportedMediaType, httpx.CodeUnsupportedMediaType,
-						"Content-Type harus multipart/form-data untuk endpoint unggah file")
+						"Format unggahan berkas tidak didukung. Gunakan formulir unggah yang tersedia.")
 					return
 				}
 				next.ServeHTTP(w, r)
@@ -105,7 +105,7 @@ func RequireContentType(multipartPaths ...string) func(http.Handler) http.Handle
 			mediaType, _, err := mime.ParseMediaType(rawCT)
 			if err != nil || !strings.EqualFold(mediaType, "application/json") {
 				httpx.Error(w, http.StatusUnsupportedMediaType, httpx.CodeUnsupportedMediaType,
-					"Content-Type harus application/json")
+					"Format data yang dikirim tidak didukung oleh sistem.")
 				return
 			}
 

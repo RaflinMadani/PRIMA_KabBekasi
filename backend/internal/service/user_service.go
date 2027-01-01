@@ -21,6 +21,11 @@ var (
 	ErrUserConflict = errors.New("konflik data pengguna")
 
 	validUsernameRegex = regexp.MustCompile(`^[a-z0-9_.]{3,50}$`)
+
+	allowedEmailDomains = map[string]struct{}{
+		"bekasikab.go.id": {},
+		"gmail.com":       {},
+	}
 )
 
 // UserManagementStore adalah kontrak repository yang dibutuhkan UserService.
@@ -353,8 +358,11 @@ func normalizeAndValidateEmail(raw *string) (*string, error) {
 		return nil, fmt.Errorf("%w: format email tidak valid", ErrValidation)
 	}
 	parts := strings.Split(trimmed, "@")
-	if len(parts) != 2 || !strings.Contains(parts[1], ".") {
+	if len(parts) != 2 || parts[0] == "" || !strings.Contains(parts[1], ".") {
 		return nil, fmt.Errorf("%w: format email tidak valid", ErrValidation)
+	}
+	if _, allowed := allowedEmailDomains[parts[1]]; !allowed {
+		return nil, fmt.Errorf("%w: email harus menggunakan domain @bekasikab.go.id atau @gmail.com", ErrValidation)
 	}
 	return &trimmed, nil
 }

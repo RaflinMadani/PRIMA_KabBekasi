@@ -2,7 +2,6 @@ package handler
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"log/slog"
 	"net/http"
@@ -107,8 +106,7 @@ func (h *TicketHandler) Create(w http.ResponseWriter, r *http.Request) {
 	}
 
 	var payload service.CreateTicketPayload
-	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<20)).Decode(&payload); err != nil {
-		httpx.Error(w, http.StatusBadRequest, httpx.CodeBadRequest, "Format JSON tidak valid")
+	if !httpx.DecodeJSON(w, r, 1<<20, &payload, h.logger) {
 		return
 	}
 
@@ -134,8 +132,7 @@ func (h *TicketHandler) UpdateStatus(w http.ResponseWriter, r *http.Request) {
 	}
 
 	var payload service.UpdateTicketStatusPayload
-	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<20)).Decode(&payload); err != nil {
-		httpx.Error(w, http.StatusBadRequest, httpx.CodeBadRequest, "Format JSON tidak valid")
+	if !httpx.DecodeJSON(w, r, 1<<20, &payload, h.logger) {
 		return
 	}
 
@@ -161,8 +158,7 @@ func (h *TicketHandler) AddComment(w http.ResponseWriter, r *http.Request) {
 	}
 
 	var payload service.TicketCommentPayload
-	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<20)).Decode(&payload); err != nil {
-		httpx.Error(w, http.StatusBadRequest, httpx.CodeBadRequest, "Format JSON tidak valid")
+	if !httpx.DecodeJSON(w, r, 1<<20, &payload, h.logger) {
 		return
 	}
 
@@ -202,7 +198,7 @@ func (h *TicketHandler) writeError(w http.ResponseWriter, r *http.Request, logMs
 		httpx.Error(w, http.StatusForbidden, httpx.CodeForbidden, msg)
 	default:
 		h.logger.Error(logMsg, "request_id", chimw.GetReqID(r.Context()), "error", err)
-		httpx.Error(w, http.StatusInternalServerError, httpx.CodeInternal, "Terjadi kesalahan pada server")
+		httpx.Error(w, http.StatusInternalServerError, httpx.CodeInternal, httpx.DefaultInternalErrorMessage)
 	}
 }
 
